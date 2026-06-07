@@ -16,7 +16,17 @@ export default function Index() {
     (async () => {
       try {
         const id = await getOrCreateDeviceId();
-        await api.registerDevice(id);
+        // Retry registerDevice up to 3x — first call sometimes fails during cold start.
+        let registered = false;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            await api.registerDevice(id);
+            registered = true;
+            break;
+          } catch {
+            await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+          }
+        }
         // check if active lock exists -> route directly to lock-active
         try {
           const status = await api.lockStatus(id);

@@ -47,6 +47,7 @@ export default function PremiumScreen() {
   const [loading, setLoading] = useState(true);
   const [buying, setBuying] = useState(false);
   const [pendingSession, setPendingSession] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -87,6 +88,7 @@ export default function PremiumScreen() {
 
   const buy = async () => {
     setBuying(true);
+    setErrorMsg(null);
     try {
       const id = await getOrCreateDeviceId();
       const base = process.env.EXPO_PUBLIC_BACKEND_URL || "https://ironlock.app";
@@ -99,11 +101,13 @@ export default function PremiumScreen() {
       });
       setPendingSession(session.session_id);
       // open Stripe Checkout
-      const res = await WebBrowser.openBrowserAsync(session.url);
+      await WebBrowser.openBrowserAsync(session.url);
       // On close, immediately check
       if (session.session_id) checkSession(session.session_id);
     } catch (e: any) {
-      Alert.alert("Checkout Failed", e.message || "Could not start checkout");
+      const msg = e?.message || "Could not start checkout";
+      setErrorMsg(msg);
+      Alert.alert("Checkout Failed", msg);
     } finally {
       setBuying(false);
     }
@@ -202,6 +206,12 @@ export default function PremiumScreen() {
         </ScrollView>
 
         <View style={styles.footer}>
+          {errorMsg && (
+            <View style={styles.errorBox} testID="checkout-error">
+              <Ionicons name="alert-circle" size={14} color={colors.nuclear} />
+              <Text style={styles.errorText}>{errorMsg}</Text>
+            </View>
+          )}
           <Pressable
             style={[styles.buyBtn, buying && { opacity: 0.5 }]}
             onPress={buy}
@@ -326,4 +336,16 @@ const styles = StyleSheet.create({
   },
   buyBtnText: { color: colors.bg, fontWeight: "800", letterSpacing: 1.5, fontSize: 14 },
   fineprint: { ...typography.caption, color: colors.textTertiary, textAlign: "center", marginTop: 10, fontSize: 11 },
+  errorBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: colors.nuclearDim,
+    borderWidth: 1,
+    borderColor: "rgba(255,51,51,0.4)",
+    padding: 10,
+    marginBottom: 12,
+    borderRadius: radii.sm,
+  },
+  errorText: { color: colors.nuclear, fontSize: 11, flex: 1, lineHeight: 16 },
 });
