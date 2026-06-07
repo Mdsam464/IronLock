@@ -1,0 +1,147 @@
+{
+  "theme": "Dark Mode Default",
+  "archetype": "Archetype 4: Swiss & High-Contrast (Dark Mode variant) with Archetype 2 (Performance Pro) undertones",
+  "brand_name": "IronLock",
+  "design_principles": [
+    "Vault / steel / circuit motif but minimalist, no cliches",
+    "Calming monk-like lock overlay",
+    "Reassuring not punishing",
+    "High contrast data visibility"
+  ],
+  "colors": {
+    "background": {
+      "primary": "#050505",
+      "surface": "#111111",
+      "surface_elevated": "#1A1A1A"
+    },
+    "brand": {
+      "electric_blue": "#00B4FF",
+      "electric_blue_dim": "rgba(0, 180, 255, 0.15)"
+    },
+    "text": {
+      "primary": "#FFFFFF",
+      "secondary": "#A3A3A3",
+      "tertiary": "#525252"
+    },
+    "status": {
+      "nuclear_warning": "#FF3333",
+      "safe_calm": "#4ade80"
+    },
+    "border": {
+      "default": "rgba(255,255,255,0.05)",
+      "active": "rgba(0,180,255,0.4)"
+    }
+  },
+  "typography": {
+    "fonts": {
+      "headings": "Outfit, sans-serif",
+      "countdown_timer": "JetBrains Mono, monospace",
+      "body": "IBM Plex Sans, sans-serif"
+    },
+    "scales": {
+      "h1_hero": "text-4xl sm:text-5xl tracking-tight",
+      "h2_section": "text-2xl sm:text-3xl tracking-tight",
+      "timer_massive": "text-6xl sm:text-7xl font-bold tracking-tighter",
+      "body": "text-base leading-relaxed",
+      "labels": "text-xs tracking-[0.2em] uppercase"
+    }
+  },
+  "spacing_and_layout": {
+    "container": "Generous spacing philosophy. Use p-6 or p-8 inside bordered containers.",
+    "dashboard_grid": "Bento Grid (Control Room Mode). Dense, tight gaps (gap-4), sharp corners.",
+    "radii": "rounded-none or rounded-md (max 4px/8px) for brutalist tech feel."
+  },
+  "components": {
+    "buttons": {
+      "primary": "bg-[#00B4FF] text-[#050505] font-bold uppercase tracking-widest rounded-none hover:bg-white hover:text-[#050505] transition-colors",
+      "secondary": "bg-transparent border border-[#333333] text-white hover:border-[#00B4FF] transition-colors",
+      "nuclear": "bg-[#FF3333] text-white font-black hover:bg-red-500 rounded-none"
+    },
+    "cards": {
+      "default": "bg-[#111111] border border-white/5 rounded-md p-6 shadow-sm",
+      "premium": "bg-[#050505] border border-[#00B4FF]/40 shadow-[0_0_15px_rgba(0,180,255,0.1)] relative overflow-hidden"
+    },
+    "inputs": {
+      "default": "bg-[#111111] border-b-2 border-[#333333] focus:border-[#00B4FF] text-white p-3 font-mono placeholder:text-[#525252]"
+    }
+  },
+  "screens": {
+    "onboarding": {
+      "layout": "Centered content, dark steel abstract background, sequential permission cards.",
+      "test_ids": [
+        "onboarding-step-title",
+        "permission-grant-button",
+        "onboarding-complete-button"
+      ]
+    },
+    "dashboard": {
+      "layout": "Control room bento grid. Big countdown timer spanning 2 columns. Quick lock buttons at the bottom.",
+      "test_ids": [
+        "dashboard-status-label",
+        "dashboard-timer-display",
+        "quick-lock-button",
+        "total-time-saved-metric"
+      ]
+    },
+    "start_lock_flow": {
+      "layout": "Minimalist list of durations (1h, 4h, 1d...). Type 'I AGREE' in an unstyled mono input to commit.",
+      "test_ids": [
+        "duration-select-button",
+        "category-toggle",
+        "commit-agreement-input",
+        "start-nuclear-lock-button"
+      ]
+    },
+    "active_lock_overlay": {
+      "layout": "Zen/monk-like state. Dark deep ocean or textured background. Inspirational quote centered, massive timer, no escape buttons.",
+      "test_ids": [
+        "active-lock-quote",
+        "active-lock-timer"
+      ]
+    },
+    "premium_paywall": {
+      "layout": "High-end luxury tech layout. Minimalist black architecture background image.",
+      "test_ids": [
+        "premium-plan-monthly",
+        "premium-plan-annual",
+        "premium-plan-lifetime",
+        "purchase-premium-button"
+      ]
+    },
+    "managers": {
+      "layout": "Dense list views for Whitelist and Blocklist with simple toggle switches.",
+      "test_ids": [
+        "whitelist-app-toggle",
+        "blocklist-category-toggle",
+        "save-lists-button"
+      ]
+    }
+  },
+  "media_assets": {
+    "active_lock_background": {
+      "url": "https://images.unsplash.com/photo-1602287389013-cb4321544a54",
+      "description": "Dark, calming deep ocean waves for the monk-like lock overlay."
+    },
+    "premium_paywall_background": {
+      "url": "https://images.unsplash.com/photo-1608531078362-d1dcb855bc9f",
+      "description": "Minimalist black and white architecture. Expensive, rigid feel for the premium tiers."
+    },
+    "onboarding_vault_texture": {
+      "url": "https://images.pexels.com/photos/7641028/pexels-photo-7641028.jpeg",
+      "description": "Dark patterned mesh texture. Represents the 'vault / steel / circuit' motif."
+    },
+    "dashboard_subtle_bg": {
+      "url": "https://images.unsplash.com/photo-1585314062340-f1a5a7c9328d",
+      "description": "Dark textured plaster wall. Provides deep contrast for the electric blue UI elements."
+    }
+  },
+  "instructions_to_main_agent": [
+    "Ensure all components use the provided 'data-testid' attributes.",
+    "Never use raw #000000; use #050505 or #0A0A0A for the base background to keep it premium.",
+    "Implement the countdown timer using JetBrains Mono (or similar monospace) so the numbers do not shift horizontally as they tick down.",
+    "For the 'I AGREE' input, use purely capital letters and disable autocorrect.",
+    "Avoid standard Shadcn card styles; instead, use flat rectangular borders with max 4px radius.",
+    "Use react-native-reanimated for haptic-feeling micro-animations on the Quick Lock buttons.",
+    "Overlay the active_lock_background with a black/60 scrim to ensure the white quote and timer are perfectly legible."
+  ]
+}
