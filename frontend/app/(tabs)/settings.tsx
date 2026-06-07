@@ -7,9 +7,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { colors, typography, space, radii } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
-import { storage } from "@/src/utils/storage";
-
-export default function SettingsScreen() {
+import { storage } from "@/src/utils/storage";export default function SettingsScreen() {
   const router = useRouter();
   const [deviceId, setDeviceId] = useState<string | null>(null);
   const [premium, setPremium] = useState<{ active: boolean; tier: string | null; status?: string } | null>(null);
@@ -39,6 +37,39 @@ export default function SettingsScreen() {
     } catch (e: any) {
       Alert.alert("Failed", e.message || "Could not link account");
     }
+  };
+
+  const requestDelete = () => {
+    if (!deviceId) return;
+    Alert.alert(
+      "Delete all your data?",
+      "This permanently erases your Device ID record, lock history, focus stats, whitelist, blocklist, and linked email from our servers. " +
+        "Active Google Play subscriptions are NOT canceled — cancel them in Play Store → Subscriptions.\n\n" +
+        "This action cannot be undone.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete Everything",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await api.deleteAccount(deviceId);
+              // wipe local state too
+              await storage.removeItem("ironlock_linked_email");
+              await storage.removeItem("ironlock_onboarded");
+              await storage.secureRemove("ironlock_device_id");
+              Alert.alert(
+                "Data deleted",
+                "All your server data has been erased. The app will now reset.",
+                [{ text: "OK", onPress: () => router.replace("/") }],
+              );
+            } catch (e: any) {
+              Alert.alert("Failed", e?.message || "Could not delete. Email support@ironlock.app");
+            }
+          },
+        },
+      ],
+    );
   };
 
   const Row = ({ icon, label, onPress, value, testID }: any) => (
@@ -149,6 +180,26 @@ export default function SettingsScreen() {
           </View>
         </View>
 
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>PRIVACY</Text>
+          <View style={styles.card}>
+            <Pressable
+              style={styles.dangerRow}
+              onPress={requestDelete}
+              testID="delete-my-data-button"
+            >
+              <Ionicons name="trash" size={18} color={colors.nuclear} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.dangerLabel}>Delete my data</Text>
+                <Text style={styles.dangerCaption}>
+                  Permanently erase all data tied to this device from our servers.
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+            </Pressable>
+          </View>
+        </View>
+
         <Text style={styles.footer}>IronLock · v1.0 · Stay the course.</Text>
       </ScrollView>
     </SafeAreaView>
@@ -198,5 +249,13 @@ const styles = StyleSheet.create({
   smallBtn: { backgroundColor: colors.brand, paddingVertical: 12, alignItems: "center", borderRadius: radii.sm },
   smallBtnText: { color: colors.bg, fontWeight: "800", letterSpacing: 1.5, fontSize: 12 },
   deviceId: { color: colors.brand, fontFamily: "monospace", marginTop: 4, fontSize: 12 },
+  dangerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: space.md,
+    gap: space.md,
+  },
+  dangerLabel: { color: colors.nuclear, fontWeight: "700", fontSize: 14 },
+  dangerCaption: { color: colors.textSecondary, fontSize: 11, marginTop: 4 },
   footer: { ...typography.caption, color: colors.textTertiary, textAlign: "center", marginTop: space.xl },
 });

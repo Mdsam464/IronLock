@@ -123,6 +123,18 @@ class AccountLink(BaseModel):
     email: str
 
 
+class AccountDelete(BaseModel):
+    device_id: str
+    reason: Optional[str] = None
+    confirm: str  # must be "DELETE"
+
+
+class WebDeleteRequest(BaseModel):
+    email: Optional[str] = None
+    device_id: Optional[str] = None
+    note: Optional[str] = None
+
+
 # -------- Utility --------
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
@@ -661,6 +673,54 @@ async def link_account(payload: AccountLink):
         upsert=True,
     )
     return {"ok": True, "email": payload.email.lower()}
+
+
+@api_router.post("/account/delete")
+async def delete_account(payload: AccountDelete):
+    """
+    Hard-delete every record tied to a Device ID. Required by Google Play.
+    Active premium subscriptions are NOT canceled here — user must cancel in Play Store
+    (Google does not allow third parties to cancel subscriptions on behalf of users).
+    """
+    if payload.confirm.strip().upper() != "DELETE":
+        raise HTTPException(status_code=400, detail="Confirmation phrase mismatch — type DELETE")
+    did = payload.device_id
+
+    deleted = {}
+    for coll in ("devices", "lock_sessions", "focus_stats", "premium_users",
+                 "whitelist", "blocklist", "premium_orders"):
+        res = await getattr(db, coll).delete_many({"device_id": did})
+        deleted[coll] = res.deleted_count
+
+    # audit trail (no PII — only timestamp + counts + optional anonymous reason)
+    await db.deletion_log.insert_one({
+        "id": str(uuid.uuid4()),
+        "device_id_hash": str(hash(did)),  # store hash, not raw id, for audit only
+        "reason": (payload.reason or "")[:200],
+        "deleted": deleted,
+        "deleted_at": utcnow(),
+    })
+
+    return {"ok": True, "deleted": deleted}
+
+
+@api_router.post("/account/web-delete-request")
+async def web_delete_request(payload: WebDeleteRequest):
+    """
+    Public web endpoint for users who already uninstalled. Logs a request that
+    operators process manually within 30 days (per Play Store policy).
+    """
+    if not payload.email and not payload.device_id:
+        raise HTTPException(status_code=400, detail="Provide at least an email or device_id")
+    await db.deletion_requests.insert_one({
+        "id": str(uuid.uuid4()),
+        "email": (payload.email or "").lower().strip(),
+        "device_id": payload.device_id,
+        "note": (payload.note or "")[:500],
+        "status": "pending",
+        "received_at": utcnow(),
+    })
+    return {"ok": True, "message": "Your deletion request has been received. We will process it within 30 days and email you a confirmation."}
 
 
 # -------- App wiring --------

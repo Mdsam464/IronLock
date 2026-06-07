@@ -123,4 +123,14 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ device_id, email }),
     }),
+  deleteAccount: (device_id: string) =>
+    req<{ ok: boolean; deleted: Record<string, number> }>("/account/delete", {
+      method: "POST",
+      body: JSON.stringify({ device_id, confirm: "DELETE" }),
+    }),
+  webDeleteRequest: (body: { email?: string; device_id?: string; note?: string }) =>
+    req<{ ok: boolean; message: string }>("/account/web-delete-request", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 };
