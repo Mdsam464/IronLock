@@ -1,5 +1,5 @@
 """
-IronLock Backend — Server-synced Nuclear Timer + AI Quotes + Stripe Premium + Whitelist/Blocklist.
+IronLock Backend — Server-synced Nuclear Timer + AI Quotes + Google Play Billing + Whitelist/Blocklist.
 All MongoDB responses exclude _id. All times in UTC.
 """
 from fastapi import FastAPI, APIRouter, HTTPException, Header, Request
@@ -17,7 +17,6 @@ from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone, timedelta
 
-import stripe
 from emergentintegrations.llm.chat import LlmChat, UserMessage
 
 # -------- Setup --------
@@ -29,9 +28,8 @@ client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ["DB_NAME"]]
 
 EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY", "")
-STRIPE_API_KEY = os.environ.get("STRIPE_API_KEY", "")
-STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
-stripe.api_key = STRIPE_API_KEY
+GOOGLE_PLAY_PACKAGE_NAME = os.environ.get("GOOGLE_PLAY_PACKAGE_NAME", "com.ironlock.app")
+GOOGLE_PLAY_SERVICE_ACCOUNT_JSON = os.environ.get("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON", "")
 
 app = FastAPI(title="IronLock API")
 api_router = APIRouter(prefix="/api")
@@ -73,10 +71,13 @@ PRESET_BLOCKLIST = {
 }
 
 PRICING = {
-    "monthly": {"inr": 9900, "usd": 699, "label": "Monthly Momentum"},
-    "annual": {"inr": 59900, "usd": 4999, "label": "Annual Mastery"},
-    "lifetime": {"inr": 199900, "usd": 9999, "label": "Lifetime Freedom"},
+    "monthly": {"inr": 9900, "usd": 699, "label": "Monthly Momentum", "product_id": "ironlock_monthly"},
+    "annual": {"inr": 59900, "usd": 4999, "label": "Annual Mastery", "product_id": "ironlock_annual"},
+    "lifetime": {"inr": 199900, "usd": 9999, "label": "Lifetime Freedom", "product_id": "ironlock_lifetime"},
 }
+
+# Map Play Store product IDs back to internal tiers
+PRODUCT_ID_TO_TIER = {v["product_id"]: tier for tier, v in PRICING.items()}
 
 # -------- Models --------
 class DeviceRegister(BaseModel):
@@ -107,9 +108,14 @@ class BlocklistSet(BaseModel):
 class CheckoutRequest(BaseModel):
     device_id: str
     tier: str  # monthly | annual | lifetime
-    currency: str = "usd"  # inr | usd
-    success_url: str
-    cancel_url: str
+
+
+class GooglePlayVerify(BaseModel):
+    device_id: str
+    product_id: str       # e.g. "ironlock_monthly"
+    purchase_token: str   # opaque token from Play Store
+    is_subscription: bool = True
+    receipt_dump: Optional[Dict[str, Any]] = None  # raw purchase obj from expo-iap, kept for audit
 
 
 class AccountLink(BaseModel):
@@ -473,160 +479,144 @@ def _format_amount(minor: int, currency: str) -> str:
     return f"${minor / 100:,.2f}"
 
 
-@api_router.post("/premium/checkout")
-async def create_checkout(payload: CheckoutRequest, request: Request):
-    if payload.tier not in PRICING:
-        raise HTTPException(status_code=400, detail="Invalid tier")
-    currency = payload.currency.lower()
-    if currency not in ("inr", "usd"):
-        raise HTTPException(status_code=400, detail="Invalid currency")
-    if not STRIPE_API_KEY:
-        raise HTTPException(status_code=500, detail="Stripe not configured")
+@api_router.post("/premium/google-play-verify")
+async def google_play_verify(payload: GooglePlayVerify):
+    """
+    Validate a Google Play purchase made via expo-iap and grant premium.
 
-    amount = PRICING[payload.tier][currency]
-    label = PRICING[payload.tier]["label"]
-    mode = "payment" if payload.tier == "lifetime" else "subscription"
+    Flow:
+      1. Client (expo-iap) completes purchase, gets `purchase_token` + `product_id`.
+      2. Client POSTs to this endpoint.
+      3. Server calls Play Developer API to verify the token (server-to-server,
+         using a Service Account JSON). For now: scaffolded — if no service
+         account is configured, the receipt is accepted with `verified=false`
+         (production builds MUST configure the service account).
+      4. Server marks device as premium.
 
-    line_item = {
-        "quantity": 1,
-        "price_data": {
-            "currency": currency,
-            "product_data": {"name": f"IronLock — {label}"},
-            "unit_amount": amount,
-        },
-    }
-    if mode == "subscription":
-        line_item["price_data"]["recurring"] = {
-            "interval": "month" if payload.tier == "monthly" else "year"
-        }
+    Anti-fraud: only one device can be associated with a purchase token; re-using
+    a token to claim premium on a different device fails.
+    """
+    tier = PRODUCT_ID_TO_TIER.get(payload.product_id)
+    if not tier:
+        raise HTTPException(status_code=400, detail=f"Unknown product_id: {payload.product_id}")
 
-    try:
-        session = stripe.checkout.Session.create(
-            mode=mode,
-            success_url=payload.success_url + "?session_id={CHECKOUT_SESSION_ID}",
-            cancel_url=payload.cancel_url,
-            line_items=[line_item],
-            client_reference_id=payload.device_id,
-            metadata={
-                "device_id": payload.device_id,
-                "tier": payload.tier,
-                "currency": currency,
-            },
+    # 1. Prevent token re-use across devices
+    existing_owner = await db.premium_users.find_one(
+        {"play_purchase_token": payload.purchase_token},
+        {"_id": 0, "device_id": 1},
+    )
+    if existing_owner and existing_owner.get("device_id") != payload.device_id:
+        raise HTTPException(status_code=409, detail="Purchase token already claimed by another device")
+
+    verified = False
+    expiry_ms: Optional[int] = None
+    play_resp: Dict[str, Any] = {}
+    if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON:
+        try:
+            verified, expiry_ms, play_resp = await _verify_google_play(
+                product_id=payload.product_id,
+                purchase_token=payload.purchase_token,
+                is_subscription=payload.is_subscription,
+            )
+        except Exception as e:
+            logger.error(f"Google Play verify failed: {e}")
+            raise HTTPException(status_code=400, detail=f"Verification failed: {e}")
+    else:
+        logger.warning(
+            "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON not configured — accepting receipt without "
+            "server-side verification. DO NOT ship to production without this."
         )
-    except Exception as e:
-        logger.error(f"Stripe checkout error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
 
-    # log pending order
+    now = utcnow()
+    current_period_end = (
+        datetime.fromtimestamp(expiry_ms / 1000, tz=timezone.utc) if expiry_ms else None
+    )
+
+    status_value = "lifetime" if tier == "lifetime" else "active"
+
+    await db.premium_users.update_one(
+        {"device_id": payload.device_id},
+        {
+            "$set": {
+                "device_id": payload.device_id,
+                "tier": tier,
+                "status": status_value,
+                "play_product_id": payload.product_id,
+                "play_purchase_token": payload.purchase_token,
+                "current_period_end": current_period_end,
+                "verified": verified,
+                "updated_at": now,
+            },
+            "$setOnInsert": {"created_at": now},
+        },
+        upsert=True,
+    )
+
     await db.premium_orders.insert_one({
         "id": str(uuid.uuid4()),
         "device_id": payload.device_id,
-        "tier": payload.tier,
-        "currency": currency,
-        "amount_minor": amount,
-        "stripe_session_id": session.id,
-        "status": "pending",
-        "created_at": utcnow(),
+        "tier": tier,
+        "play_product_id": payload.product_id,
+        "play_purchase_token": payload.purchase_token,
+        "verified": verified,
+        "play_response": play_resp,
+        "raw_receipt": payload.receipt_dump,
+        "status": "active" if verified or not GOOGLE_PLAY_SERVICE_ACCOUNT_JSON else "unverified",
+        "created_at": now,
     })
 
-    return {"session_id": session.id, "url": session.url}
+    return {
+        "ok": True,
+        "verified": verified,
+        "tier": tier,
+        "current_period_end": iso(current_period_end) if current_period_end else None,
+    }
 
 
-@api_router.get("/premium/session-status")
-async def premium_session_status(session_id: str):
-    """Mobile client polls this after returning from Stripe Checkout to confirm payment."""
-    if not STRIPE_API_KEY:
-        raise HTTPException(status_code=500, detail="Stripe not configured")
-    try:
-        session = stripe.checkout.Session.retrieve(session_id)
-    except Exception as e:
-        raise HTTPException(status_code=404, detail=str(e))
+async def _verify_google_play(
+    product_id: str,
+    purchase_token: str,
+    is_subscription: bool,
+) -> tuple[bool, Optional[int], Dict[str, Any]]:
+    """
+    Verify a purchase token with Google Play Developer API.
 
-    paid = session.payment_status == "paid"
-    if paid:
-        device_id = (session.metadata or {}).get("device_id")
-        tier = (session.metadata or {}).get("tier")
-        currency = (session.metadata or {}).get("currency", "usd")
-        if device_id and tier:
-            now = utcnow()
-            current_period_end = None
-            if tier != "lifetime" and session.subscription:
-                try:
-                    sub = stripe.Subscription.retrieve(session.subscription)
-                    if sub.get("current_period_end"):
-                        current_period_end = datetime.fromtimestamp(sub["current_period_end"], tz=timezone.utc)
-                except Exception:
-                    pass
+    Requires the `google-api-python-client` and a Service Account JSON with
+    "Financial data, orders, and cancellation survey responses" permission on
+    the IronLock app in Play Console.
+    """
+    import json
+    from google.oauth2 import service_account  # type: ignore
+    from googleapiclient.discovery import build  # type: ignore
 
-            await db.premium_users.update_one(
-                {"device_id": device_id},
-                {
-                    "$set": {
-                        "device_id": device_id,
-                        "tier": tier,
-                        "currency": currency,
-                        "status": "active" if tier != "lifetime" else "lifetime",
-                        "stripe_subscription_id": session.subscription,
-                        "stripe_customer_id": session.customer,
-                        "current_period_end": current_period_end,
-                        "updated_at": now,
-                    },
-                    "$setOnInsert": {"created_at": now},
-                },
-                upsert=True,
-            )
-            await db.premium_orders.update_one(
-                {"stripe_session_id": session_id},
-                {"$set": {"status": "paid", "paid_at": now}},
-            )
-    return {"paid": paid, "payment_status": session.payment_status}
+    creds_info = json.loads(GOOGLE_PLAY_SERVICE_ACCOUNT_JSON)
+    creds = service_account.Credentials.from_service_account_info(
+        creds_info,
+        scopes=["https://www.googleapis.com/auth/androidpublisher"],
+    )
+    service = build("androidpublisher", "v3", credentials=creds, cache_discovery=False)
 
-
-@api_router.post("/premium/webhook")
-async def stripe_webhook(request: Request, stripe_signature: str = Header(None, alias="Stripe-Signature")):
-    body = await request.body()
-    try:
-        if STRIPE_WEBHOOK_SECRET and STRIPE_WEBHOOK_SECRET != "whsec_test_placeholder":
-            event = stripe.Webhook.construct_event(body, stripe_signature, STRIPE_WEBHOOK_SECRET)
-        else:
-            import json
-            event = json.loads(body)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Webhook error: {e}")
-
-    etype = event.get("type")
-    data_obj = event.get("data", {}).get("object", {})
-
-    if etype == "checkout.session.completed":
-        metadata = data_obj.get("metadata") or {}
-        device_id = metadata.get("device_id")
-        tier = metadata.get("tier")
-        currency = metadata.get("currency", "usd")
-        if device_id and tier:
-            now = utcnow()
-            await db.premium_users.update_one(
-                {"device_id": device_id},
-                {
-                    "$set": {
-                        "tier": tier,
-                        "currency": currency,
-                        "status": "active" if tier != "lifetime" else "lifetime",
-                        "stripe_subscription_id": data_obj.get("subscription"),
-                        "stripe_customer_id": data_obj.get("customer"),
-                        "updated_at": now,
-                    },
-                    "$setOnInsert": {"device_id": device_id, "created_at": now},
-                },
-                upsert=True,
-            )
-    elif etype == "customer.subscription.deleted":
-        sub_id = data_obj.get("id")
-        if sub_id:
-            await db.premium_users.update_one(
-                {"stripe_subscription_id": sub_id},
-                {"$set": {"status": "canceled", "updated_at": utcnow()}},
-            )
-    return {"ok": True}
+    if is_subscription:
+        resp = service.purchases().subscriptions().get(
+            packageName=GOOGLE_PLAY_PACKAGE_NAME,
+            subscriptionId=product_id,
+            token=purchase_token,
+        ).execute()
+        # paymentState 1 = received, 2 = free trial, 3 = pending deferred upgrade/downgrade
+        paid = int(resp.get("paymentState", 0)) in (1, 2)
+        ack = int(resp.get("acknowledgementState", 0)) == 1
+        expiry = int(resp.get("expiryTimeMillis", "0"))
+        return (paid and ack, expiry, resp)
+    else:
+        resp = service.purchases().products().get(
+            packageName=GOOGLE_PLAY_PACKAGE_NAME,
+            productId=product_id,
+            token=purchase_token,
+        ).execute()
+        # purchaseState 0 = purchased, 1 = canceled, 2 = pending
+        purchased = int(resp.get("purchaseState", 1)) == 0
+        ack = int(resp.get("acknowledgementState", 0)) == 1
+        return (purchased and ack, None, resp)
 
 
 @api_router.get("/premium/status")
@@ -654,8 +644,8 @@ async def premium_status(device_id: str):
     return {
         "active": active,
         "tier": doc.get("tier"),
-        "currency": doc.get("currency"),
         "status": status,
+        "verified": doc.get("verified", False),
         "current_period_end": iso(cpe) if isinstance(cpe, datetime) else None,
     }
 

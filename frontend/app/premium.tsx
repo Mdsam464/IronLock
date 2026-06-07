@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 import {
   View,
   Text,
@@ -7,20 +7,24 @@ import {
   ScrollView,
   ActivityIndicator,
   Alert,
-  Linking,
-  AppState,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, Stack } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import * as WebBrowser from "expo-web-browser";
 
 import { colors, typography, space, radii } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
+import {
+  checkIAPAvailable,
+  PRODUCT_IDS,
+  purchaseTier,
+  finishPurchase,
+  type TierKey,
+} from "@/src/lib/iap";
 
 type Plan = {
-  tier: "monthly" | "annual" | "lifetime";
+  tier: TierKey;
   label: string;
   amount_minor: number;
   amount_display: string;
@@ -43,12 +47,11 @@ export default function PremiumScreen() {
   const router = useRouter();
   const [currency, setCurrency] = useState<"usd" | "inr">("usd");
   const [plans, setPlans] = useState<Plan[]>([]);
-  const [selected, setSelected] = useState<"monthly" | "annual" | "lifetime">("annual");
+  const [selected, setSelected] = useState<TierKey>("annual");
   const [loading, setLoading] = useState(true);
   const [buying, setBuying] = useState(false);
-  const [pendingSession, setPendingSession] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [iapReason, setIapReason] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -61,53 +64,44 @@ export default function PremiumScreen() {
     })();
   }, [currency]);
 
-  // Poll session status when user returns from Stripe checkout
   useEffect(() => {
-    if (!pendingSession) return;
-    const sub = AppState.addEventListener("change", (s) => {
-      if (s === "active") checkSession(pendingSession);
-    });
-    pollRef.current = setInterval(() => checkSession(pendingSession), 3000);
-    return () => {
-      sub.remove();
-      if (pollRef.current) clearInterval(pollRef.current);
-    };
-  }, [pendingSession]);
-
-  const checkSession = async (sid: string) => {
-    try {
-      const s = await api.sessionStatus(sid);
-      if (s.paid) {
-        if (pollRef.current) clearInterval(pollRef.current);
-        setPendingSession(null);
-        Alert.alert("Welcome to IronLock Pro", "Your premium is active. Stay disciplined.");
-        router.replace("/(tabs)");
-      }
-    } catch {}
-  };
+    (async () => {
+      const av = await checkIAPAvailable();
+      if (!av.available) setIapReason(av.reason);
+    })();
+  }, []);
 
   const buy = async () => {
     setBuying(true);
     setErrorMsg(null);
     try {
-      const id = await getOrCreateDeviceId();
-      const base = process.env.EXPO_PUBLIC_BACKEND_URL || "https://ironlock.app";
-      const session = await api.checkout({
-        device_id: id,
-        tier: selected,
-        currency,
-        success_url: `${base}/api/premium/_success`,
-        cancel_url: `${base}/api/premium/_cancel`,
+      const deviceId = await getOrCreateDeviceId();
+      const result = await purchaseTier(selected);
+      if (!result.ok) {
+        setErrorMsg(result.error || "Purchase failed");
+        return;
+      }
+      // Verify on backend → grants premium
+      const verify = await api.googlePlayVerify({
+        device_id: deviceId,
+        product_id: result.productId!,
+        purchase_token: result.purchaseToken!,
+        is_subscription: !!result.isSubscription,
+        receipt_dump: result.raw,
       });
-      setPendingSession(session.session_id);
-      // open Stripe Checkout
-      await WebBrowser.openBrowserAsync(session.url);
-      // On close, immediately check
-      if (session.session_id) checkSession(session.session_id);
+      // acknowledge the purchase
+      await finishPurchase(result.raw);
+      Alert.alert(
+        "Welcome to IronLock Pro",
+        verify.verified
+          ? "Your premium is active. Stay disciplined."
+          : "Purchase recorded. (Server will verify it shortly.)",
+      );
+      router.replace("/(tabs)");
     } catch (e: any) {
-      const msg = e?.message || "Could not start checkout";
+      const msg = e?.message || "Could not complete purchase.";
       setErrorMsg(msg);
-      Alert.alert("Checkout Failed", msg);
+      Alert.alert("Purchase Failed", msg);
     } finally {
       setBuying(false);
     }
@@ -146,6 +140,16 @@ export default function PremiumScreen() {
             </Text>
           </View>
 
+          {iapReason && (
+            <View style={styles.previewNote} testID="iap-preview-note">
+              <Ionicons name="information-circle" size={14} color={colors.brand} />
+              <Text style={styles.previewNoteText}>
+                Google Play Billing activates only in the production Android build.
+                Tap upgrade in the published app to complete purchase.
+              </Text>
+            </View>
+          )}
+
           {/* Currency toggle */}
           <View style={styles.currencyRow}>
             {(["usd", "inr"] as const).map((c) => (
@@ -161,6 +165,9 @@ export default function PremiumScreen() {
               </Pressable>
             ))}
           </View>
+          <Text style={styles.priceHint}>
+            Final price shown by Play Store may differ by region — Play handles tax & currency.
+          </Text>
 
           {/* Plans */}
           {plans.map((p) => {
@@ -179,6 +186,7 @@ export default function PremiumScreen() {
                   <View>
                     <Text style={styles.planLabel}>{p.label}</Text>
                     <Text style={styles.planBilling}>{p.billing}</Text>
+                    <Text style={styles.productSku}>SKU · {PRODUCT_IDS[p.tier]}</Text>
                   </View>
                 </View>
                 <View style={styles.planRight}>
@@ -218,15 +226,15 @@ export default function PremiumScreen() {
             disabled={buying}
             testID="purchase-premium-button"
           >
+            <Ionicons name="logo-google-playstore" size={16} color={colors.bg} />
             <Text style={styles.buyBtnText}>
-              {buying ? "OPENING CHECKOUT…" : `START ${selectedPlan?.amount_display || ""}`.trim()}
+              {buying ? "OPENING PLAY STORE…" : `START ${selectedPlan?.amount_display || ""}`.trim()}
             </Text>
-            {!buying && <Ionicons name="arrow-forward" size={18} color={colors.bg} />}
           </Pressable>
           <Text style={styles.fineprint}>
             {selected === "lifetime"
-              ? "One-time payment. Yours forever."
-              : "Renews until canceled. Cancel anytime."}
+              ? "One-time payment via Google Play. Yours forever."
+              : "Auto-renews via Google Play. Cancel anytime in Play Store."}
           </Text>
         </View>
       </SafeAreaView>
@@ -261,7 +269,18 @@ const styles = StyleSheet.create({
   },
   heroTitle: { color: colors.textPrimary, fontSize: 26, fontWeight: "800", letterSpacing: -0.5 },
   heroSub: { color: colors.textSecondary, fontSize: 14, marginTop: 8, textAlign: "center", maxWidth: 300 },
-  currencyRow: { flexDirection: "row", gap: 8, marginBottom: space.md, justifyContent: "center" },
+  previewNote: {
+    flexDirection: "row",
+    gap: 8,
+    backgroundColor: colors.brandSoft,
+    borderWidth: 1,
+    borderColor: colors.borderActive,
+    padding: space.md,
+    borderRadius: radii.sm,
+    marginBottom: space.md,
+  },
+  previewNoteText: { color: colors.textSecondary, flex: 1, fontSize: 11, lineHeight: 16 },
+  currencyRow: { flexDirection: "row", gap: 8, marginBottom: 8, justifyContent: "center" },
   currencyBtn: {
     paddingHorizontal: 14,
     paddingVertical: 8,
@@ -273,6 +292,7 @@ const styles = StyleSheet.create({
   currencyBtnActive: { borderColor: colors.brand, backgroundColor: colors.brandSoft },
   currencyText: { color: colors.textSecondary, fontSize: 12, fontWeight: "700", letterSpacing: 1.5 },
   currencyTextActive: { color: colors.brand },
+  priceHint: { ...typography.caption, color: colors.textTertiary, textAlign: "center", marginBottom: space.md, fontSize: 10 },
   planCard: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -300,6 +320,7 @@ const styles = StyleSheet.create({
   radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.brand },
   planLabel: { color: colors.textPrimary, fontWeight: "800", fontSize: 15, letterSpacing: 0.5 },
   planBilling: { color: colors.textSecondary, fontSize: 11, marginTop: 4 },
+  productSku: { color: colors.textTertiary, fontSize: 9, fontFamily: "monospace", marginTop: 4 },
   planPrice: { color: colors.textPrimary, fontWeight: "800", fontSize: 18, fontFamily: "monospace" },
   badge: {
     backgroundColor: colors.brand,

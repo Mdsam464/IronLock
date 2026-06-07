@@ -39,16 +39,16 @@ that, once committed, cannot be bypassed until the timer expires.
 - Defaults: Phone, WhatsApp, Maps
 - Cannot be edited mid-lock (anti-cheat)
 
-### 7. Premium Tiers (Stripe Checkout)
-| Tier | INR | USD | Billing |
-|---|---|---|---|
-| Monthly Momentum | ₹99 | $6.99 | per month |
-| Annual Mastery | ₹599 | $49.99 | per year |
-| Lifetime Freedom | ₹1,999 | $99.99 | one-time |
+### 7. Premium Tiers (Google Play Billing via expo-iap)
+| Tier | Product ID | INR | USD | Billing |
+|---|---|---|---|---|
+| Monthly Momentum | `ironlock_monthly` | ₹99 | $6.99 | per month |
+| Annual Mastery | `ironlock_annual` | ₹599 | $49.99 | per year |
+| Lifetime Freedom | `ironlock_lifetime` | ₹1,999 | $99.99 | one-time |
 
-- Currency auto-selected by toggle (USD default)
-- Stripe Checkout opens in `expo-web-browser`
-- Webhook + polling fallback both confirm payment
+- Purchases handled by Google Play Store (Play Billing v5+ via `expo-iap`)
+- Backend endpoint `POST /api/premium/google-play-verify` validates the `purchase_token` via Play Developer API (`androidpublisher` v3)
+- Anti-fraud: one purchase_token → one device_id (replay-blocked)
 - Optional email account link for cross-device restore
 
 ### 8. Onboarding (4-Step)

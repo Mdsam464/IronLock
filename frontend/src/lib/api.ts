@@ -104,23 +104,19 @@ export const api = {
       }[];
     }>(`/premium/pricing?currency=${currency}`),
   premiumStatus: (device_id: string) =>
-    req<{ active: boolean; tier: string | null; currency?: string; status?: string }>(
+    req<{ active: boolean; tier: string | null; status?: string; verified?: boolean }>(
       `/premium/status?device_id=${encodeURIComponent(device_id)}`,
     ),
-  checkout: (body: {
+  googlePlayVerify: (body: {
     device_id: string;
-    tier: "monthly" | "annual" | "lifetime";
-    currency: "inr" | "usd";
-    success_url: string;
-    cancel_url: string;
+    product_id: string;
+    purchase_token: string;
+    is_subscription: boolean;
+    receipt_dump?: Record<string, unknown>;
   }) =>
-    req<{ session_id: string; url: string }>("/premium/checkout", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  sessionStatus: (session_id: string) =>
-    req<{ paid: boolean; payment_status: string }>(
-      `/premium/session-status?session_id=${encodeURIComponent(session_id)}`,
+    req<{ ok: boolean; verified: boolean; tier: string; current_period_end: string | null }>(
+      "/premium/google-play-verify",
+      { method: "POST", body: JSON.stringify(body) },
     ),
   linkAccount: (device_id: string, email: string) =>
     req<{ ok: boolean; email: string }>("/account/link", {
