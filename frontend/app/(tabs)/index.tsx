@@ -1,0 +1,424 @@
+import { useEffect, useState, useCallback } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  ScrollView,
+  RefreshControl,
+  ActivityIndicator,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useRouter, useFocusEffect } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+
+import { colors, typography, space, radii } from "@/src/lib/theme";
+import { api } from "@/src/lib/api";
+import { getOrCreateDeviceId } from "@/src/lib/device";
+import { formatFocusTime, formatDuration } from "@/src/lib/time";
+import { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
+
+const QUICK_LOCKS = [
+  { label: "1 Hour", seconds: 3600 },
+  { label: "4 Hours", seconds: 14400 },
+  { label: "1 Day", seconds: 86400 },
+  { label: "7 Days", seconds: 604800 },
+];
+
+export default function Dashboard() {
+  const router = useRouter();
+  const [deviceId, setDeviceId] = useState<string | null>(null);
+  const [stats, setStats] = useState<{
+    total_focus_seconds: number;
+    sessions_completed: number;
+    longest_session_seconds: number;
+  } | null>(null);
+  const [premium, setPremium] = useState<{ active: boolean; tier: string | null } | null>(null);
+  const [quote, setQuote] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    try {
+      const id = await getOrCreateDeviceId();
+      setDeviceId(id);
+      const [s, p, q, status] = await Promise.all([
+        api.stats(id).catch(() => null),
+        api.premiumStatus(id).catch(() => null),
+        api.randomQuote().catch(() => ({ quote: "" })),
+        api.lockStatus(id).catch(() => null),
+      ]);
+      if (s) setStats(s);
+      if (p) setPremium(p);
+      if (q) setQuote(q.quote || "");
+      if (status && (status as any).active) {
+        router.replace("/lock-active");
+      }
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [router]);
+
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load]),
+  );
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    load();
+  };
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.root}>
+        <ActivityIndicator color={colors.brand} style={{ marginTop: 80 }} />
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.root} edges={["top"]}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.brand}
+          />
+        }
+      >
+        {/* Header */}
+        <View style={styles.header}>
+          <View>
+            <Text style={styles.brand}>IRONLOCK</Text>
+            <Text style={styles.subtitle}>The Vault Is Open</Text>
+          </View>
+          <View style={styles.headerRight}>
+            {premium?.active && (
+              <View style={styles.premiumBadge} testID="premium-badge">
+                <Ionicons name="diamond" size={10} color={colors.brand} />
+                <Text style={styles.premiumBadgeText}>
+                  {premium.tier === "lifetime" ? "LIFETIME" : "PRO"}
+                </Text>
+              </View>
+            )}
+            <Pressable
+              hitSlop={12}
+              onPress={() => router.push("/settings" as any)}
+              testID="header-settings-button"
+            >
+              <Ionicons name="ellipsis-horizontal" size={22} color={colors.textSecondary} />
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Status Hero */}
+        <View style={styles.heroCard} testID="dashboard-status-card">
+          <Text style={styles.statusLabel} testID="dashboard-status-label">
+            CURRENT STATUS
+          </Text>
+          <Text style={styles.statusValue}>UNLOCKED</Text>
+          <Text style={styles.statusSubtitle}>
+            No active lock. Your discipline is yours to choose.
+          </Text>
+          <View style={styles.statusFooter}>
+            <Ionicons name="ellipse" size={8} color={colors.safe} />
+            <Text style={styles.statusFooterText}>All systems calm</Text>
+          </View>
+        </View>
+
+        {/* Stats Bento */}
+        <View style={styles.bentoRow}>
+          <View style={[styles.bentoCard, { flex: 2 }]} testID="total-time-saved-metric">
+            <Text style={styles.bentoLabel}>FOCUS TIME SAVED</Text>
+            <Text style={styles.bentoBig}>
+              {formatFocusTime(stats?.total_focus_seconds || 0)}
+            </Text>
+            <Text style={styles.bentoCaption}>
+              {stats?.sessions_completed || 0} sessions completed
+            </Text>
+          </View>
+          <View style={styles.bentoCard}>
+            <Text style={styles.bentoLabel}>LONGEST</Text>
+            <Text style={styles.bentoMid}>
+              {formatDuration(stats?.longest_session_seconds || 0)}
+            </Text>
+          </View>
+        </View>
+
+        {/* Quote */}
+        {!!quote && (
+          <View style={styles.quoteCard} testID="dashboard-quote">
+            <View style={styles.quoteAccent} />
+            <Text style={styles.quoteText}>{quote}</Text>
+          </View>
+        )}
+
+        {/* Quick locks */}
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>QUICK NUCLEAR LOCK</Text>
+          <View style={styles.quickGrid}>
+            {QUICK_LOCKS.map((q) => (
+              <Pressable
+                key={q.label}
+                style={({ pressed }) => [
+                  styles.quickBtn,
+                  pressed && styles.quickBtnPressed,
+                ]}
+                onPress={() =>
+                  router.push({
+                    pathname: "/lock-setup" as any,
+                    params: { seconds: String(q.seconds) },
+                  })
+                }
+                testID={`quick-lock-button-${q.seconds}`}
+              >
+                <Text style={styles.quickLabel}>{q.label}</Text>
+                <Ionicons name="lock-closed" size={14} color={colors.textSecondary} />
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
+        {/* Primary CTA */}
+        <Pressable
+          style={styles.bigBtn}
+          onPress={() => router.push("/lock-setup" as any)}
+          testID="custom-lock-button"
+        >
+          <Text style={styles.bigBtnText}>CUSTOM LOCK</Text>
+          <Ionicons name="arrow-forward" size={18} color={colors.bg} />
+        </Pressable>
+
+        {/* Manager row */}
+        <View style={styles.managerRow}>
+          <Pressable
+            style={styles.managerBtn}
+            onPress={() => router.push("/blocklist" as any)}
+            testID="open-blocklist"
+          >
+            <Ionicons name="ban" size={18} color={colors.brand} />
+            <Text style={styles.managerLabel}>Blocklist</Text>
+          </Pressable>
+          <Pressable
+            style={styles.managerBtn}
+            onPress={() => router.push("/whitelist" as any)}
+            testID="open-whitelist"
+          >
+            <Ionicons name="checkmark-circle" size={18} color={colors.brand} />
+            <Text style={styles.managerLabel}>Whitelist</Text>
+          </Pressable>
+          <Pressable
+            style={styles.managerBtn}
+            onPress={() => router.push("/lock-preview" as any)}
+            testID="preview-lock-screen"
+          >
+            <Ionicons name="eye" size={18} color={colors.brand} />
+            <Text style={styles.managerLabel}>Preview</Text>
+          </Pressable>
+        </View>
+
+        {!premium?.active && (
+          <Pressable
+            style={styles.premiumCta}
+            onPress={() => router.push("/premium" as any)}
+            testID="open-premium"
+          >
+            <View style={styles.premiumGlow} />
+            <View>
+              <Text style={styles.premiumCtaTitle}>UNLOCK IRONLOCK PRO</Text>
+              <Text style={styles.premiumCtaSubtitle}>
+                Unlimited categories, custom apps, sync across devices
+              </Text>
+            </View>
+            <Ionicons name="diamond" size={22} color={colors.brand} />
+          </Pressable>
+        )}
+
+        {!NATIVE_AVAILABLE && (
+          <View style={styles.previewNote} testID="native-preview-note">
+            <Text style={styles.previewNoteLabel}>PREVIEW MODE</Text>
+            <Text style={styles.previewNoteText}>
+              Native Android features (Accessibility blocker, VPN sinkhole, Device Admin) are
+              wired but only execute in a production build. Server-synced timer is live.
+            </Text>
+          </View>
+        )}
+
+        <Text style={styles.deviceIdLabel}>
+          DEVICE · {deviceId?.slice(0, 8)}…
+        </Text>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
+  scroll: { padding: space.lg, paddingBottom: space.xxl },
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-end",
+    marginBottom: space.lg,
+  },
+  brand: { ...typography.label, color: colors.textPrimary, fontSize: 13, letterSpacing: 3 },
+  subtitle: { ...typography.caption, color: colors.textSecondary, marginTop: 4 },
+  headerRight: { flexDirection: "row", alignItems: "center", gap: 12 },
+  premiumBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: colors.brandSoft,
+    borderColor: colors.borderActive,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 2,
+  },
+  premiumBadgeText: { color: colors.brand, fontSize: 9, fontWeight: "800", letterSpacing: 1.5 },
+  heroCard: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: space.lg,
+    borderRadius: radii.sm,
+    marginBottom: space.md,
+  },
+  statusLabel: { ...typography.label, color: colors.textSecondary, marginBottom: space.sm },
+  statusValue: {
+    fontSize: 44,
+    fontWeight: "800",
+    color: colors.safe,
+    letterSpacing: -1.5,
+    marginBottom: 6,
+  },
+  statusSubtitle: { ...typography.body, color: colors.textSecondary, marginBottom: space.md },
+  statusFooter: { flexDirection: "row", alignItems: "center", gap: 8 },
+  statusFooterText: { ...typography.caption, color: colors.safe },
+  bentoRow: { flexDirection: "row", gap: space.sm, marginBottom: space.md },
+  bentoCard: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: space.md,
+    borderRadius: radii.sm,
+  },
+  bentoLabel: { ...typography.label, color: colors.textSecondary, fontSize: 10, marginBottom: 8 },
+  bentoBig: { fontSize: 28, fontWeight: "800", color: colors.textPrimary, letterSpacing: -0.5 },
+  bentoMid: { fontSize: 20, fontWeight: "700", color: colors.textPrimary },
+  bentoCaption: { ...typography.caption, color: colors.textTertiary, marginTop: 6 },
+  quoteCard: {
+    flexDirection: "row",
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: space.md,
+    borderRadius: radii.sm,
+    marginBottom: space.lg,
+    gap: space.md,
+  },
+  quoteAccent: { width: 3, backgroundColor: colors.brand },
+  quoteText: {
+    flex: 1,
+    color: colors.textPrimary,
+    fontStyle: "italic",
+    fontSize: 14,
+    lineHeight: 22,
+  },
+  section: { marginBottom: space.md },
+  sectionLabel: { ...typography.label, color: colors.textSecondary, marginBottom: space.md },
+  quickGrid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  quickBtn: {
+    flexBasis: "48%",
+    flexGrow: 1,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: space.md,
+    borderRadius: radii.sm,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  quickBtnPressed: { borderColor: colors.borderActive, backgroundColor: colors.brandSoft },
+  quickLabel: { color: colors.textPrimary, fontWeight: "700", fontSize: 15 },
+  bigBtn: {
+    backgroundColor: colors.brand,
+    paddingVertical: 18,
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 10,
+    borderRadius: radii.sm,
+    marginVertical: space.md,
+  },
+  bigBtnText: {
+    color: colors.bg,
+    fontSize: 13,
+    fontWeight: "800",
+    letterSpacing: 2,
+  },
+  managerRow: { flexDirection: "row", gap: space.sm, marginBottom: space.lg },
+  managerBtn: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: space.md,
+    alignItems: "center",
+    gap: 6,
+    borderRadius: radii.sm,
+  },
+  managerLabel: { color: colors.textPrimary, fontSize: 12, fontWeight: "600" },
+  premiumCta: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "#0A0A0A",
+    borderWidth: 1,
+    borderColor: colors.borderActive,
+    padding: space.md,
+    borderRadius: radii.sm,
+    marginBottom: space.lg,
+    overflow: "hidden",
+  },
+  premiumGlow: {
+    position: "absolute",
+    width: 200,
+    height: 200,
+    backgroundColor: colors.brandDim,
+    borderRadius: 100,
+    top: -100,
+    right: -80,
+    opacity: 0.5,
+  },
+  premiumCtaTitle: { color: colors.textPrimary, fontWeight: "800", letterSpacing: 1.5, fontSize: 13 },
+  premiumCtaSubtitle: { ...typography.caption, color: colors.textSecondary, marginTop: 4, maxWidth: 240 },
+  previewNote: {
+    backgroundColor: colors.brandSoft,
+    borderWidth: 1,
+    borderColor: colors.borderActive,
+    padding: space.md,
+    borderRadius: radii.sm,
+    marginBottom: space.lg,
+  },
+  previewNoteLabel: { ...typography.label, color: colors.brand, fontSize: 10, marginBottom: 6 },
+  previewNoteText: { color: colors.textSecondary, fontSize: 12, lineHeight: 18 },
+  deviceIdLabel: {
+    ...typography.label,
+    color: colors.textTertiary,
+    textAlign: "center",
+    marginTop: space.md,
+    fontSize: 9,
+  },
+});

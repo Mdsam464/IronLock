@@ -1,0 +1,329 @@
+import { useEffect, useState, useRef } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  ScrollView,
+  ActivityIndicator,
+  Alert,
+  Linking,
+  AppState,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useRouter, Stack } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import * as WebBrowser from "expo-web-browser";
+
+import { colors, typography, space, radii } from "@/src/lib/theme";
+import { api } from "@/src/lib/api";
+import { getOrCreateDeviceId } from "@/src/lib/device";
+
+type Plan = {
+  tier: "monthly" | "annual" | "lifetime";
+  label: string;
+  amount_minor: number;
+  amount_display: string;
+  billing: string;
+  badge?: string;
+};
+
+const FEATURES = [
+  "Unlimited Nuclear lock duration",
+  "Custom app blocklist (any package)",
+  "Server-synced anti-cheat timer",
+  "VPN sinkhole for all browsers",
+  "Whitelist 3 essential apps",
+  "AI-generated calming quotes",
+  "Cross-device restore via email",
+  "Priority support",
+];
+
+export default function PremiumScreen() {
+  const router = useRouter();
+  const [currency, setCurrency] = useState<"usd" | "inr">("usd");
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [selected, setSelected] = useState<"monthly" | "annual" | "lifetime">("annual");
+  const [loading, setLoading] = useState(true);
+  const [buying, setBuying] = useState(false);
+  const [pendingSession, setPendingSession] = useState<string | null>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const p = await api.pricing(currency);
+        setPlans(p.plans);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [currency]);
+
+  // Poll session status when user returns from Stripe checkout
+  useEffect(() => {
+    if (!pendingSession) return;
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") checkSession(pendingSession);
+    });
+    pollRef.current = setInterval(() => checkSession(pendingSession), 3000);
+    return () => {
+      sub.remove();
+      if (pollRef.current) clearInterval(pollRef.current);
+    };
+  }, [pendingSession]);
+
+  const checkSession = async (sid: string) => {
+    try {
+      const s = await api.sessionStatus(sid);
+      if (s.paid) {
+        if (pollRef.current) clearInterval(pollRef.current);
+        setPendingSession(null);
+        Alert.alert("Welcome to IronLock Pro", "Your premium is active. Stay disciplined.");
+        router.replace("/(tabs)");
+      }
+    } catch {}
+  };
+
+  const buy = async () => {
+    setBuying(true);
+    try {
+      const id = await getOrCreateDeviceId();
+      const base = process.env.EXPO_PUBLIC_BACKEND_URL || "https://ironlock.app";
+      const session = await api.checkout({
+        device_id: id,
+        tier: selected,
+        currency,
+        success_url: `${base}/api/premium/_success`,
+        cancel_url: `${base}/api/premium/_cancel`,
+      });
+      setPendingSession(session.session_id);
+      // open Stripe Checkout
+      const res = await WebBrowser.openBrowserAsync(session.url);
+      // On close, immediately check
+      if (session.session_id) checkSession(session.session_id);
+    } catch (e: any) {
+      Alert.alert("Checkout Failed", e.message || "Could not start checkout");
+    } finally {
+      setBuying(false);
+    }
+  };
+
+  const selectedPlan = plans.find((p) => p.tier === selected);
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.root}>
+        <ActivityIndicator color={colors.brand} style={{ marginTop: 60 }} />
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <>
+      <Stack.Screen options={{ headerShown: false }} />
+      <SafeAreaView style={styles.root} edges={["top", "bottom"]}>
+        <View style={styles.header}>
+          <Pressable hitSlop={16} onPress={() => router.back()} testID="premium-back">
+            <Ionicons name="close" size={26} color={colors.textPrimary} />
+          </Pressable>
+          <Text style={styles.title}>IRONLOCK PRO</Text>
+          <View style={{ width: 26 }} />
+        </View>
+
+        <ScrollView contentContainerStyle={styles.scroll}>
+          <View style={styles.heroBlock}>
+            <View style={styles.diamondMark}>
+              <Ionicons name="diamond" size={28} color={colors.brand} />
+            </View>
+            <Text style={styles.heroTitle}>Lock harder. Win bigger.</Text>
+            <Text style={styles.heroSub}>
+              Remove every limit. Lock with intent. Reclaim your time.
+            </Text>
+          </View>
+
+          {/* Currency toggle */}
+          <View style={styles.currencyRow}>
+            {(["usd", "inr"] as const).map((c) => (
+              <Pressable
+                key={c}
+                onPress={() => setCurrency(c)}
+                style={[styles.currencyBtn, currency === c && styles.currencyBtnActive]}
+                testID={`currency-${c}`}
+              >
+                <Text style={[styles.currencyText, currency === c && styles.currencyTextActive]}>
+                  {c === "usd" ? "$ USD" : "₹ INR"}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          {/* Plans */}
+          {plans.map((p) => {
+            const isSel = selected === p.tier;
+            return (
+              <Pressable
+                key={p.tier}
+                style={[styles.planCard, isSel && styles.planCardActive]}
+                onPress={() => setSelected(p.tier)}
+                testID={`premium-plan-${p.tier}`}
+              >
+                <View style={styles.planLeft}>
+                  <View style={[styles.radio, isSel && styles.radioOn]}>
+                    {isSel && <View style={styles.radioDot} />}
+                  </View>
+                  <View>
+                    <Text style={styles.planLabel}>{p.label}</Text>
+                    <Text style={styles.planBilling}>{p.billing}</Text>
+                  </View>
+                </View>
+                <View style={styles.planRight}>
+                  {p.badge && (
+                    <View style={styles.badge}>
+                      <Text style={styles.badgeText}>{p.badge}</Text>
+                    </View>
+                  )}
+                  <Text style={styles.planPrice}>{p.amount_display}</Text>
+                </View>
+              </Pressable>
+            );
+          })}
+
+          {/* Features */}
+          <View style={styles.featuresBox}>
+            <Text style={styles.featuresLabel}>WHAT YOU UNLOCK</Text>
+            {FEATURES.map((f) => (
+              <View key={f} style={styles.featureRow}>
+                <Ionicons name="checkmark" size={16} color={colors.brand} />
+                <Text style={styles.featureText}>{f}</Text>
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+
+        <View style={styles.footer}>
+          <Pressable
+            style={[styles.buyBtn, buying && { opacity: 0.5 }]}
+            onPress={buy}
+            disabled={buying}
+            testID="purchase-premium-button"
+          >
+            <Text style={styles.buyBtnText}>
+              {buying ? "OPENING CHECKOUT…" : `START ${selectedPlan?.amount_display || ""}`.trim()}
+            </Text>
+            {!buying && <Ionicons name="arrow-forward" size={18} color={colors.bg} />}
+          </Pressable>
+          <Text style={styles.fineprint}>
+            {selected === "lifetime"
+              ? "One-time payment. Yours forever."
+              : "Renews until canceled. Cancel anytime."}
+          </Text>
+        </View>
+      </SafeAreaView>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  title: { ...typography.label, color: colors.textPrimary, letterSpacing: 3 },
+  scroll: { padding: space.lg, paddingBottom: space.xl },
+  heroBlock: { alignItems: "center", marginBottom: space.lg },
+  diamondMark: {
+    width: 64,
+    height: 64,
+    backgroundColor: colors.brandSoft,
+    borderWidth: 1,
+    borderColor: colors.borderActive,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: space.md,
+    borderRadius: 4,
+  },
+  heroTitle: { color: colors.textPrimary, fontSize: 26, fontWeight: "800", letterSpacing: -0.5 },
+  heroSub: { color: colors.textSecondary, fontSize: 14, marginTop: 8, textAlign: "center", maxWidth: 300 },
+  currencyRow: { flexDirection: "row", gap: 8, marginBottom: space.md, justifyContent: "center" },
+  currencyBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    borderRadius: radii.sm,
+  },
+  currencyBtnActive: { borderColor: colors.brand, backgroundColor: colors.brandSoft },
+  currencyText: { color: colors.textSecondary, fontSize: 12, fontWeight: "700", letterSpacing: 1.5 },
+  currencyTextActive: { color: colors.brand },
+  planCard: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: space.md,
+    borderRadius: radii.sm,
+    marginBottom: space.sm,
+  },
+  planCardActive: { borderColor: colors.brand, backgroundColor: colors.brandSoft },
+  planLeft: { flexDirection: "row", alignItems: "center", gap: space.md, flex: 1 },
+  planRight: { alignItems: "flex-end", gap: 6 },
+  radio: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: colors.textTertiary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  radioOn: { borderColor: colors.brand },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.brand },
+  planLabel: { color: colors.textPrimary, fontWeight: "800", fontSize: 15, letterSpacing: 0.5 },
+  planBilling: { color: colors.textSecondary, fontSize: 11, marginTop: 4 },
+  planPrice: { color: colors.textPrimary, fontWeight: "800", fontSize: 18, fontFamily: "monospace" },
+  badge: {
+    backgroundColor: colors.brand,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 2,
+  },
+  badgeText: { color: colors.bg, fontSize: 9, fontWeight: "800", letterSpacing: 1 },
+  featuresBox: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: space.md,
+    borderRadius: radii.sm,
+    marginTop: space.md,
+  },
+  featuresLabel: { ...typography.label, color: colors.brand, marginBottom: space.md },
+  featureRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 10 },
+  featureText: { color: colors.textPrimary, fontSize: 13, flex: 1 },
+  footer: {
+    padding: space.lg,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    backgroundColor: colors.bg,
+  },
+  buyBtn: {
+    backgroundColor: colors.brand,
+    paddingVertical: 18,
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 10,
+    borderRadius: radii.sm,
+  },
+  buyBtnText: { color: colors.bg, fontWeight: "800", letterSpacing: 1.5, fontSize: 14 },
+  fineprint: { ...typography.caption, color: colors.textTertiary, textAlign: "center", marginTop: 10, fontSize: 11 },
+});

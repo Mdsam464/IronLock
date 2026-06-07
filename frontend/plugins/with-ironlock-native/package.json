@@ -1,0 +1,7 @@
+{
+  "name": "with-ironlock-native",
+  "version": "1.0.0",
+  "description": "Expo config plugin that wires IronLock's native Android Accessibility, VPN, and Device Admin services.",
+  "main": "index.js",
+  "private": true
+}

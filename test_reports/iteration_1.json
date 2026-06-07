@@ -1,0 +1,83 @@
+{
+  "summary": "IronLock initial test: 23/29 backend pytest passed (79%). Stripe /api/premium/checkout fails with HTTP 500 for ALL 6 combinations (3 tiers x 2 currencies) because 'sk_test_emergent' is rejected by Stripe as 'Invalid API Key'. Everything else passes — health, server-time, device register (with/without id), AI quote pool (30 quotes seeded), lock lifecycle (start/status/extend/409/400 conflict & validation), whitelist >3 returns 422, blocklist preset+CRUD, stats, pricing (INR 9900/59900/199900 & USD 699/4999/9999), account link (valid/invalid email), MongoDB _id excluded everywhere, all dates ISO strings. Frontend (Expo Web @ mobile viewport 390x844) fully renders: Onboarding (4 steps + Preview banner + Skip), Dashboard (UNLOCKED status, focus stats, AI quote, Quick Lock 1h/4h/1d/7d, Custom Lock, Blocklist/Whitelist/Preview tiles), Lock Setup (duration grid, category toggles, I AGREE input, SEAL THE VAULT button), Lock Active (server-synced countdown 00:59:56, progress bar, quote, tamper banner), Stats (Focus Ledger), Settings (Premium FREE, lock-config links, email link works), Premium (3 tiers w/ correct USD & INR pricing, currency toggle, tier selection). Blocklist (Social/Adult/Gambling toggles + counts) and Whitelist (10 essential apps with 0/3 counter) both render. Lock start->active navigation works end-to-end with backend.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/premium/checkout",
+        "issue": "Stripe returns 500 'Invalid API Key provided: sk_test_****gent' for every tier/currency combination. The STRIPE_API_KEY 'sk_test_emergent' in /app/backend/.env is NOT a real Stripe test key and Stripe rejects it. Either (a) replace with a real sk_test_... key from Stripe dashboard, or (b) use emergentintegrations Stripe wrapper if it remaps the placeholder server-side. The review request stated this should work — it does not.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "premium.tsx / purchase-premium-button",
+        "issue": "When Stripe checkout API returns 500, the user sees no visible error toast/alert — the START button silently fails. Console only shows 'Failed to load resource: 500'. Add user-facing error state.",
+        "testID": "purchase-premium-button",
+        "priority": "MEDIUM"
+      },
+      {
+        "component": "settings.tsx / linked-email display",
+        "issue": "After linking 'TEST_link@example.com', UI displays the email with original casing while backend response is lowercased ('test_link@example.com'). Either store-and-display server response, or be consistent.",
+        "testID": "email-input",
+        "priority": "LOW"
+      },
+      {
+        "component": "global init flow (src/lib/device.ts or api.ts)",
+        "issue": "Initial registerDevice() call throws 'TypeError: Failed to fetch' on first load (logged as warning). The retry on app focus recovers, but the first network request races the SecureStore / hydration. Wrap in try/catch with delayed retry or wait for store hydration before calling.",
+        "testID": "",
+        "priority": "LOW"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Premium purchase",
+        "issue": "Stripe checkout returns 500 → frontend cannot open Stripe Checkout in browser/WebView. Blocked by backend API key issue.",
+        "affected_testIDs": ["purchase-premium-button", "premium-plan-monthly", "premium-plan-annual", "premium-plan-lifetime"]
+      }
+    ],
+    "design_issues": [
+      {
+        "screen": "lock-setup",
+        "issues": ["The 'Type I AGREE to commit' input has no visible label-input separation on dark background — works fine functionally but visual contrast on the empty TextInput could be improved."]
+      }
+    ],
+    "react_native_issues": [
+      {
+        "component": "Some component using pointerEvents prop",
+        "issue": "Console warning 'props.pointerEvents is deprecated. Use style.pointerEvents' — repeats on every screen. Replace `pointerEvents=\"none\"` prop with `style={{ pointerEvents: 'none' }}` in the offending component."
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/conftest.py",
+    "/app/backend/tests/test_ironlock_api.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "HIGH: Replace STRIPE_API_KEY='sk_test_emergent' in /app/backend/.env with a valid sk_test_... key (or whatever the emergent platform mapping is). Currently every checkout returns 500.",
+    "MEDIUM: Add error toast/alert UI in app/premium.tsx when /api/premium/checkout fails (currently fails silently).",
+    "LOW: Fix the deprecated `pointerEvents` prop usage — change `pointerEvents=\"none\"` to `style={{ pointerEvents: 'none' }}` (likely in lock-active.tsx, lock-setup.tsx, or src/lib).",
+    "LOW: Wrap initial registerDevice() in app boot with try/catch and retry to eliminate the 'Init error TypeError: Failed to fetch' warning on first paint.",
+    "LOW: Normalize email casing in Settings UI display to match server response (lowercase)."
+  ],
+  "critical_code_review_comments": [
+    "server.py /api/lock/extend uses query params instead of a Pydantic body — works but inconsistent with the rest of the API. Consider an ExtendBody model.",
+    "server.py @app.on_event('startup'/'shutdown') is deprecated FastAPI API — should migrate to lifespan handlers (non-blocking, but will break on future FastAPI).",
+    "server.py POST /api/whitelist also enforces len>3→400 manually but the Pydantic model already has max_length=3 (so 422 fires first). Either remove the manual check OR change the model field — currently the manual 400 branch is unreachable.",
+    "server.py file is ~700 lines; nearing the threshold for splitting into routers (devices, lock, premium, blocklist).",
+    "Quote pool seeded successfully once on startup (30 quotes); ensure idempotent regeneration logic handles partial failures."
+  ],
+  "updated_files": [
+    "/app/backend/tests/conftest.py (new)",
+    "/app/backend/tests/test_ironlock_api.py (new)"
+  ],
+  "success_rate": {"backend": "79% (23/29)", "frontend": "~95% (all UI flows render & navigate; only blocked path is Stripe redirect due to backend 500)"},
+  "seed_data_creation": "Several TEST_-prefixed device_ids were inserted into MongoDB (devices, focus_stats, whitelist, blocklist, lock_sessions, premium_orders) as part of pytest fixtures. Quote pool already seeded by server on startup (30 quotes).",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Re-run pytest after the Stripe key is fixed — the 6 checkout tests should then pass and bring success to ~100%. Test premium purchase end-to-end UI flow after fix: tap a tier on /premium → START → expect navigation to Stripe-hosted URL (verify URL begins with https://checkout.stripe.com/). Do NOT complete payment.",
+  "rca_of_issue": "Stripe checkout 500 RCA: stripe.checkout.Session.create() raises stripe.error.AuthenticationError because STRIPE_API_KEY='sk_test_emergent' is not a valid Stripe secret key (Stripe test keys are 107+ chars long, starting with sk_test_). Backend correctly catches the exception and returns HTTPException 500 with the detail message. Fix = swap in a real sk_test_... key in /app/backend/.env then `sudo supervisorctl restart backend`. Reproduce: `curl -X POST $URL/api/premium/checkout -H 'Content-Type: application/json' -d '{\"device_id\":\"x\",\"tier\":\"monthly\",\"currency\":\"usd\",\"success_url\":\"https://e.com/s\",\"cancel_url\":\"https://e.com/c\"}'` returns 500 with 'Invalid API Key provided: sk_test_****gent'."
+}
