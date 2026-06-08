@@ -49,7 +49,8 @@ class IronLockNativeModule(reactContext: ReactApplicationContext) :
     @ReactMethod
     fun startVpn(domains: ReadableArray, promise: Promise) {
         val set = mutableSetOf<String>()
-        for (i in 0 until domains.size()) set.add(domains.getString(i))
+        for (i in 0 until domains.size()) set.add(domains.getString(i) ?: "")
+        set.remove("")
         ctx.getSharedPreferences("ironlock", Context.MODE_PRIVATE)
             .edit().putStringSet("blocked_domains", set).apply()
 
@@ -139,7 +140,8 @@ class IronLockNativeModule(reactContext: ReactApplicationContext) :
     @ReactMethod
     fun setBlockedPackages(packages: ReadableArray, promise: Promise) {
         val set = mutableSetOf<String>()
-        for (i in 0 until packages.size()) set.add(packages.getString(i))
+        for (i in 0 until packages.size()) set.add(packages.getString(i) ?: "")
+        set.remove("")
         ctx.getSharedPreferences("ironlock", Context.MODE_PRIVATE)
             .edit().putStringSet("blocked", set).apply()
         promise.resolve(null)
@@ -148,7 +150,8 @@ class IronLockNativeModule(reactContext: ReactApplicationContext) :
     @ReactMethod
     fun setWhitelistPackages(packages: ReadableArray, promise: Promise) {
         val set = mutableSetOf<String>()
-        for (i in 0 until packages.size()) set.add(packages.getString(i))
+        for (i in 0 until packages.size()) set.add(packages.getString(i) ?: "")
+        set.remove("")
         ctx.getSharedPreferences("ironlock", Context.MODE_PRIVATE)
             .edit().putStringSet("whitelist", set).apply()
         promise.resolve(null)
