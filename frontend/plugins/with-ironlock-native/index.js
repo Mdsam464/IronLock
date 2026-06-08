@@ -1,25 +1,24 @@
 /**
  * Expo Config Plugin — `with-ironlock-native`
  *
- * Wires the IronLock Kotlin sources + AndroidManifest entries into the prebuild output.
- * Activated automatically when this plugin is referenced in app.json's `plugins` array.
+ * Injects IronLock's native Android sources (Accessibility / VPN / DeviceAdmin)
+ * into the prebuild output. All native files live INSIDE this plugin directory
+ * so they ship with the frontend folder that EAS uploads.
  *
  * What it does at prebuild time:
- *   1. Adds the required <uses-permission> blocks to AndroidManifest
- *   2. Registers <service> entries for Accessibility, VPN, and Foreground services
- *   3. Registers <receiver> entry for the Device Admin
- *   4. Registers <activity> entry for the lock overlay
- *   5. Copies Kotlin sources from /android-native-src into android/app/src/main/java/com/ironlock/nativemod
- *   6. Copies res/xml configs into android/app/src/main/res/xml
- *   7. Registers IronLockPackage in MainApplication
- *
- * NOTE: This plugin runs only during EAS Build / `expo prebuild`. It has NO effect in Expo Go
- * (which is why native features are stubbed in src/lib/native-bridge.ts during preview).
+ *   1. Adds required <uses-permission> blocks to AndroidManifest
+ *   2. Registers <service>, <receiver>, <activity> entries
+ *   3. Copies Kotlin sources from ./native/*.kt to android/app/src/main/java/com/ironlock/nativemod/
+ *   4. Copies res/xml/*.xml to android/app/src/main/res/xml/
+ *   5. Adds a strings.xml entry referenced by the accessibility service config
+ *   6. Registers IronLockPackage in MainApplication.kt
  */
 
 const {
   withAndroidManifest,
   withDangerousMod,
+  withStringsXml,
+  withMainApplication,
   AndroidConfig,
 } = require("@expo/config-plugins");
 const fs = require("fs");
@@ -53,67 +52,103 @@ function withIronLockManifest(config) {
     // 2. Services
     mainApp.service = mainApp.service || [];
 
-    // Accessibility Service
-    mainApp.service.push({
-      $: {
-        "android:name": "com.ironlock.nativemod.IronLockAccessibilityService",
-        "android:exported": "true",
-        "android:permission": "android.permission.BIND_ACCESSIBILITY_SERVICE",
-      },
-      "intent-filter": [{ action: [{ $: { "android:name": "android.accessibilityservice.AccessibilityService" } }] }],
-      "meta-data": [{
+    const alreadyHas = (name) =>
+      mainApp.service.some((s) => s.$ && s.$["android:name"] === name);
+
+    if (!alreadyHas("com.ironlock.nativemod.IronLockAccessibilityService")) {
+      mainApp.service.push({
         $: {
-          "android:name": "android.accessibilityservice",
-          "android:resource": "@xml/accessibility_service_config",
+          "android:name": "com.ironlock.nativemod.IronLockAccessibilityService",
+          "android:exported": "true",
+          "android:permission": "android.permission.BIND_ACCESSIBILITY_SERVICE",
         },
-      }],
-    });
+        "intent-filter": [{
+          action: [{ $: { "android:name": "android.accessibilityservice.AccessibilityService" } }],
+        }],
+        "meta-data": [{
+          $: {
+            "android:name": "android.accessibilityservice",
+            "android:resource": "@xml/accessibility_service_config",
+          },
+        }],
+      });
+    }
 
-    // VPN Service
-    mainApp.service.push({
-      $: {
-        "android:name": "com.ironlock.nativemod.IronVpnService",
-        "android:exported": "false",
-        "android:permission": "android.permission.BIND_VPN_SERVICE",
-      },
-      "intent-filter": [{ action: [{ $: { "android:name": "android.net.VpnService" } }] }],
-    });
+    if (!alreadyHas("com.ironlock.nativemod.IronVpnService")) {
+      mainApp.service.push({
+        $: {
+          "android:name": "com.ironlock.nativemod.IronVpnService",
+          "android:exported": "false",
+          "android:permission": "android.permission.BIND_VPN_SERVICE",
+        },
+        "intent-filter": [{
+          action: [{ $: { "android:name": "android.net.VpnService" } }],
+        }],
+      });
+    }
 
-    // Foreground service
-    mainApp.service.push({
-      $: {
-        "android:name": "com.ironlock.nativemod.IronLockForegroundService",
-        "android:exported": "false",
-        "android:foregroundServiceType": "specialUse",
-      },
-    });
+    if (!alreadyHas("com.ironlock.nativemod.IronLockForegroundService")) {
+      mainApp.service.push({
+        $: {
+          "android:name": "com.ironlock.nativemod.IronLockForegroundService",
+          "android:exported": "false",
+          "android:foregroundServiceType": "specialUse",
+        },
+      });
+    }
 
     // 3. Device admin receiver
     mainApp.receiver = mainApp.receiver || [];
-    mainApp.receiver.push({
-      $: {
-        "android:name": "com.ironlock.nativemod.IronDeviceAdminReceiver",
-        "android:exported": "true",
-        "android:permission": "android.permission.BIND_DEVICE_ADMIN",
-      },
-      "meta-data": [{
-        $: { "android:name": "android.app.device_admin", "android:resource": "@xml/device_admin" },
-      }],
-      "intent-filter": [{ action: [{ $: { "android:name": "android.app.action.DEVICE_ADMIN_ENABLED" } }] }],
-    });
+    const receiverExists = mainApp.receiver.some(
+      (r) => r.$ && r.$["android:name"] === "com.ironlock.nativemod.IronDeviceAdminReceiver",
+    );
+    if (!receiverExists) {
+      mainApp.receiver.push({
+        $: {
+          "android:name": "com.ironlock.nativemod.IronDeviceAdminReceiver",
+          "android:exported": "true",
+          "android:permission": "android.permission.BIND_DEVICE_ADMIN",
+        },
+        "meta-data": [{
+          $: { "android:name": "android.app.device_admin", "android:resource": "@xml/device_admin" },
+        }],
+        "intent-filter": [{
+          action: [{ $: { "android:name": "android.app.action.DEVICE_ADMIN_ENABLED" } }],
+        }],
+      });
+    }
 
     // 4. Overlay activity
     mainApp.activity = mainApp.activity || [];
-    mainApp.activity.push({
-      $: {
-        "android:name": "com.ironlock.nativemod.IronLockOverlayActivity",
-        "android:exported": "false",
-        "android:excludeFromRecents": "true",
-        "android:launchMode": "singleTask",
-        "android:theme": "@android:style/Theme.Black.NoTitleBar.Fullscreen",
-      },
-    });
+    const activityExists = mainApp.activity.some(
+      (a) => a.$ && a.$["android:name"] === "com.ironlock.nativemod.IronLockOverlayActivity",
+    );
+    if (!activityExists) {
+      mainApp.activity.push({
+        $: {
+          "android:name": "com.ironlock.nativemod.IronLockOverlayActivity",
+          "android:exported": "false",
+          "android:excludeFromRecents": "true",
+          "android:launchMode": "singleTask",
+          "android:theme": "@android:style/Theme.Black.NoTitleBar.Fullscreen",
+        },
+      });
+    }
 
+    return cfg;
+  });
+}
+
+function withIronLockStrings(config) {
+  return withStringsXml(config, (cfg) => {
+    const strings = cfg.modResults.resources.string || [];
+    if (!strings.find((s) => s.$ && s.$.name === "ironlock_accessibility_description")) {
+      strings.push({
+        $: { name: "ironlock_accessibility_description" },
+        _: "IronLock detects when blocked apps open so it can show the lock overlay during your Nuclear focus sessions.",
+      });
+    }
+    cfg.modResults.resources.string = strings;
     return cfg;
   });
 }
@@ -122,52 +157,93 @@ function withIronLockSources(config) {
   return withDangerousMod(config, [
     "android",
     async (cfg) => {
-      const root = cfg.modRequest.projectRoot;
-      const srcDir = path.join(root, "..", "android-native-src");
+      // Native sources are colocated with the plugin so they're guaranteed to
+      // be uploaded by EAS. Read from __dirname/native/ — not from outside the
+      // frontend project root.
+      const srcDir = path.join(__dirname, "native");
+      const xmlSrcDir = path.join(srcDir, "res", "xml");
+
       const javaTarget = path.join(
         cfg.modRequest.platformProjectRoot,
-        "app",
-        "src",
-        "main",
-        "java",
-        "com",
-        "ironlock",
-        "nativemod",
+        "app", "src", "main", "java", "com", "ironlock", "nativemod",
       );
       const resTarget = path.join(
         cfg.modRequest.platformProjectRoot,
-        "app",
-        "src",
-        "main",
-        "res",
-        "xml",
+        "app", "src", "main", "res", "xml",
       );
 
       fs.mkdirSync(javaTarget, { recursive: true });
       fs.mkdirSync(resTarget, { recursive: true });
 
-      // Copy Kotlin sources
-      if (fs.existsSync(srcDir)) {
-        for (const file of fs.readdirSync(srcDir)) {
-          if (file.endsWith(".kt")) {
-            fs.copyFileSync(path.join(srcDir, file), path.join(javaTarget, file));
-          }
-        }
-        // Copy XML configs
-        const xmlSrc = path.join(srcDir, "res", "xml");
-        if (fs.existsSync(xmlSrc)) {
-          for (const f of fs.readdirSync(xmlSrc)) {
-            fs.copyFileSync(path.join(xmlSrc, f), path.join(resTarget, f));
-          }
+      if (!fs.existsSync(srcDir)) {
+        throw new Error(
+          `[with-ironlock-native] Native source dir not found: ${srcDir}. ` +
+          `Make sure the plugin folder shipped with the project.`,
+        );
+      }
+
+      // Copy Kotlin files
+      for (const file of fs.readdirSync(srcDir)) {
+        if (file.endsWith(".kt")) {
+          fs.copyFileSync(path.join(srcDir, file), path.join(javaTarget, file));
         }
       }
+
+      // Copy res/xml files (required: accessibility_service_config.xml, device_admin.xml)
+      if (fs.existsSync(xmlSrcDir)) {
+        for (const f of fs.readdirSync(xmlSrcDir)) {
+          if (f.endsWith(".xml")) {
+            fs.copyFileSync(path.join(xmlSrcDir, f), path.join(resTarget, f));
+          }
+        }
+      } else {
+        throw new Error(
+          `[with-ironlock-native] XML resource dir not found: ${xmlSrcDir}. ` +
+          `Expected accessibility_service_config.xml and device_admin.xml.`,
+        );
+      }
+
       return cfg;
     },
   ]);
 }
 
+function withIronLockMainApplication(config) {
+  return withMainApplication(config, (cfg) => {
+    let src = cfg.modResults.contents;
+
+    // Add import for our package
+    if (!src.includes("import com.ironlock.nativemod.IronLockPackage")) {
+      src = src.replace(
+        /(package [^\n]+\n)/,
+        `$1\nimport com.ironlock.nativemod.IronLockPackage\n`,
+      );
+    }
+
+    // Register the package in getPackages() — Expo template returns a mutable
+    // list from PackageList(this).packages. We append our package to it.
+    if (!src.includes("IronLockPackage()")) {
+      // Pattern 1: Kotlin — `packages.add(MyReactNativePackage())` style block exists
+      // Pattern 2: Standard Expo template uses:
+      //   val packages = PackageList(this).packages
+      //   // Packages that cannot be autolinked yet can be added manually here, for example:
+      //   // packages.add(MyReactNativePackage())
+      //   packages
+      src = src.replace(
+        /(val packages = PackageList\(this\)\.packages[\s\S]*?)(\n\s*packages\s*\n)/,
+        `$1\n      packages.add(IronLockPackage())$2`,
+      );
+    }
+
+    cfg.modResults.contents = src;
+    return cfg;
+  });
+}
+
 module.exports = function withIronLockNative(config) {
   config = withIronLockManifest(config);
+  config = withIronLockStrings(config);
+  config = withIronLockMainApplication(config);
   config = withIronLockSources(config);
   return config;
 };
