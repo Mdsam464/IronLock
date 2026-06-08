@@ -779,23 +779,3 @@ async def on_startup():
 @app.on_event("shutdown")
 async def shutdown_db_client():
     client.close()
-
-logger = logging.getLogger("ironlock")
-
-
-@app.on_event("startup")
-async def on_startup():
-    # Indexes
-    await db.devices.create_index("device_id", unique=True)
-    await db.lock_sessions.create_index([("device_id", 1), ("status", 1)])
-    await db.lock_sessions.create_index("id", unique=True)
-    await db.focus_stats.create_index("device_id", unique=True)
-    await db.premium_users.create_index("device_id", unique=True)
-    await db.quotes_pool.create_index("text", unique=True)
-    # warm quote pool in background (don't block startup)
-    asyncio.create_task(ensure_quote_pool())
-
-
-@app.on_event("shutdown")
-async def shutdown_db_client():
-    client.close()
