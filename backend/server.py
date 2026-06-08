@@ -3,7 +3,8 @@ IronLock Backend — Server-synced Nuclear Timer + AI Quotes + Google Play Billi
 All MongoDB responses exclude _id. All times in UTC.
 """
 from fastapi import FastAPI, APIRouter, HTTPException, Header, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -723,8 +724,29 @@ async def web_delete_request(payload: WebDeleteRequest):
     return {"ok": True, "message": "Your deletion request has been received. We will process it within 30 days and email you a confirmation."}
 
 
+@api_router.get("/assets/icon-gallery")
+async def icon_gallery():
+    """List downloadable icon assets for the in-app + Play Console upload."""
+    items = []
+    icon_dir = Path("/app/backend/static/icons")
+    if icon_dir.exists():
+        for f in sorted(icon_dir.iterdir()):
+            if f.suffix.lower() == ".png":
+                items.append({
+                    "name": f.name,
+                    "size_bytes": f.stat().st_size,
+                    "url": f"/api/assets/icons/{f.name}",
+                })
+    return {"icons": items}
+
+
 # -------- App wiring --------
 app.include_router(api_router)
+
+# Static icon downloads (serves /api/assets/icons/*.png from /app/backend/static/icons)
+_ICON_DIR = Path("/app/backend/static/icons")
+if _ICON_DIR.exists():
+    app.mount("/api/assets/icons", StaticFiles(directory=str(_ICON_DIR)), name="icons")
 
 app.add_middleware(
     CORSMiddleware,
@@ -738,6 +760,26 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
+logger = logging.getLogger("ironlock")
+
+
+@app.on_event("startup")
+async def on_startup():
+    # Indexes
+    await db.devices.create_index("device_id", unique=True)
+    await db.lock_sessions.create_index([("device_id", 1), ("status", 1)])
+    await db.lock_sessions.create_index("id", unique=True)
+    await db.focus_stats.create_index("device_id", unique=True)
+    await db.premium_users.create_index("device_id", unique=True)
+    await db.quotes_pool.create_index("text", unique=True)
+    # warm quote pool in background (don't block startup)
+    asyncio.create_task(ensure_quote_pool())
+
+
+@app.on_event("shutdown")
+async def shutdown_db_client():
+    client.close()
+
 logger = logging.getLogger("ironlock")
 
 
