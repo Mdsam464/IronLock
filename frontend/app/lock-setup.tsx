@@ -16,6 +16,7 @@ import { colors, typography, space, radii } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { formatDuration } from "@/src/lib/time";
+import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 
 const DURATIONS = [
   { label: "1 Hour", seconds: 3600 },
@@ -64,6 +65,50 @@ export default function LockSetup() {
     setSubmitting(true);
     try {
       const id = await getOrCreateDeviceId();
+
+      // -------------------------------------------------------------
+      // 1. PRECHECK: ensure all native permissions are granted.
+      //    Without these the AccessibilityService / VPN / DeviceAdmin
+      //    cannot enforce the lock — the timer would be cosmetic only.
+      // -------------------------------------------------------------
+      if (NATIVE_AVAILABLE) {
+        let accOk = false;
+        let adminOk = false;
+        let overlayOk = false;
+        try {
+          [accOk, adminOk, overlayOk] = await Promise.all([
+            native.isAccessibilityEnabled(),
+            native.isDeviceAdminActive(),
+            native.isOverlayPermissionGranted(),
+          ]);
+        } catch {}
+        if (!accOk || !adminOk || !overlayOk) {
+          const missing = [
+            !accOk && "Accessibility Service",
+            !adminOk && "Device Administrator",
+            !overlayOk && "Display Over Other Apps",
+          ]
+            .filter(Boolean)
+            .join(", ");
+          setSubmitting(false);
+          Alert.alert(
+            "Permissions Required",
+            `IronLock cannot enforce the lock without:\n\n${missing}\n\nOpen the permissions wizard to grant them.`,
+            [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Grant Permissions",
+                onPress: () => router.replace("/onboarding"),
+              },
+            ],
+          );
+          return;
+        }
+      }
+
+      // -------------------------------------------------------------
+      // 2. Start the lock on the backend (server-synced timer source).
+      // -------------------------------------------------------------
       await api.lockStart({
         device_id: id,
         duration_seconds: seconds,
@@ -72,6 +117,45 @@ export default function LockSetup() {
         whitelist_packages: whitelist,
         confirmation: "I AGREE",
       });
+
+      // -------------------------------------------------------------
+      // 3. ENGAGE NATIVE ENFORCEMENT — push blocklists into the
+      //    AccessibilityService + start the local VPN sinkhole.
+      // -------------------------------------------------------------
+      if (NATIVE_AVAILABLE) {
+        try {
+          const preset = await api.presetBlocklist();
+          const packages: string[] = [];
+          const domains: string[] = [];
+          for (const cat of categories) {
+            const items = preset[cat] || [];
+            for (const it of items) {
+              if (it.package) packages.push(it.package);
+              if (it.domain) domains.push(it.domain);
+            }
+          }
+          const endsAtMs = Date.now() + seconds * 1000;
+          await Promise.all([
+            native.setBlockedPackages(packages),
+            native.setWhitelistPackages(whitelist),
+            native.setLockActive(true, endsAtMs),
+          ]);
+          // Engage VPN sinkhole only when adult / gambling categories selected
+          if (
+            (categories.includes("adult") || categories.includes("gambling")) &&
+            domains.length > 0
+          ) {
+            try {
+              await native.startVpn(domains);
+            } catch (vpnErr) {
+              console.warn("VPN start failed:", vpnErr);
+            }
+          }
+        } catch (nativeErr) {
+          console.warn("Native engagement failed:", nativeErr);
+        }
+      }
+
       router.replace("/lock-active");
     } catch (e: any) {
       Alert.alert("Lock Failed", e.message || "Unable to start lock");

@@ -126,6 +126,8 @@ import { storage } from "@/src/utils/storage";export default function SettingsSc
             <View style={styles.divider} />
             <Row icon="checkmark-circle" label="Whitelist (3 apps)" onPress={() => router.push("/whitelist" as any)} testID="settings-whitelist" />
             <View style={styles.divider} />
+            <Row icon="shield-checkmark" label="Permissions center" onPress={() => router.push("/onboarding" as any)} testID="settings-permissions" />
+            <View style={styles.divider} />
             <Row icon="eye" label="Preview lock screen" onPress={() => router.push("/lock-preview" as any)} testID="settings-preview" />
           </View>
         </View>

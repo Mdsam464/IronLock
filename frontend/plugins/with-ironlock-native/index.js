@@ -212,7 +212,7 @@ function withIronLockMainApplication(config) {
   return withMainApplication(config, (cfg) => {
     let src = cfg.modResults.contents;
 
-    // Add import for our package
+    // 1. Add import for our package (idempotent)
     if (!src.includes("import com.ironlock.nativemod.IronLockPackage")) {
       src = src.replace(
         /(package [^\n]+\n)/,
@@ -220,19 +220,53 @@ function withIronLockMainApplication(config) {
       );
     }
 
-    // Register the package in getPackages() — Expo template returns a mutable
-    // list from PackageList(this).packages. We append our package to it.
+    // 2. Register IronLockPackage in getPackages() — handle ALL known Expo
+    //    SDK 50/51/52/53/54 MainApplication.kt patterns. If we silently fail
+    //    to register, NativeModules.IronLockNative is undefined at runtime
+    //    and the entire app is a no-op. So we try multiple patterns and
+    //    throw a loud error if none match.
     if (!src.includes("IronLockPackage()")) {
-      // Pattern 1: Kotlin — `packages.add(MyReactNativePackage())` style block exists
-      // Pattern 2: Standard Expo template uses:
+      const before = src;
+
+      // Pattern A: Older Expo template (SDK 50–52)
       //   val packages = PackageList(this).packages
-      //   // Packages that cannot be autolinked yet can be added manually here, for example:
-      //   // packages.add(MyReactNativePackage())
-      //   packages
+      //   // ...comment...
+      //   packages          <-- bare reference, last line of getPackages()
       src = src.replace(
-        /(val packages = PackageList\(this\)\.packages[\s\S]*?)(\n\s*packages\s*\n)/,
-        `$1\n      packages.add(IronLockPackage())$2`,
+        /(val\s+packages\s*=\s*PackageList\(this\)\.packages)/,
+        `$1\n      packages.add(IronLockPackage())`,
       );
+
+      // Pattern B: Newer Expo template (SDK 53+)
+      //   override fun getPackages(): List<ReactPackage> =
+      //     PackageList(this).packages.apply {
+      //       // add(MyReactNativePackage())
+      //     }
+      if (src === before) {
+        src = src.replace(
+          /(PackageList\(this\)\.packages\.apply\s*\{)/,
+          `$1\n        add(IronLockPackage())`,
+        );
+      }
+
+      // Pattern C: Java/Kotlin variants where a `return packages` is used
+      //   List<ReactPackage> packages = new PackageList(this).getPackages();
+      //   ...
+      //   return packages;
+      if (src === before) {
+        src = src.replace(
+          /(new\s+PackageList\(this\)\.getPackages\(\))/,
+          `$1; packages.add(new IronLockPackage())`,
+        );
+      }
+
+      if (src === before) {
+        throw new Error(
+          "[with-ironlock-native] Could not register IronLockPackage in MainApplication. " +
+          "None of the known Expo template patterns matched. Add `packages.add(IronLockPackage())` " +
+          "manually inside getPackages()."
+        );
+      }
     }
 
     cfg.modResults.contents = src;

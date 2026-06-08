@@ -6,6 +6,7 @@ import { colors, typography } from "@/src/lib/theme";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { api } from "@/src/lib/api";
 import { storage } from "@/src/utils/storage";
+import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 
 const ONBOARDED_KEY = "ironlock_onboarded";
 
@@ -36,10 +37,20 @@ export default function Index() {
           }
         } catch {}
         const done = await storage.getItem(ONBOARDED_KEY, false);
-        if (done) {
-          router.replace("/(tabs)");
-        } else {
+        // Even if onboarded flag is set (could have been restored via Auto Backup),
+        // we MUST verify the Accessibility permission is actually live on the device.
+        // Without it the lock cannot enforce anything — push user back through the wizard.
+        let needsOnboarding = !done;
+        if (done && NATIVE_AVAILABLE) {
+          try {
+            const accEnabled = await native.isAccessibilityEnabled();
+            if (!accEnabled) needsOnboarding = true;
+          } catch {}
+        }
+        if (needsOnboarding) {
           router.replace("/onboarding");
+        } else {
+          router.replace("/(tabs)");
         }
       } catch (e) {
         console.warn("Init error", e);

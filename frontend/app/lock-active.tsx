@@ -8,6 +8,7 @@ import { colors, typography, space, radii } from "@/src/lib/theme";
 import { api, LockStatus } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { formatCountdown } from "@/src/lib/time";
+import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 
 export default function LockActive() {
   const router = useRouter();
@@ -22,7 +23,15 @@ export default function LockActive() {
       const s = await api.lockStatus(id);
       setStatus(s);
       if (!(s as any).active) {
-        // lock expired
+        // lock expired — disengage native enforcement before routing away
+        if (NATIVE_AVAILABLE) {
+          try {
+            await native.setLockActive(false, 0);
+          } catch {}
+          try {
+            await native.stopVpn();
+          } catch {}
+        }
         router.replace("/(tabs)");
       }
     } catch {}
