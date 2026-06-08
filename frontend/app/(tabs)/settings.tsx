@@ -7,7 +7,9 @@ import { Ionicons } from "@expo/vector-icons";
 import { colors, typography, space, radii } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
-import { storage } from "@/src/utils/storage";export default function SettingsScreen() {
+import { storage } from "@/src/utils/storage";
+
+export default function SettingsScreen() {
   const router = useRouter();
   const [deviceId, setDeviceId] = useState<string | null>(null);
   const [premium, setPremium] = useState<{ active: boolean; tier: string | null; status?: string } | null>(null);
