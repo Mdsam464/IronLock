@@ -16,7 +16,7 @@ import { colors, typography, space, radii } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { formatFocusTime, formatDuration } from "@/src/lib/time";
-import { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
+import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 
 const QUICK_LOCKS = [
   { label: "1 Hour", seconds: 3600 },
@@ -37,6 +37,28 @@ export default function Dashboard() {
   const [quote, setQuote] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [perms, setPerms] = useState<{
+    accessibility: boolean;
+    deviceAdmin: boolean;
+    overlay: boolean;
+    battery: boolean;
+  } | null>(null);
+
+  const checkPerms = useCallback(async () => {
+    if (!NATIVE_AVAILABLE) {
+      setPerms(null);
+      return;
+    }
+    try {
+      const [accessibility, deviceAdmin, overlay, battery] = await Promise.all([
+        native.isAccessibilityEnabled().catch(() => false),
+        native.isDeviceAdminActive().catch(() => false),
+        native.isOverlayPermissionGranted().catch(() => false),
+        native.isBatteryOptimizationIgnored().catch(() => false),
+      ]);
+      setPerms({ accessibility, deviceAdmin, overlay, battery });
+    } catch {}
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -63,12 +85,14 @@ export default function Dashboard() {
   useFocusEffect(
     useCallback(() => {
       load();
-    }, [load]),
+      checkPerms();
+    }, [load, checkPerms]),
   );
 
   useEffect(() => {
     load();
-  }, [load]);
+    checkPerms();
+  }, [load, checkPerms]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -161,6 +185,73 @@ export default function Dashboard() {
             <Text style={styles.quoteText}>{quote}</Text>
           </View>
         )}
+
+        {/* Permission Status — only on native builds */}
+        {NATIVE_AVAILABLE && perms && (() => {
+          const items: { key: keyof typeof perms; label: string; fix: () => void; required: boolean }[] = [
+            { key: "accessibility", label: "Accessibility Service", required: true, fix: () => native.openAccessibilitySettings() },
+            { key: "deviceAdmin", label: "Device Administrator", required: true, fix: () => native.requestDeviceAdmin() },
+            { key: "overlay", label: "Display Over Other Apps", required: true, fix: () => native.requestOverlayPermission() },
+            { key: "battery", label: "Battery Optimization Off", required: false, fix: () => native.requestBatteryOptimizationExemption() },
+          ];
+          const missing = items.filter((i) => !perms[i.key]);
+          const allGranted = missing.length === 0;
+          return (
+            <View
+              style={[
+                styles.permCard,
+                allGranted ? styles.permCardOk : styles.permCardWarn,
+              ]}
+              testID="permission-status-card"
+            >
+              <View style={styles.permHeader}>
+                <Ionicons
+                  name={allGranted ? "shield-checkmark" : "alert-circle"}
+                  size={16}
+                  color={allGranted ? colors.safe : colors.nuclear}
+                />
+                <Text style={styles.permTitle}>
+                  {allGranted ? "ALL DEFENSES ARMED" : "PERMISSIONS NEEDED"}
+                </Text>
+              </View>
+              <Text style={styles.permSubtitle}>
+                {allGranted
+                  ? "IronLock can fully enforce locks on this device."
+                  : "Tap each missing item below to grant. The lock works best with all 4."}
+              </Text>
+              {items.map((it) => {
+                const ok = perms[it.key];
+                return (
+                  <Pressable
+                    key={it.key}
+                    style={styles.permRow}
+                    onPress={async () => {
+                      try {
+                        await it.fix();
+                      } catch {}
+                      // give Settings time to update, then re-check
+                      setTimeout(checkPerms, 2500);
+                    }}
+                    testID={`perm-row-${it.key}`}
+                  >
+                    <View
+                      style={[
+                        styles.permDot,
+                        { backgroundColor: ok ? colors.safe : colors.nuclear },
+                      ]}
+                    />
+                    <Text style={[styles.permLabel, ok && styles.permLabelOk]}>
+                      {it.label}
+                    </Text>
+                    {!ok && (
+                      <Text style={styles.permFix}>FIX →</Text>
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
+          );
+        })()}
 
         {/* Quick locks */}
         <View style={styles.section}>
@@ -334,6 +425,67 @@ const styles = StyleSheet.create({
     fontStyle: "italic",
     fontSize: 14,
     lineHeight: 22,
+  },
+  permCard: {
+    borderWidth: 1,
+    padding: space.md,
+    borderRadius: radii.sm,
+    marginBottom: space.lg,
+  },
+  permCardOk: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+  },
+  permCardWarn: {
+    backgroundColor: colors.nuclearDim,
+    borderColor: "rgba(255,51,51,0.4)",
+  },
+  permHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 6,
+  },
+  permTitle: {
+    ...typography.label,
+    color: colors.textPrimary,
+    fontSize: 11,
+    letterSpacing: 1.5,
+  },
+  permSubtitle: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    marginBottom: space.md,
+    lineHeight: 18,
+  },
+  permRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 10,
+    gap: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  permDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  permLabel: {
+    flex: 1,
+    color: colors.textPrimary,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  permLabelOk: {
+    color: colors.textSecondary,
+    fontWeight: "400",
+  },
+  permFix: {
+    color: colors.brand,
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 1.5,
   },
   section: { marginBottom: space.md },
   sectionLabel: { ...typography.label, color: colors.textSecondary, marginBottom: space.md },

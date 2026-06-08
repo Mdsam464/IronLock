@@ -37,20 +37,15 @@ export default function Index() {
           }
         } catch {}
         const done = await storage.getItem(ONBOARDED_KEY, false);
-        // Even if onboarded flag is set (could have been restored via Auto Backup),
-        // we MUST verify the Accessibility permission is actually live on the device.
-        // Without it the lock cannot enforce anything — push user back through the wizard.
-        let needsOnboarding = !done;
-        if (done && NATIVE_AVAILABLE) {
-          try {
-            const accEnabled = await native.isAccessibilityEnabled();
-            if (!accEnabled) needsOnboarding = true;
-          } catch {}
-        }
-        if (needsOnboarding) {
-          router.replace("/onboarding");
-        } else {
+        // Once onboarded, ALWAYS go to dashboard — never bounce back to
+        // the wizard. Permission detection on Samsung/OneUI is unreliable
+        // (Android 13+ "Restricted Settings", Privacy Shield, etc.), so we
+        // surface missing permissions via the dashboard's Permission Status
+        // card instead of looping the user through onboarding.
+        if (done) {
           router.replace("/(tabs)");
+        } else {
+          router.replace("/onboarding");
         }
       } catch (e) {
         console.warn("Init error", e);

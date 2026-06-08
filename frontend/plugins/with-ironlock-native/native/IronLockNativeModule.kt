@@ -25,10 +25,44 @@ class IronLockNativeModule(reactContext: ReactApplicationContext) :
     // ---- Accessibility ----
     @ReactMethod
     fun isAccessibilityEnabled(promise: Promise) {
-        val enabledServices = Settings.Secure.getString(
-            ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: ""
-        promise.resolve(enabledServices.contains("IronLockAccessibilityService"))
+        try {
+            // Master toggle must be ON
+            val master = try {
+                Settings.Secure.getInt(ctx.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
+            } catch (_: Throwable) { 0 }
+
+            // Enabled services list — colon separated "<pkg>/<className>" entries
+            val enabledServices = Settings.Secure.getString(
+                ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ) ?: ""
+
+            val ourPkg = ctx.packageName
+            val ourClass = "com.ironlock.nativemod.IronLockAccessibilityService"
+            val ourFull = "$ourPkg/$ourClass"
+            val ourShortDot = ".$ourClass"
+
+            // Match either fully qualified, short-dotted, or class-name substring
+            val listed = enabledServices.split(":").any { entry ->
+                val e = entry.trim()
+                e.equals(ourFull, ignoreCase = true) ||
+                e.equals(ourClass, ignoreCase = true) ||
+                e.endsWith(ourShortDot) ||
+                e.endsWith("/$ourClass") ||
+                e.contains("IronLockAccessibilityService", ignoreCase = true)
+            }
+
+            // Permission is considered granted when either signal says so.
+            // Some Samsung/Xiaomi devices set ACCESSIBILITY_ENABLED=1 but return
+            // an empty service list to non-system apps — we treat that as granted
+            // (fail open) so the user isn't stuck in a permission loop.
+            val granted = listed || (master == 1 && enabledServices.isEmpty())
+            promise.resolve(granted)
+        } catch (e: Throwable) {
+            // Fail OPEN — if we can't read Secure settings, assume granted
+            // rather than blocking the user. The real Accessibility callbacks
+            // will simply no-op if the service isn't actually enabled.
+            promise.resolve(true)
+        }
     }
 
     @ReactMethod

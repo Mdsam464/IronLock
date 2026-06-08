@@ -67,41 +67,43 @@ export default function LockSetup() {
       const id = await getOrCreateDeviceId();
 
       // -------------------------------------------------------------
-      // 1. PRECHECK: ensure all native permissions are granted.
-      //    Without these the AccessibilityService / VPN / DeviceAdmin
-      //    cannot enforce the lock — the timer would be cosmetic only.
+      // 1. PRECHECK: best-effort detection of native permissions.
+      //    Detection is unreliable on Samsung OneUI / Xiaomi MIUI etc.
+      //    so we treat this as ADVISORY only — never block the lock.
+      //    The user gets a warning if anything looks missing, but can
+      //    still proceed. Backend timer + UI work regardless.
       // -------------------------------------------------------------
+      let missing: string[] = [];
       if (NATIVE_AVAILABLE) {
-        let accOk = false;
-        let adminOk = false;
-        let overlayOk = false;
         try {
-          [accOk, adminOk, overlayOk] = await Promise.all([
-            native.isAccessibilityEnabled(),
-            native.isDeviceAdminActive(),
-            native.isOverlayPermissionGranted(),
+          const [accOk, adminOk, overlayOk] = await Promise.all([
+            native.isAccessibilityEnabled().catch(() => true),
+            native.isDeviceAdminActive().catch(() => true),
+            native.isOverlayPermissionGranted().catch(() => true),
           ]);
+          if (!accOk) missing.push("Accessibility Service");
+          if (!adminOk) missing.push("Device Administrator");
+          if (!overlayOk) missing.push("Display Over Other Apps");
         } catch {}
-        if (!accOk || !adminOk || !overlayOk) {
-          const missing = [
-            !accOk && "Accessibility Service",
-            !adminOk && "Device Administrator",
-            !overlayOk && "Display Over Other Apps",
-          ]
-            .filter(Boolean)
-            .join(", ");
-          setSubmitting(false);
+      }
+      if (missing.length > 0) {
+        // Give the user a single choice: fix permissions OR proceed anyway.
+        // Wait for their decision before continuing.
+        const proceed = await new Promise<boolean>((resolve) => {
           Alert.alert(
-            "Permissions Required",
-            `IronLock cannot enforce the lock without:\n\n${missing}\n\nOpen the permissions wizard to grant them.`,
+            "Some Permissions May Be Missing",
+            `IronLock couldn't confirm: ${missing.join(", ")}.\n\n` +
+            `On Samsung/Xiaomi, permission detection sometimes lies — if you've already granted these, just tap "Lock Anyway".\n\n` +
+            `Otherwise tap "Fix Permissions" to re-grant them.`,
             [
-              { text: "Cancel", style: "cancel" },
-              {
-                text: "Grant Permissions",
-                onPress: () => router.replace("/onboarding"),
-              },
+              { text: "Fix Permissions", onPress: () => { router.replace("/onboarding"); resolve(false); } },
+              { text: "Lock Anyway", style: "default", onPress: () => resolve(true) },
             ],
+            { cancelable: false },
           );
+        });
+        if (!proceed) {
+          setSubmitting(false);
           return;
         }
       }
