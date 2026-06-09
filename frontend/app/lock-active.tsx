@@ -136,6 +136,24 @@ export default function LockActive() {
               </Text>
             </View>
           )}
+
+          {/* Safe Browser access \u2014 always available during a lock so the user
+              can reach legitimate sites (banking, work, docs) without breaking
+              the lock. */}
+          <Pressable
+            onPress={() => router.push("/safe-browser")}
+            style={styles.safeBrowserBtn}
+            testID="lock-active-open-safe-browser"
+          >
+            <Ionicons name="shield-checkmark" size={18} color={colors.brand} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.safeBrowserTitle}>Open Safe Browser</Text>
+              <Text style={styles.safeBrowserSubtitle}>
+                Browse non-harmful sites without breaking the lock
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+          </Pressable>
         </View>
 
         <View style={styles.footer}>
@@ -193,6 +211,31 @@ const styles = StyleSheet.create({
   metaBlock: { marginTop: space.xl, alignItems: "center" },
   metaLabel: { ...typography.label, color: colors.textTertiary, fontSize: 9, marginBottom: 6 },
   metaValue: { color: colors.textSecondary, fontSize: 11, letterSpacing: 1.5, textAlign: "center" },
+  safeBrowserBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.borderActive,
+    borderRadius: radii.md,
+    paddingVertical: 14,
+    paddingHorizontal: space.md,
+    marginTop: space.xl,
+    width: "100%",
+    maxWidth: 360,
+  },
+  safeBrowserTitle: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: "700",
+    letterSpacing: 0.3,
+  },
+  safeBrowserSubtitle: {
+    color: colors.textTertiary,
+    fontSize: 11,
+    marginTop: 2,
+  },
   footer: {
     flexDirection: "row",
     justifyContent: "center",
