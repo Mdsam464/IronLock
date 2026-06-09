@@ -168,34 +168,28 @@ export default function Onboarding() {
       >
         {steps.map((s, i) => (
           <View key={s.id} style={[styles.page, { width: W }]} testID={`onboarding-step-${i}`}>
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.pageContent}
-              nestedScrollEnabled
-            >
-              <View style={styles.iconWrap}>
-                <Ionicons name={s.icon} size={56} color={colors.brand} />
-              </View>
-              <Text style={styles.stepLabel}>
-                STEP {i + 1} / {steps.length}
-              </Text>
-              <Text style={styles.title} testID="onboarding-step-title">{s.title}</Text>
-              <Text style={styles.body}>{s.body}</Text>
+            <View style={styles.iconWrap}>
+              <Ionicons name={s.icon} size={56} color={colors.brand} />
+            </View>
+            <Text style={styles.stepLabel}>
+              STEP {i + 1} / {steps.length}
+            </Text>
+            <Text style={styles.title} testID="onboarding-step-title">{s.title}</Text>
+            <Text style={styles.body}>{s.body}</Text>
 
-              {s.tips?.map((tip, ti) => (
-                <View key={ti} style={styles.tipCard} testID={`onboarding-tip-${i}-${ti}`}>
-                  <View style={styles.tipHeader}>
-                    <Ionicons name="information-circle" size={14} color={colors.brand} />
-                    <Text style={styles.tipTitle}>{tip.title}</Text>
-                  </View>
-                  {tip.lines.map((ln, li) => (
-                    <Text key={li} style={styles.tipLine}>
-                      {ln}
-                    </Text>
-                  ))}
+            {s.tips?.map((tip, ti) => (
+              <View key={ti} style={styles.tipCard} testID={`onboarding-tip-${i}-${ti}`}>
+                <View style={styles.tipHeader}>
+                  <Ionicons name="information-circle" size={14} color={colors.brand} />
+                  <Text style={styles.tipTitle}>{tip.title}</Text>
                 </View>
-              ))}
-            </ScrollView>
+                {tip.lines.map((ln, li) => (
+                  <Text key={li} style={styles.tipLine}>
+                    {ln}
+                  </Text>
+                ))}
+              </View>
+            ))}
           </View>
         ))}
       </ScrollView>
@@ -249,14 +243,11 @@ const styles = StyleSheet.create({
     borderRadius: radii.sm,
   },
   previewBannerText: { color: colors.brand, fontSize: 11, flexShrink: 1 },
-  pager: { flexGrow: 0, flex: 1 },
+  pager: { flexGrow: 0 },
   page: {
-    flex: 1,
-  },
-  pageContent: {
     paddingHorizontal: space.xl,
     paddingTop: space.xxl,
-    paddingBottom: space.xl,
+    paddingBottom: space.lg,
     alignItems: "flex-start",
   },
   tipCard: {
