@@ -233,6 +233,8 @@ export default function SafeBrowser() {
               onGoHome={goHome}
               onGoBack={canGoBack ? goBack : null}
             />
+          ) : Platform.OS === "web" ? (
+            <WebPreviewPlaceholder currentUrl={currentUrl} />
           ) : (
             <WebView
               ref={webviewRef}
@@ -322,6 +324,62 @@ export default function SafeBrowser() {
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
+  );
+}
+
+// ----------------------------------------------------------------------
+// Web preview placeholder (the real WebView only runs on Android/iOS)
+// ----------------------------------------------------------------------
+function WebPreviewPlaceholder({ currentUrl }: { currentUrl: string }) {
+  const host = extractHostname(currentUrl) || "duckduckgo.com";
+  return (
+    <View style={styles.previewRoot}>
+      <View style={styles.previewIconWrap}>
+        <Ionicons name="phone-portrait" size={36} color={colors.brand} />
+      </View>
+      <Text style={styles.previewHeadline}>Browser Preview Mode</Text>
+      <Text style={styles.previewSubtitle}>
+        The Safe Browser uses a native WebView that only renders on a real
+        Android device. The web preview cannot embed live sites.
+      </Text>
+
+      <View style={styles.previewUrlBox}>
+        <Text style={styles.previewUrlLabel}>WOULD LOAD</Text>
+        <View style={styles.previewUrlRow}>
+          <Ionicons name="lock-closed" size={12} color={colors.safe} />
+          <Text style={styles.previewUrlText} numberOfLines={1}>
+            {host}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.previewChecklist}>
+        <PreviewItem icon="checkmark-circle" text="URL filter active" />
+        <PreviewItem icon="checkmark-circle" text="HTTPS-only enforcement" />
+        <PreviewItem icon="checkmark-circle" text="SafeSearch forced" />
+        <PreviewItem icon="checkmark-circle" text="Adult / gambling / social blocked" />
+      </View>
+
+      <Text style={styles.previewFooter}>
+        Hit <Text style={styles.previewFooterStrong}>Publish</Text> in the top-right to
+        generate an Android build — the browser will then load real sites.
+      </Text>
+    </View>
+  );
+}
+
+function PreviewItem({
+  icon,
+  text,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  text: string;
+}) {
+  return (
+    <View style={styles.previewItemRow}>
+      <Ionicons name={icon} size={14} color={colors.safe} />
+      <Text style={styles.previewItemText}>{text}</Text>
+    </View>
   );
 }
 
@@ -605,5 +663,93 @@ const styles = StyleSheet.create({
     color: colors.textTertiary,
     textAlign: "center",
     maxWidth: 320,
+  },
+
+  // --- Web preview placeholder ---
+  previewRoot: {
+    flex: 1,
+    alignItems: "center",
+    paddingTop: 48,
+    paddingHorizontal: space.lg,
+    backgroundColor: colors.bg,
+  },
+  previewIconWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: colors.brandDim,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: space.lg,
+    borderWidth: 1,
+    borderColor: colors.borderActive,
+  },
+  previewHeadline: {
+    ...typography.h2,
+    color: colors.textPrimary,
+    textAlign: "center",
+    marginBottom: space.sm,
+  },
+  previewSubtitle: {
+    ...typography.body,
+    color: colors.textSecondary,
+    textAlign: "center",
+    marginBottom: space.lg,
+    maxWidth: 320,
+  },
+  previewUrlBox: {
+    width: "100%",
+    padding: space.md,
+    backgroundColor: colors.surface,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: space.lg,
+  },
+  previewUrlLabel: {
+    ...typography.label,
+    color: colors.textTertiary,
+    marginBottom: space.sm,
+  },
+  previewUrlRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  previewUrlText: {
+    color: colors.textPrimary,
+    fontSize: 13,
+    fontFamily: typography.mono,
+    flex: 1,
+  },
+  previewChecklist: {
+    width: "100%",
+    backgroundColor: colors.surface,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: space.md,
+    gap: space.sm,
+    marginBottom: space.lg,
+  },
+  previewItemRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  previewItemText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+  },
+  previewFooter: {
+    ...typography.caption,
+    color: colors.textTertiary,
+    textAlign: "center",
+    maxWidth: 320,
+    lineHeight: 18,
+  },
+  previewFooterStrong: {
+    color: colors.brand,
+    fontWeight: "700",
   },
 });
