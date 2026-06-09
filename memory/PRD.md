@@ -60,6 +60,17 @@ that, once committed, cannot be bypassed until the timer expires.
 Each step explains the *why*; native preview shows "Continue (Preview)" since native modules
 only activate in the production Android build.
 
+### 9. Integrated Safe Browser
+- WebView-based browser inside the app, always available as a bottom-nav tab
+- Always blocks adult, gambling, and social-media domains (suffix + exact match)
+- Forces HTTPS-only (rejects `http://`, `javascript:`, `intent://`, etc.)
+- Forces SafeSearch params on Google / Bing / DuckDuckGo / Yandex
+- Smart URL bar: bare domain → https URL; query → DuckDuckGo search
+- Single-tab UX with back / forward / home / search / reload controls
+- Blocked page shows category, matched domain, and a Safe Home button
+- Pop-ups are converted to same-tab navigations so the URL interceptor catches them
+- Pure client-side filter (no backend round trip); curated domain set in `src/lib/url-filter.ts`
+
 ## Tech Stack
 - **Frontend:** Expo SDK 54, expo-router, React Native 0.81, react-native-reanimated
 - **Backend:** FastAPI, Motor (async MongoDB)

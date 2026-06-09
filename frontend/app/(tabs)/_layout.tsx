@@ -40,6 +40,15 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="browser"
+        options={{
+          title: "Browser",
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="shield-checkmark" size={20} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="stats"
         options={{
           title: "Focus",
