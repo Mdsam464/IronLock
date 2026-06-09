@@ -17,8 +17,11 @@ import { colors, typography, space, radii } from "@/src/lib/theme";
 import { storage } from "@/src/utils/storage";
 import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 
-const { width: W } = Dimensions.get("window");
+const { width: W, height: WIN_H } = Dimensions.get("window");
 const ONBOARDED_KEY = "ironlock_onboarded";
+
+// Reserve vertical space for header (~88) + dots row (~32) + footer button (~96) + safe-area paddings (~48).
+const PAGE_H = Math.max(360, WIN_H - 264);
 
 type Step = {
   id: string;
@@ -167,29 +170,40 @@ export default function Onboarding() {
         style={styles.pager}
       >
         {steps.map((s, i) => (
-          <View key={s.id} style={[styles.page, { width: W }]} testID={`onboarding-step-${i}`}>
-            <View style={styles.iconWrap}>
-              <Ionicons name={s.icon} size={56} color={colors.brand} />
-            </View>
-            <Text style={styles.stepLabel}>
-              STEP {i + 1} / {steps.length}
-            </Text>
-            <Text style={styles.title} testID="onboarding-step-title">{s.title}</Text>
-            <Text style={styles.body}>{s.body}</Text>
-
-            {s.tips?.map((tip, ti) => (
-              <View key={ti} style={styles.tipCard} testID={`onboarding-tip-${i}-${ti}`}>
-                <View style={styles.tipHeader}>
-                  <Ionicons name="information-circle" size={14} color={colors.brand} />
-                  <Text style={styles.tipTitle}>{tip.title}</Text>
-                </View>
-                {tip.lines.map((ln, li) => (
-                  <Text key={li} style={styles.tipLine}>
-                    {ln}
-                  </Text>
-                ))}
+          <View
+            key={s.id}
+            style={[styles.page, { width: W, height: PAGE_H }]}
+            testID={`onboarding-step-${i}`}
+          >
+            <ScrollView
+              contentContainerStyle={styles.pageContent}
+              showsVerticalScrollIndicator
+              nestedScrollEnabled
+              testID={`onboarding-page-scroll-${i}`}
+            >
+              <View style={styles.iconWrap}>
+                <Ionicons name={s.icon} size={56} color={colors.brand} />
               </View>
-            ))}
+              <Text style={styles.stepLabel}>
+                STEP {i + 1} / {steps.length}
+              </Text>
+              <Text style={styles.title} testID="onboarding-step-title">{s.title}</Text>
+              <Text style={styles.body}>{s.body}</Text>
+
+              {s.tips?.map((tip, ti) => (
+                <View key={ti} style={styles.tipCard} testID={`onboarding-tip-${i}-${ti}`}>
+                  <View style={styles.tipHeader}>
+                    <Ionicons name="information-circle" size={14} color={colors.brand} />
+                    <Text style={styles.tipTitle}>{tip.title}</Text>
+                  </View>
+                  {tip.lines.map((ln, li) => (
+                    <Text key={li} style={styles.tipLine}>
+                      {ln}
+                    </Text>
+                  ))}
+                </View>
+              ))}
+            </ScrollView>
           </View>
         ))}
       </ScrollView>
@@ -245,9 +259,13 @@ const styles = StyleSheet.create({
   previewBannerText: { color: colors.brand, fontSize: 11, flexShrink: 1 },
   pager: { flexGrow: 0 },
   page: {
+    // height is set inline (= PAGE_H) so inner ScrollView has a bounded
+    // parent and can actually scroll vertically.
+  },
+  pageContent: {
     paddingHorizontal: space.xl,
     paddingTop: space.xxl,
-    paddingBottom: space.lg,
+    paddingBottom: space.xl,
     alignItems: "flex-start",
   },
   tipCard: {
