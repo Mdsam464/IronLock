@@ -117,14 +117,59 @@ class IronLockNativeModule(reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun requestDeviceAdmin(promise: Promise) {
-        val cn = ComponentName(ctx, IronDeviceAdminReceiver::class.java)
-        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
-            .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, cn)
-            .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                "IronLock needs admin to prevent uninstall during Nuclear locks.")
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ctx.startActivity(intent)
-        promise.resolve(null)
+        try {
+            val cn = ComponentName(ctx, IronDeviceAdminReceiver::class.java)
+            val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, cn)
+                .putExtra(
+                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                    "IronLock needs admin to prevent uninstall during Nuclear locks."
+                )
+
+            // Prefer the foreground Activity — many Samsung/OneUI devices
+            // silently drop startActivity calls made from a non-Activity context.
+            val act = currentActivity
+            if (act != null) {
+                try {
+                    act.startActivity(intent)
+                    promise.resolve(null)
+                    return
+                } catch (_: Throwable) { /* fall through to application context */ }
+            }
+
+            // Fallback: application context launch with NEW_TASK
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(intent)
+                promise.resolve(null)
+                return
+            } catch (_: Throwable) { /* fall through to manual Security settings */ }
+
+            // Last-resort fallback: open generic Security Settings page.
+            // On Samsung Knox / Android 14+, ACTION_ADD_DEVICE_ADMIN can be
+            // blocked. The user can manually enable IronLock under:
+            //   Security & privacy → Other security settings → Device admin apps.
+            val fallback = Intent(Settings.ACTION_SECURITY_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(fallback)
+            promise.resolve(null)
+        } catch (e: Throwable) {
+            promise.reject("DEVICE_ADMIN_REQUEST_FAILED", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun openDeviceAdminSettings(promise: Promise) {
+        // Direct route to the Device admin apps list in system Settings.
+        // Used as a manual fallback when ACTION_ADD_DEVICE_ADMIN is blocked.
+        try {
+            val intent = Intent(Settings.ACTION_SECURITY_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(intent)
+            promise.resolve(null)
+        } catch (e: Throwable) {
+            promise.reject("OPEN_SECURITY_SETTINGS_FAILED", e.message, e)
+        }
     }
 
     // ---- Battery ----

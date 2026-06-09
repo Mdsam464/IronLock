@@ -7,6 +7,7 @@ import {
   ScrollView,
   RefreshControl,
   ActivityIndicator,
+  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect } from "expo-router";
@@ -190,7 +191,26 @@ export default function Dashboard() {
         {NATIVE_AVAILABLE && perms && (() => {
           const items: { key: keyof typeof perms; label: string; fix: () => void; required: boolean }[] = [
             { key: "accessibility", label: "Accessibility Service", required: true, fix: () => native.openAccessibilitySettings() },
-            { key: "deviceAdmin", label: "Device Administrator", required: true, fix: () => native.requestDeviceAdmin() },
+            { key: "deviceAdmin", label: "Device Administrator", required: true, fix: async () => {
+              // First try the standard activation Intent.
+              try { await native.requestDeviceAdmin(); } catch {}
+              // Samsung Knox / Android 14+ frequently block ADD_DEVICE_ADMIN.
+              // Give the user a manual route too — opening Security Settings,
+              // where they can navigate to "Device admin apps" and toggle
+              // IronLock on.
+              setTimeout(() => {
+                Alert.alert(
+                  "Activating Device Admin",
+                  "If the Device admin activation dialog didn't appear, your phone (especially Samsung Knox) may have blocked it.\n\n" +
+                  "Tap \"Open Security Settings\" below, then go to:\n" +
+                  "Other security settings → Device admin apps → IronLock → Enable.",
+                  [
+                    { text: "Done", style: "cancel" },
+                    { text: "Open Security Settings", onPress: () => native.openDeviceAdminSettings().catch(() => {}) },
+                  ],
+                );
+              }, 800);
+            } },
             { key: "overlay", label: "Display Over Other Apps", required: true, fix: () => native.requestOverlayPermission() },
             { key: "battery", label: "Battery Optimization Off", required: false, fix: () => native.requestBatteryOptimizationExemption() },
           ];
