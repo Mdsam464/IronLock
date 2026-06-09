@@ -20,10 +20,26 @@ class IronLockAccessibilityService : AccessibilityService() {
     private val TAG = "IronLockA11y"
     private lateinit var prefs: SharedPreferences
 
-    // Keywords flagged inside the Settings app (any locale's variants should be added here).
+    // Keywords flagged inside Settings / App Info pages (English).
     private val SETTINGS_DANGER_KEYWORDS = listOf(
         "uninstall", "app info", "app management", "storage", "clear data",
-        "accessibility", "device admin", "force stop", "disable"
+        "accessibility", "device admin", "force stop", "disable",
+        "ironlock"  // any page that mentions IronLock during a lock is suspicious
+    )
+
+    // Package installer variants across OEMs — these show the system
+    // "Do you want to uninstall this app?" confirmation dialog. On Samsung
+    // OneUI specifically this is com.samsung.android.packageinstaller.
+    private val UNINSTALL_HANDLER_PACKAGES = setOf(
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller",
+        "com.samsung.android.packageinstaller",
+        "com.miui.packageinstaller",
+        "com.huawei.android.packageinstaller",
+        "com.oppo.packageinstaller",
+        "com.vivo.packageinstaller",
+        "com.coloros.packageinstaller",
+        "com.oneplus.packageinstaller",
     )
 
     override fun onServiceConnected() {
@@ -78,14 +94,28 @@ class IronLockAccessibilityService : AccessibilityService() {
 
         if (whitelist.contains(pkg)) return
 
+        // 0. ANTI-UNINSTALL — block ANY uninstall-confirmation dialog,
+        //    no matter which OEM's package installer is showing it.
+        //    Long-pressing the IronLock icon → "Uninstall" → confirmation
+        //    runs in this process (NOT in Settings), so without this guard
+        //    the user could just dismiss the lock via this path.
+        if (UNINSTALL_HANDLER_PACKAGES.contains(pkg) || pkg.contains("packageinstaller")) {
+            Log.i(TAG, "Package installer detected ($pkg) — blocking uninstall flow")
+            triggerLockOverlay(pkg)
+            return
+        }
+
         // 1. Direct blocked app match
         if (blocked.contains(pkg)) {
             triggerLockOverlay(pkg)
             return
         }
 
-        // 2. Settings monitor — only block sensitive sub-screens
-        if (pkg == "com.android.settings" || pkg.contains("settings")) {
+        // 2. Settings monitor — block sensitive sub-screens (Samsung uses
+        //    com.samsung.android.settings; covered by the contains() check).
+        if (pkg == "com.android.settings" ||
+            pkg == "com.samsung.android.settings" ||
+            pkg.contains("settings")) {
             val root = rootInActiveWindow ?: return
             if (containsSensitiveKeyword(root)) {
                 triggerLockOverlay(pkg)
