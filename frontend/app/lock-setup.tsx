@@ -238,6 +238,28 @@ export default function LockSetup() {
             );
           })}
 
+          {(categories.includes("adult") ||
+            categories.includes("gambling") ||
+            categories.includes("social_media")) && (
+            <View style={styles.strictNotice} testID="strict-mode-notice">
+              <View style={styles.strictHeader}>
+                <Ionicons name="shield-checkmark" size={14} color={colors.brand} />
+                <Text style={styles.strictTitle}>
+                  BROWSER + APP-STORE LOCKDOWN
+                </Text>
+              </View>
+              <Text style={styles.strictLine}>
+                Locking these categories also blocks ALL web browsers
+                (Chrome, Brave, Firefox, Samsung Internet, Edge, etc.)
+                and ALL app stores (Play Store, Galaxy Store) during the lock.
+              </Text>
+              <Text style={styles.strictLine}>
+                This is the only way to make blocking truly un-bypassable.
+                Browsing the web wont be possible until the timer expires.
+              </Text>
+            </View>
+          )}
+
           <Text style={[styles.sectionLabel, { marginTop: space.lg }]}>3 · COMMIT</Text>
           <View style={styles.warningBox}>
             <Ionicons name="warning" size={16} color={colors.nuclear} />
@@ -338,6 +360,32 @@ const styles = StyleSheet.create({
     marginBottom: space.md,
   },
   warningText: { color: colors.textPrimary, flex: 1, fontSize: 12, lineHeight: 18 },
+  strictNotice: {
+    marginTop: space.md,
+    padding: space.md,
+    borderRadius: radii.sm,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.borderActive,
+  },
+  strictHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 8,
+  },
+  strictTitle: {
+    color: colors.brand,
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 1.5,
+  },
+  strictLine: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 18,
+    marginBottom: 6,
+  },
   commitLabel: { color: colors.textSecondary, fontSize: 12, marginBottom: 8, letterSpacing: 1 },
   commitInput: {
     backgroundColor: colors.surface,

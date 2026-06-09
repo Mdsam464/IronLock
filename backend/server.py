@@ -38,20 +38,92 @@ api_router = APIRouter(prefix="/api")
 # -------- Constants --------
 QUOTE_POOL_TARGET = 30  # keep at least this many AI quotes cached
 
+# All major browser package names — locked alongside social_media & adult categories.
+# Blocking the browser at the app level is genuinely un-bypassable on non-rooted Android.
+_BROWSERS = [
+    {"package": "com.android.chrome", "name": "Chrome"},
+    {"package": "com.chrome.beta", "name": "Chrome Beta"},
+    {"package": "com.chrome.dev", "name": "Chrome Dev"},
+    {"package": "com.chrome.canary", "name": "Chrome Canary"},
+    {"package": "org.mozilla.firefox", "name": "Firefox"},
+    {"package": "org.mozilla.fennec_aurora", "name": "Firefox Nightly"},
+    {"package": "org.mozilla.focus", "name": "Firefox Focus"},
+    {"package": "com.brave.browser", "name": "Brave"},
+    {"package": "com.brave.browser_beta", "name": "Brave Beta"},
+    {"package": "com.opera.browser", "name": "Opera"},
+    {"package": "com.opera.mini.native", "name": "Opera Mini"},
+    {"package": "com.opera.touch", "name": "Opera Touch"},
+    {"package": "com.opera.gx", "name": "Opera GX"},
+    {"package": "com.microsoft.emmx", "name": "Microsoft Edge"},
+    {"package": "com.microsoft.emmx.beta", "name": "Edge Beta"},
+    {"package": "com.sec.android.app.sbrowser", "name": "Samsung Internet"},
+    {"package": "com.sec.android.app.sbrowser.beta", "name": "Samsung Internet Beta"},
+    {"package": "com.duckduckgo.mobile.android", "name": "DuckDuckGo"},
+    {"package": "com.kiwibrowser.browser", "name": "Kiwi Browser"},
+    {"package": "com.vivaldi.browser", "name": "Vivaldi"},
+    {"package": "com.ecosia.android", "name": "Ecosia"},
+    {"package": "com.UCMobile.intl", "name": "UC Browser"},
+    {"package": "com.uc.browser.en", "name": "UC Browser EN"},
+    {"package": "com.tencent.mtt", "name": "QQ Browser"},
+    {"package": "com.cloudmosa.puffinFree", "name": "Puffin"},
+    {"package": "mark.via.gp", "name": "Via Browser"},
+    {"package": "com.aloha.browser", "name": "Aloha"},
+    {"package": "org.adblockplus.browser", "name": "Adblock Browser"},
+    {"package": "com.qihoo.browser", "name": "360 Browser"},
+    {"package": "com.coloros.browser", "name": "ColorOS Browser"},
+    {"package": "com.heytap.browser", "name": "HeyTap Browser"},
+    {"package": "com.mi.globalbrowser", "name": "Mi Browser"},
+    {"package": "com.android.browser", "name": "AOSP Browser"},
+    {"package": "com.yandex.browser", "name": "Yandex Browser"},
+    {"package": "com.tor.android", "name": "Tor Browser"},
+    {"package": "org.torproject.torbrowser", "name": "Tor Browser"},
+    {"package": "com.kiwibrowser.lemur", "name": "Kiwi Lemur"},
+    {"package": "com.naver.whale", "name": "Whale Browser"},
+    {"package": "com.cake.browser", "name": "Cake Browser"},
+    {"package": "com.dolphin.browser.android", "name": "Dolphin"},
+    {"package": "com.firefox.sec", "name": "Firefox Sec"},
+    {"package": "us.spotco.fennec_dos", "name": "Mull Browser"},
+]
+
+# App stores — blocked during locks so user can't install a fresh browser to bypass.
+_APP_STORES = [
+    {"package": "com.android.vending", "name": "Google Play Store"},
+    {"package": "com.sec.android.app.samsungapps", "name": "Galaxy Store"},
+    {"package": "com.amazon.venezia", "name": "Amazon Appstore"},
+    {"package": "com.huawei.appmarket", "name": "Huawei AppGallery"},
+    {"package": "com.xiaomi.market", "name": "Mi Apps Store"},
+    {"package": "com.heytap.market", "name": "OPPO Software Store"},
+    {"package": "com.bbk.appstore", "name": "Vivo App Store"},
+    {"package": "com.aurora.store", "name": "Aurora Store"},
+    {"package": "org.fdroid.fdroid", "name": "F-Droid"},
+    {"package": "com.aurora.adroid", "name": "Aurora Droid"},
+    {"package": "com.android.packageinstaller", "name": "Package Installer"},
+    {"package": "com.google.android.packageinstaller", "name": "Package Installer"},
+    {"package": "com.samsung.android.packageinstaller", "name": "Samsung Installer"},
+]
+
 PRESET_BLOCKLIST = {
     "social_media": [
         {"package": "com.instagram.android", "name": "Instagram"},
         {"package": "com.zhiliaoapp.musically", "name": "TikTok"},
         {"package": "com.facebook.katana", "name": "Facebook"},
+        {"package": "com.facebook.lite", "name": "Facebook Lite"},
         {"package": "com.twitter.android", "name": "X (Twitter)"},
         {"package": "com.snapchat.android", "name": "Snapchat"},
         {"package": "com.reddit.frontpage", "name": "Reddit"},
         {"package": "com.google.android.youtube", "name": "YouTube"},
+        {"package": "com.google.android.apps.youtube.music", "name": "YouTube Music"},
         {"package": "com.linkedin.android", "name": "LinkedIn"},
         {"package": "com.pinterest", "name": "Pinterest"},
+        {"package": "com.discord", "name": "Discord"},
+        {"package": "com.whatsapp", "name": "WhatsApp"},
+        # ↓↓ Block every browser too — browsing instagram.com / x.com / tiktok.com
+        # would otherwise be a one-tap bypass of this category.
+        *_BROWSERS,
+        *_APP_STORES,
     ],
     "adult": [
-        # Domain-level — VPN sinkhole handles these. App package list intentionally minimal.
+        # Domain-level (DNS sinkhole fallback for non-DoH apps)
         {"domain": "pornhub.com"},
         {"domain": "xvideos.com"},
         {"domain": "xnxx.com"},
@@ -60,6 +132,15 @@ PRESET_BLOCKLIST = {
         {"domain": "xhamster.com"},
         {"domain": "onlyfans.com"},
         {"domain": "stripchat.com"},
+        {"domain": "chaturbate.com"},
+        {"domain": "spankbang.com"},
+        {"domain": "tnaflix.com"},
+        # ↓↓ App-level lockdown — un-bypassable. Browsers are how adult sites
+        # are actually accessed; blocking them removes the only realistic
+        # bypass path. App stores are also blocked so a new browser cannot
+        # be installed mid-lock.
+        *_BROWSERS,
+        *_APP_STORES,
     ],
     "gambling": [
         {"domain": "bet365.com"},
@@ -68,6 +149,11 @@ PRESET_BLOCKLIST = {
         {"domain": "pokerstars.com"},
         {"domain": "draftkings.com"},
         {"domain": "fanduel.com"},
+        {"domain": "betway.com"},
+        {"domain": "parimatch.com"},
+        # ↓↓ Browser + store lockdown — same rationale as adult category.
+        *_BROWSERS,
+        *_APP_STORES,
     ],
 }
 
