@@ -1,13 +1,10 @@
-import { useState, useRef } from "react";
+import { useState } from "react";
 import {
   View,
   Text,
   StyleSheet,
   Pressable,
-  Dimensions,
   ScrollView,
-  NativeSyntheticEvent,
-  NativeScrollEvent,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -17,11 +14,7 @@ import { colors, typography, space, radii } from "@/src/lib/theme";
 import { storage } from "@/src/utils/storage";
 import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 
-const { width: W, height: WIN_H } = Dimensions.get("window");
 const ONBOARDED_KEY = "ironlock_onboarded";
-
-// Reserve vertical space for header (~88) + dots row (~32) + footer button (~96) + safe-area paddings (~48).
-const PAGE_H = Math.max(360, WIN_H - 264);
 
 type Step = {
   id: string;
@@ -36,7 +29,6 @@ type Step = {
 export default function Onboarding() {
   const router = useRouter();
   const [index, setIndex] = useState(0);
-  const scrollRef = useRef<ScrollView>(null);
 
   const steps: Step[] = [
     {
@@ -121,15 +113,9 @@ export default function Onboarding() {
     },
   ];
 
-  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const i = Math.round(e.nativeEvent.contentOffset.x / W);
-    if (i !== index) setIndex(i);
-  };
-
   const next = async () => {
     await steps[index].action?.();
     if (index < steps.length - 1) {
-      scrollRef.current?.scrollTo({ x: (index + 1) * W, animated: true });
       setIndex(index + 1);
     } else {
       await storage.setItem(ONBOARDED_KEY, true);
@@ -161,49 +147,37 @@ export default function Onboarding() {
       )}
 
       <ScrollView
-        ref={scrollRef}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        onScroll={onScroll}
-        scrollEventThrottle={16}
         style={styles.pager}
+        contentContainerStyle={styles.pageContent}
+        showsVerticalScrollIndicator
+        testID={`onboarding-step-${index}`}
       >
-        {steps.map((s, i) => (
-          <View
-            key={s.id}
-            style={[styles.page, { width: W, height: PAGE_H }]}
-            testID={`onboarding-step-${i}`}
-          >
-            <ScrollView
-              contentContainerStyle={styles.pageContent}
-              showsVerticalScrollIndicator
-              nestedScrollEnabled
-              testID={`onboarding-page-scroll-${i}`}
-            >
-              <View style={styles.iconWrap}>
-                <Ionicons name={s.icon} size={56} color={colors.brand} />
-              </View>
-              <Text style={styles.stepLabel}>
-                STEP {i + 1} / {steps.length}
-              </Text>
-              <Text style={styles.title} testID="onboarding-step-title">{s.title}</Text>
-              <Text style={styles.body}>{s.body}</Text>
+        <View style={styles.iconWrap}>
+          <Ionicons name={steps[index].icon} size={56} color={colors.brand} />
+        </View>
+        <Text style={styles.stepLabel}>
+          STEP {index + 1} / {steps.length}
+        </Text>
+        <Text style={styles.title} testID="onboarding-step-title">
+          {steps[index].title}
+        </Text>
+        <Text style={styles.body}>{steps[index].body}</Text>
 
-              {s.tips?.map((tip, ti) => (
-                <View key={ti} style={styles.tipCard} testID={`onboarding-tip-${i}-${ti}`}>
-                  <View style={styles.tipHeader}>
-                    <Ionicons name="information-circle" size={14} color={colors.brand} />
-                    <Text style={styles.tipTitle}>{tip.title}</Text>
-                  </View>
-                  {tip.lines.map((ln, li) => (
-                    <Text key={li} style={styles.tipLine}>
-                      {ln}
-                    </Text>
-                  ))}
-                </View>
-              ))}
-            </ScrollView>
+        {steps[index].tips?.map((tip, ti) => (
+          <View
+            key={ti}
+            style={styles.tipCard}
+            testID={`onboarding-tip-${index}-${ti}`}
+          >
+            <View style={styles.tipHeader}>
+              <Ionicons name="information-circle" size={14} color={colors.brand} />
+              <Text style={styles.tipTitle}>{tip.title}</Text>
+            </View>
+            {tip.lines.map((ln, li) => (
+              <Text key={li} style={styles.tipLine}>
+                {ln}
+              </Text>
+            ))}
           </View>
         ))}
       </ScrollView>
@@ -218,8 +192,18 @@ export default function Onboarding() {
       </View>
 
       <View style={styles.footer}>
+        {index > 0 && (
+          <Pressable
+            style={styles.backBtn}
+            onPress={() => setIndex(index - 1)}
+            testID="permission-back-button"
+          >
+            <Ionicons name="arrow-back" size={18} color={colors.textSecondary} />
+            <Text style={styles.backBtnText}>BACK</Text>
+          </Pressable>
+        )}
         <Pressable
-          style={styles.primaryBtn}
+          style={[styles.primaryBtn, index > 0 && { flex: 1 }]}
           onPress={next}
           testID="permission-grant-button"
         >
@@ -257,16 +241,28 @@ const styles = StyleSheet.create({
     borderRadius: radii.sm,
   },
   previewBannerText: { color: colors.brand, fontSize: 11, flexShrink: 1 },
-  pager: { flexGrow: 0 },
-  page: {
-    // height is set inline (= PAGE_H) so inner ScrollView has a bounded
-    // parent and can actually scroll vertically.
-  },
+  pager: { flex: 1 },
   pageContent: {
     paddingHorizontal: space.xl,
     paddingTop: space.xxl,
-    paddingBottom: space.xl,
+    paddingBottom: space.xxl,
     alignItems: "flex-start",
+  },
+  backBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  backBtnText: {
+    color: colors.textSecondary,
+    fontWeight: "700",
+    fontSize: 12,
+    letterSpacing: 1.5,
   },
   tipCard: {
     marginTop: space.lg,
@@ -332,10 +328,14 @@ const styles = StyleSheet.create({
   },
   dotActive: { backgroundColor: colors.brand },
   footer: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 10,
     paddingHorizontal: space.lg,
     paddingBottom: space.lg,
   },
   primaryBtn: {
+    flex: 1,
     backgroundColor: colors.brand,
     paddingVertical: 18,
     alignItems: "center",
