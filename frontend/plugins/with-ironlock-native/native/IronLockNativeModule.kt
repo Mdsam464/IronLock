@@ -94,7 +94,7 @@ class IronLockNativeModule(reactContext: ReactApplicationContext) :
                 // User hasn't granted VPN permission yet. Launch the consent
                 // dialog via the foreground Activity (Samsung/OneUI drops
                 // Activity intents from non-Activity contexts).
-                val act = currentActivity
+                val act: Activity? = getCurrentActivity()
                 if (act != null) {
                     try {
                         act.startActivity(prepareIntent)
@@ -144,7 +144,7 @@ class IronLockNativeModule(reactContext: ReactApplicationContext) :
 
             // Prefer the foreground Activity — many Samsung/OneUI devices
             // silently drop startActivity calls made from a non-Activity context.
-            val act = currentActivity
+            val act: Activity? = getCurrentActivity()
             if (act != null) {
                 try {
                     act.startActivity(intent)
