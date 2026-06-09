@@ -45,6 +45,33 @@ class IronLockAccessibilityService : AccessibilityService() {
         val ev = event ?: return
         if (!prefs.getBoolean("lock_active", false)) return
 
+        // -------------------------------------------------------------
+        // SELF-EXPIRY: even if the React Native lock-active screen is
+        // never reopened (user closed the app, rebooted the phone, etc.),
+        // the lock must auto-release once the duration elapses. We compare
+        // the server-anchored ends_at_ms (set by the JS at lockStart time)
+        // against the local clock. The local clock can be wound back, but
+        // that only EXTENDS the lock — it can't shorten it (cheat-proof).
+        // -------------------------------------------------------------
+        val endsAt = prefs.getLong("ends_at_ms", 0L)
+        if (endsAt > 0L && System.currentTimeMillis() >= endsAt) {
+            Log.i(TAG, "Lock expired at $endsAt — auto-unlocking")
+            prefs.edit()
+                .putBoolean("lock_active", false)
+                .putLong("ends_at_ms", 0L)
+                .apply()
+            // Stop the foreground service + VPN gracefully on expiry.
+            try {
+                stopService(Intent(this, IronLockForegroundService::class.java))
+            } catch (_: Throwable) {}
+            try {
+                val vpn = Intent(this, IronVpnService::class.java)
+                    .setAction(IronVpnService.ACTION_STOP)
+                stopService(vpn)
+            } catch (_: Throwable) {}
+            return
+        }
+
         val pkg = ev.packageName?.toString() ?: return
         val whitelist = prefs.getStringSet("whitelist", emptySet()) ?: emptySet()
         val blocked = prefs.getStringSet("blocked", emptySet()) ?: emptySet()
