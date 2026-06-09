@@ -27,6 +27,7 @@ type Step = {
   icon: keyof typeof Ionicons.glyphMap;
   cta: string;
   action: () => Promise<void> | void;
+  tips?: { title: string; lines: string[] }[];
 };
 
 export default function Onboarding() {
@@ -45,17 +46,53 @@ export default function Onboarding() {
       action: async () => {
         if (NATIVE_AVAILABLE) await native.openAccessibilitySettings();
       },
+      tips: [
+        {
+          title: "To enable Accessibility:",
+          lines: ["Go to  Installed Apps  ›  IronLock  ›  ON"],
+        },
+        {
+          title: "If the toggle won't stay ON (\"Allow restricted settings\")",
+          lines: [
+            "1) On your Android device, open the Settings app.",
+            "2) Tap Apps.",
+            "3) Tap the app that you want to turn on a restricted setting for.",
+            "     Tip: If you can't find it, first tap See all apps or App info.",
+            "4) Tap More  and then  Allow restricted settings.",
+            "Follow the on-screen instructions.",
+          ],
+        },
+      ],
     },
     {
       id: "vpn",
       title: "Local VPN Filter",
       body:
-        "A local-only sinkhole that blocks adult and gambling domains across every browser — Chrome, Brave, even Incognito. Your traffic never leaves your phone.",
+        "A local-only DNS sinkhole that blocks adult and gambling domains across every browser — Chrome, Brave, even Incognito. Your traffic never leaves your phone.",
       icon: "shield-checkmark-outline",
       cta: NATIVE_AVAILABLE ? "Grant VPN Permission" : "Continue (Preview)",
       action: async () => {
         if (NATIVE_AVAILABLE) await native.startVpn([]);
       },
+      tips: [
+        {
+          title: "For complete browser blocking:",
+          lines: [
+            "Chrome / Firefox have a built-in \"Secure DNS\" (DoH) that bypasses our filter.",
+            "Open Chrome  ›  Settings  ›  Privacy & security  ›  Use secure DNS  ›  OFF.",
+            "Repeat for Firefox  ›  Settings  ›  Privacy & Security  ›  DNS over HTTPS  ›  OFF.",
+          ],
+        },
+        {
+          title: "Alternative (recommended for strongest protection):",
+          lines: [
+            "Android Settings  ›  Connections  ›  More connection settings  ›  Private DNS",
+            "Choose \"Private DNS provider hostname\" and enter:",
+            "      family.adguard-dns.com",
+            "This works system-wide and cannot be bypassed by DoH.",
+          ],
+        },
+      ],
     },
     {
       id: "admin",
@@ -131,14 +168,34 @@ export default function Onboarding() {
       >
         {steps.map((s, i) => (
           <View key={s.id} style={[styles.page, { width: W }]} testID={`onboarding-step-${i}`}>
-            <View style={styles.iconWrap}>
-              <Ionicons name={s.icon} size={56} color={colors.brand} />
-            </View>
-            <Text style={styles.stepLabel}>
-              STEP {i + 1} / {steps.length}
-            </Text>
-            <Text style={styles.title} testID="onboarding-step-title">{s.title}</Text>
-            <Text style={styles.body}>{s.body}</Text>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.pageContent}
+              nestedScrollEnabled
+            >
+              <View style={styles.iconWrap}>
+                <Ionicons name={s.icon} size={56} color={colors.brand} />
+              </View>
+              <Text style={styles.stepLabel}>
+                STEP {i + 1} / {steps.length}
+              </Text>
+              <Text style={styles.title} testID="onboarding-step-title">{s.title}</Text>
+              <Text style={styles.body}>{s.body}</Text>
+
+              {s.tips?.map((tip, ti) => (
+                <View key={ti} style={styles.tipCard} testID={`onboarding-tip-${i}-${ti}`}>
+                  <View style={styles.tipHeader}>
+                    <Ionicons name="information-circle" size={14} color={colors.brand} />
+                    <Text style={styles.tipTitle}>{tip.title}</Text>
+                  </View>
+                  {tip.lines.map((ln, li) => (
+                    <Text key={li} style={styles.tipLine}>
+                      {ln}
+                    </Text>
+                  ))}
+                </View>
+              ))}
+            </ScrollView>
           </View>
         ))}
       </ScrollView>
@@ -192,11 +249,44 @@ const styles = StyleSheet.create({
     borderRadius: radii.sm,
   },
   previewBannerText: { color: colors.brand, fontSize: 11, flexShrink: 1 },
-  pager: { flexGrow: 0 },
+  pager: { flexGrow: 0, flex: 1 },
   page: {
+    flex: 1,
+  },
+  pageContent: {
     paddingHorizontal: space.xl,
     paddingTop: space.xxl,
+    paddingBottom: space.xl,
     alignItems: "flex-start",
+  },
+  tipCard: {
+    marginTop: space.lg,
+    paddingHorizontal: space.md,
+    paddingVertical: space.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.borderActive,
+    borderRadius: radii.sm,
+    alignSelf: "stretch",
+  },
+  tipHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 8,
+  },
+  tipTitle: {
+    color: colors.brand,
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+    flexShrink: 1,
+  },
+  tipLine: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 20,
+    marginBottom: 4,
   },
   iconWrap: {
     width: 96,

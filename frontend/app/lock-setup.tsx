@@ -7,6 +7,8 @@ import {
   TextInput,
   ScrollView,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams, Stack } from "expo-router";
@@ -178,7 +180,16 @@ export default function LockSetup() {
           <View style={{ width: 26 }} />
         </View>
 
-        <ScrollView contentContainerStyle={styles.scroll}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={{ flex: 1 }}
+          keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 24}
+        >
+          <ScrollView
+            contentContainerStyle={[styles.scroll, { paddingBottom: 320 }]}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
           <Text style={styles.sectionLabel}>1 · DURATION</Text>
           <View style={styles.durationGrid}>
             {DURATIONS.map((d) => (
@@ -247,16 +258,17 @@ export default function LockSetup() {
             testID="commit-agreement-input"
           />
 
-          <Pressable
-            style={[styles.startBtn, !canSubmit && { opacity: 0.4 }]}
-            disabled={!canSubmit}
-            onPress={submit}
-            testID="start-nuclear-lock-button"
-          >
-            <Ionicons name="lock-closed" size={18} color={colors.textPrimary} />
-            <Text style={styles.startBtnText}>SEAL THE VAULT</Text>
-          </Pressable>
-        </ScrollView>
+            <Pressable
+              style={[styles.startBtn, !canSubmit && { opacity: 0.4 }]}
+              disabled={!canSubmit}
+              onPress={submit}
+              testID="start-nuclear-lock-button"
+            >
+              <Ionicons name="lock-closed" size={18} color={colors.textPrimary} />
+              <Text style={styles.startBtnText}>SEAL THE VAULT</Text>
+            </Pressable>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </>
   );
