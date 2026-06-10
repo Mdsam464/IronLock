@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useMemo } from "react";
+import React, { useState, useRef, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -26,22 +26,10 @@ import {
   type FilterDecision,
 } from "@/src/lib/url-filter";
 
-// ----- Injected JS: light hardening inside the WebView -----
-// - Block window.open popups (we intercept the resulting load anyway, but this
-//   reduces noise and keeps the URL bar in sync).
-const INJECTED_JS = `
-(function() {
-  try {
-    // Force a single-tab experience: pop-ups become same-tab navigations,
-    // so onShouldStartLoadWithRequest catches them.
-    window.open = function(url) {
-      if (url) { window.location.href = url; }
-      return null;
-    };
-  } catch (e) {}
-  true;
-})();
-`;
+// NOTE: We previously injected JS to neutralize window.open popups, but this
+// caused intermittent Fabric crashes on certain Android WebViews. The
+// `onShouldStartLoadWithRequest` interceptor already catches every URL change
+// reliably, so the JS injection is redundant.
 
 interface BlockedState {
   url: string;
@@ -262,34 +250,31 @@ export default function SafeBrowserScreen({
           ) : Platform.OS === "web" ? (
             <WebPreviewPlaceholder currentUrl={currentUrl} />
           ) : (
-            <WebView
-              ref={webviewRef}
-              source={{ uri: currentUrl }}
-              originWhitelist={["https://*", "about:*"]}
-              onShouldStartLoadWithRequest={shouldStartLoad}
-              onNavigationStateChange={onNavStateChange}
-              onLoadProgress={onLoadProgress}
-              onMessage={onMessage}
-              injectedJavaScript={INJECTED_JS}
-              javaScriptEnabled
-              domStorageEnabled
-              thirdPartyCookiesEnabled
-              setSupportMultipleWindows={false}
-              allowsBackForwardNavigationGestures
-              decelerationRate="normal"
-              startInLoadingState
-              renderLoading={() => (
-                <View style={styles.webLoading}>
-                  <ActivityIndicator color={colors.brand} />
-                </View>
-              )}
-              userAgent={
-                Platform.OS === "android"
-                  ? "Mozilla/5.0 (Linux; Android 13; IronLockSafeBrowser) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-                  : undefined
-              }
-              style={styles.webview}
-            />
+            <WebViewErrorBoundary>
+              <WebView
+                ref={webviewRef}
+                source={{ uri: currentUrl }}
+                onShouldStartLoadWithRequest={shouldStartLoad}
+                onNavigationStateChange={onNavStateChange}
+                onLoadProgress={onLoadProgress}
+                onMessage={onMessage}
+                onError={(e) => {
+                  console.warn("[SafeBrowser] WebView error:", e.nativeEvent);
+                }}
+                onHttpError={(e) => {
+                  console.warn("[SafeBrowser] HTTP error:", e.nativeEvent.statusCode);
+                }}
+                javaScriptEnabled
+                domStorageEnabled
+                startInLoadingState
+                renderLoading={() => (
+                  <View style={styles.webLoading}>
+                    <ActivityIndicator color={colors.brand} />
+                  </View>
+                )}
+                style={styles.webview}
+              />
+            </WebViewErrorBoundary>
           )}
         </View>
 
@@ -471,6 +456,62 @@ function BlockedPage({
       </Text>
     </View>
   );
+}
+
+// ----------------------------------------------------------------------
+// Error boundary \u2014 catches any JS-level WebView crash and shows a friendly
+// fallback so the whole app doesn't go down with the browser. Native-level
+// crashes (e.g. a Fabric/TurboModule bug) bypass this and need a new build.
+// ----------------------------------------------------------------------
+interface WebViewErrorBoundaryState {
+  hasError: boolean;
+  errorMessage: string;
+}
+
+class WebViewErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  WebViewErrorBoundaryState
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, errorMessage: "" };
+  }
+
+  static getDerivedStateFromError(error: Error): WebViewErrorBoundaryState {
+    return { hasError: true, errorMessage: error?.message || "Unknown error" };
+  }
+
+  componentDidCatch(error: Error) {
+    console.warn("[SafeBrowser] caught error:", error?.message);
+  }
+
+  reset = () => {
+    this.setState({ hasError: false, errorMessage: "" });
+  };
+
+  render() {
+    if (!this.state.hasError) {
+      return this.props.children;
+    }
+    return (
+      <View style={styles.errorRoot}>
+        <View style={styles.errorIconWrap}>
+          <Ionicons name="warning" size={36} color={colors.nuclear} />
+        </View>
+        <Text style={styles.errorHeadline}>Browser engine error</Text>
+        <Text style={styles.errorSubtitle}>
+          The Safe Browser failed to start on this device. Restart the app and
+          try again. If it keeps happening, please re-publish the build.
+        </Text>
+        <Text style={styles.errorMono} numberOfLines={3}>
+          {this.state.errorMessage}
+        </Text>
+        <Pressable style={styles.errorBtn} onPress={this.reset}>
+          <Text style={styles.errorBtnText}>RETRY</Text>
+        </Pressable>
+      </View>
+    );
+  }
 }
 
 // ----------------------------------------------------------------------
@@ -794,5 +835,58 @@ const styles = StyleSheet.create({
   previewFooterStrong: {
     color: colors.brand,
     fontWeight: "700",
+  },
+
+  // --- Error boundary ---
+  errorRoot: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: space.lg,
+    backgroundColor: colors.bg,
+  },
+  errorIconWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: colors.nuclearDim,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: space.lg,
+    borderWidth: 1,
+    borderColor: "rgba(255,51,51,0.35)",
+  },
+  errorHeadline: {
+    ...typography.h2,
+    color: colors.textPrimary,
+    textAlign: "center",
+    marginBottom: space.sm,
+  },
+  errorSubtitle: {
+    ...typography.body,
+    color: colors.textSecondary,
+    textAlign: "center",
+    marginBottom: space.md,
+    maxWidth: 320,
+  },
+  errorMono: {
+    color: colors.nuclear,
+    fontSize: 11,
+    fontFamily: typography.mono,
+    textAlign: "center",
+    marginBottom: space.lg,
+    maxWidth: 320,
+  },
+  errorBtn: {
+    paddingVertical: 12,
+    paddingHorizontal: 32,
+    borderRadius: radii.md,
+    backgroundColor: colors.brand,
+  },
+  errorBtnText: {
+    color: colors.bg,
+    fontWeight: "800",
+    fontSize: 13,
+    letterSpacing: 1,
   },
 });
