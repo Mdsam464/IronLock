@@ -19,9 +19,9 @@ import androidx.core.app.NotificationCompat
  *   1. Keep the IronLock process alive against aggressive Samsung/Xiaomi battery savers
  *      by showing an ongoing notification (required by Android 8+ for background work).
  *   2. Run a 30-second BACKUP EXPIRY POLL — when the lock duration elapses, clear
- *      the SharedPreferences flags and stop the VPN, even if the user never re-opens
- *      the IronLock app. This is the safety net for "lock didn't release after timer
- *      expired" — without it, killing the app would leave the device locked forever.
+ *      the SharedPreferences flags even if the user never re-opens the IronLock app.
+ *      This is the safety net for "lock didn't release after timer expired" — without
+ *      it, killing the app would leave the device locked forever.
  */
 class IronLockForegroundService : Service() {
     private val TAG = "IronLockFG"
@@ -43,12 +43,6 @@ class IronLockForegroundService : Service() {
                         .putBoolean("lock_active", false)
                         .putLong("ends_at_ms", 0L)
                         .apply()
-                    // Stop VPN
-                    try {
-                        val vpnStop = Intent(this@IronLockForegroundService, IronVpnService::class.java)
-                            .setAction(IronVpnService.ACTION_STOP)
-                        stopService(vpnStop)
-                    } catch (_: Throwable) {}
                     // Self-destruct
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()

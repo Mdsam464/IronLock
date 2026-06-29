@@ -60,36 +60,6 @@ export default function Onboarding() {
       ],
     },
     {
-      id: "vpn",
-      title: "Local VPN Filter",
-      body:
-        "A local-only DNS sinkhole that blocks adult and gambling domains across every browser — Chrome, Brave, even Incognito. Your traffic never leaves your phone.",
-      icon: "shield-checkmark-outline",
-      cta: NATIVE_AVAILABLE ? "Grant VPN Permission" : "Continue (Preview)",
-      action: async () => {
-        if (NATIVE_AVAILABLE) await native.startVpn([]);
-      },
-      tips: [
-        {
-          title: "For complete browser blocking:",
-          lines: [
-            "Chrome / Firefox have a built-in \"Secure DNS\" (DoH) that bypasses our filter.",
-            "Open Chrome  ›  Settings  ›  Privacy & security  ›  Use secure DNS  ›  OFF.",
-            "Repeat for Firefox  ›  Settings  ›  Privacy & Security  ›  DNS over HTTPS  ›  OFF.",
-          ],
-        },
-        {
-          title: "Alternative (recommended for strongest protection):",
-          lines: [
-            "Android Settings  ›  Connections  ›  More connection settings  ›  Private DNS",
-            "Choose \"Private DNS provider hostname\" and enter:",
-            "      family.adguard-dns.com",
-            "This works system-wide and cannot be bypassed by DoH.",
-          ],
-        },
-      ],
-    },
-    {
       id: "admin",
       title: "Device Administrator",
       body:

@@ -124,18 +124,17 @@ export default function LockSetup() {
 
       // -------------------------------------------------------------
       // 3. ENGAGE NATIVE ENFORCEMENT — push blocklists into the
-      //    AccessibilityService + start the local VPN sinkhole.
+      //    AccessibilityService. Browser/app-store blocking happens at the
+      //    package level (un-bypassable), so no VPN/DNS layer needed.
       // -------------------------------------------------------------
       if (NATIVE_AVAILABLE) {
         try {
           const preset = await api.presetBlocklist();
           const packages: string[] = [];
-          const domains: string[] = [];
           for (const cat of categories) {
             const items = preset[cat] || [];
             for (const it of items) {
               if (it.package) packages.push(it.package);
-              if (it.domain) domains.push(it.domain);
             }
           }
           const endsAtMs = Date.now() + seconds * 1000;
@@ -144,17 +143,6 @@ export default function LockSetup() {
             native.setWhitelistPackages(whitelist),
             native.setLockActive(true, endsAtMs),
           ]);
-          // Engage VPN sinkhole only when adult / gambling categories selected
-          if (
-            (categories.includes("adult") || categories.includes("gambling")) &&
-            domains.length > 0
-          ) {
-            try {
-              await native.startVpn(domains);
-            } catch (vpnErr) {
-              console.warn("VPN start failed:", vpnErr);
-            }
-          }
         } catch (nativeErr) {
           console.warn("Native engagement failed:", nativeErr);
         }

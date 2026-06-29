@@ -17,11 +17,18 @@ that, once committed, cannot be bypassed until the timer expires.
 - Blocked packages → triggers `IronLockOverlayActivity`
 - Dynamic Settings blocking: detects "Uninstall / App info / Storage / Accessibility / Device admin" keywords in the Settings app and blocks those sub-screens only, allowing Wi-Fi/Bluetooth/Display to remain accessible
 
-### 3. Local VPN DNS Sinkhole
-- Native `IronVpnService` extends Android `VpnService`
-- Intercepts UDP/53 DNS queries; responds 0.0.0.0 for blocked domains
-- Works in every browser including Chrome Incognito, Brave, Firefox
-- 100% on-device — no remote relay
+### 3. ~~Local VPN DNS Sinkhole~~ — RETIRED (2026-06)
+- The VPN layer was removed in favor of stronger package-level blocking.
+- All major browsers (Chrome / Brave / Firefox / Edge / Samsung Internet / Opera, etc.)
+  and app stores (Play Store / Galaxy Store / F-Droid) are now in the
+  `PRESET_BLOCKLIST` for adult / gambling / social-media categories — the
+  AccessibilityService blocks them at the package level, which is un-bypassable
+  without root.
+- The in-app Safe Browser provides curated HTTPS-only browsing during a lock
+  with URL-level filtering of adult / gambling / social-media domains.
+- `IronVpnService.kt` deleted, `BIND_VPN_SERVICE` permission removed, VPN
+  onboarding step removed. `startVpn` / `stopVpn` JS bridge methods kept as
+  no-op stubs for wire-compatibility.
 
 ### 4. Anti-Uninstall (Device Administrator)
 - Native `IronDeviceAdminReceiver` declares `force-lock` + `watch-login` policies
@@ -53,9 +60,8 @@ that, once committed, cannot be bypassed until the timer expires.
 
 ### 8. Onboarding (4-Step)
 1. Accessibility Service
-2. Local VPN
-3. Device Administrator
-4. Battery Optimization Exemption
+2. Device Administrator
+3. Battery Optimization Exemption
 
 Each step explains the *why*; native preview shows "Continue (Preview)" since native modules
 only activate in the production Android build.

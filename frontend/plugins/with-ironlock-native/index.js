@@ -32,7 +32,7 @@ const PERMISSIONS = [
   "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
   "android.permission.QUERY_ALL_PACKAGES",
   "android.permission.BIND_DEVICE_ADMIN",
-  "android.permission.BIND_VPN_SERVICE",
+  "android.permission.INTERNET",
   "android.permission.RECEIVE_BOOT_COMPLETED",
 ];
 
@@ -70,19 +70,6 @@ function withIronLockManifest(config) {
             "android:name": "android.accessibilityservice",
             "android:resource": "@xml/accessibility_service_config",
           },
-        }],
-      });
-    }
-
-    if (!alreadyHas("com.ironlock.nativemod.IronVpnService")) {
-      mainApp.service.push({
-        $: {
-          "android:name": "com.ironlock.nativemod.IronVpnService",
-          "android:exported": "false",
-          "android:permission": "android.permission.BIND_VPN_SERVICE",
-        },
-        "intent-filter": [{
-          action: [{ $: { "android:name": "android.net.VpnService" } }],
         }],
       });
     }

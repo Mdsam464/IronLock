@@ -76,14 +76,9 @@ class IronLockAccessibilityService : AccessibilityService() {
                 .putBoolean("lock_active", false)
                 .putLong("ends_at_ms", 0L)
                 .apply()
-            // Stop the foreground service + VPN gracefully on expiry.
+            // Stop the foreground service gracefully on expiry.
             try {
                 stopService(Intent(this, IronLockForegroundService::class.java))
-            } catch (_: Throwable) {}
-            try {
-                val vpn = Intent(this, IronVpnService::class.java)
-                    .setAction(IronVpnService.ACTION_STOP)
-                stopService(vpn)
             } catch (_: Throwable) {}
             return
         }

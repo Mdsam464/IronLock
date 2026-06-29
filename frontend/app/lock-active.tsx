@@ -28,9 +28,6 @@ export default function LockActive() {
           try {
             await native.setLockActive(false, 0);
           } catch {}
-          try {
-            await native.stopVpn();
-          } catch {}
         }
         router.replace("/(tabs)");
       }

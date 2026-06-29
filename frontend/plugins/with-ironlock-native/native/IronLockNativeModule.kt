@@ -6,7 +6,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.net.VpnService
 import android.provider.Settings
 import android.os.Build
 import android.os.PowerManager
@@ -74,52 +73,23 @@ class IronLockNativeModule(reactContext: ReactApplicationContext) :
     }
 
     // ---- VPN ----
+    // The VPN sinkhole has been retired. Browser/app-store blocking happens at
+    // the AccessibilityService package level (un-bypassable) and the in-app
+    // Safe Browser filters URLs directly. These three @ReactMethods are kept
+    // as no-ops to remain wire-compatible with any older JS that may still
+    // reference them; they always resolve `false` and do nothing.
     @ReactMethod
     fun isVpnRunning(promise: Promise) {
-        // best-effort; real check requires inspecting connectivity manager
         promise.resolve(false)
     }
 
     @ReactMethod
     fun startVpn(domains: ReadableArray, promise: Promise) {
-        try {
-            val set = mutableSetOf<String>()
-            for (i in 0 until domains.size()) set.add(domains.getString(i) ?: "")
-            set.remove("")
-            ctx.getSharedPreferences("ironlock", Context.MODE_PRIVATE)
-                .edit().putStringSet("blocked_domains", set).apply()
-
-            val prepareIntent = VpnService.prepare(ctx)
-            if (prepareIntent != null) {
-                // User hasn't granted VPN permission yet. Launch the consent
-                // dialog via the foreground Activity (Samsung/OneUI drops
-                // Activity intents from non-Activity contexts).
-                val act: Activity? = getCurrentActivity()
-                if (act != null) {
-                    try {
-                        act.startActivity(prepareIntent)
-                        promise.resolve(false)  // false = user must approve, JS will call startVpn again
-                        return
-                    } catch (_: Throwable) { /* fall through */ }
-                }
-                prepareIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                ctx.startActivity(prepareIntent)
-                promise.resolve(false)
-            } else {
-                // Permission already granted — start the service.
-                val svc = Intent(ctx, IronVpnService::class.java)
-                ctx.startService(svc)
-                promise.resolve(true)
-            }
-        } catch (e: Throwable) {
-            promise.reject("VPN_START_FAILED", e.message, e)
-        }
+        promise.resolve(false)
     }
 
     @ReactMethod
     fun stopVpn(promise: Promise) {
-        val svc = Intent(ctx, IronVpnService::class.java).apply { action = IronVpnService.ACTION_STOP }
-        ctx.startService(svc)
         promise.resolve(true)
     }
 

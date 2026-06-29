@@ -36,7 +36,7 @@ const FEATURES = [
   "Unlimited Nuclear lock duration",
   "Custom app blocklist (any package)",
   "Server-synced anti-cheat timer",
-  "VPN sinkhole for all browsers",
+  "Integrated Safe Browser with filtering",
   "Whitelist 3 essential apps",
   "AI-generated calming quotes",
   "Cross-device restore via email",

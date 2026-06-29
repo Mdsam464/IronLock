@@ -2,15 +2,12 @@
 // In Expo Go preview, the native module is unavailable — we shim everything
 // so the JS UI still works. When the app is compiled with the EAS dev/prod
 // build that includes the `with-ironlock-native` config plugin, these calls
-// will route to the real Kotlin services (Accessibility, VPN, DeviceAdmin).
+// will route to the real Kotlin services (Accessibility, DeviceAdmin).
 import { NativeModules, Platform } from "react-native";
 
 type NativeAPI = {
   isAccessibilityEnabled: () => Promise<boolean>;
   openAccessibilitySettings: () => Promise<void>;
-  isVpnRunning: () => Promise<boolean>;
-  startVpn: (blocklistDomains: string[]) => Promise<boolean>;
-  stopVpn: () => Promise<boolean>;
   isDeviceAdminActive: () => Promise<boolean>;
   requestDeviceAdmin: () => Promise<void>;
   openDeviceAdminSettings: () => Promise<void>;
@@ -27,9 +24,6 @@ type NativeAPI = {
 const stub: NativeAPI = {
   isAccessibilityEnabled: async () => false,
   openAccessibilitySettings: async () => {},
-  isVpnRunning: async () => false,
-  startVpn: async () => false,
-  stopVpn: async () => false,
   isDeviceAdminActive: async () => false,
   requestDeviceAdmin: async () => {},
   openDeviceAdminSettings: async () => {},

@@ -358,7 +358,7 @@ export default function Dashboard() {
           <View style={styles.previewNote} testID="native-preview-note">
             <Text style={styles.previewNoteLabel}>PREVIEW MODE</Text>
             <Text style={styles.previewNoteText}>
-              Native Android features (Accessibility blocker, VPN sinkhole, Device Admin) are
+              Native Android features (Accessibility blocker, Safe Browser, Device Admin) are
               wired but only execute in a production build. Server-synced timer is live.
             </Text>
           </View>
