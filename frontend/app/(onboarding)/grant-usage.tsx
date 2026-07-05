@@ -1,7 +1,7 @@
 // Screen 4 — Grant Usage Access permission bridge
-import { useState, useEffect } from "react";
+import { useState, useRef, useCallback } from "react";
 import { View, Text, StyleSheet, Pressable, ActivityIndicator } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { OnboardingShell } from "@/src/components/onboarding/OnboardingShell";
 import { colors, radii, space, typography } from "@/src/lib/theme";
@@ -12,19 +12,15 @@ export default function GrantUsage() {
   const router = useRouter();
   const [checking, setChecking] = useState(false);
 
-  // Periodically re-check for permission grant while this screen is foregrounded.
-  useEffect(() => {
-    if (!NATIVE_AVAILABLE) return;
-    const iv = setInterval(async () => {
-      try {
-        const ok = await native.isUsageStatsGranted();
-        if (ok) proceed();
-      } catch {}
-    }, 1500);
-    return () => clearInterval(iv);
-  }, []);
+  // One-shot lock: once we start proceeding to the next screen, block any
+  // further poll ticks / duplicate button presses from firing again. This
+  // prevents the "screens auto-advance" bug where the interval kept calling
+  // proceed() after navigation, pushing multiple copies of report-1.
+  const advancedRef = useRef(false);
 
-  const proceed = async () => {
+  const proceed = useCallback(async () => {
+    if (advancedRef.current) return;
+    advancedRef.current = true;
     setChecking(true);
     try {
       if (NATIVE_AVAILABLE) {
@@ -37,7 +33,6 @@ export default function GrantUsage() {
           topApps: s.topApps,
         });
       } else {
-        // Web preview / Expo Go — use plausible mock data so the funnel works end-to-end.
         await saveOnboarding({
           realHoursPerDay: 3.27,
           realPickupsPerDay: 59,
@@ -59,7 +54,34 @@ export default function GrantUsage() {
     } finally {
       setChecking(false);
     }
-  };
+  }, [router]);
+
+  // Poll for permission ONLY while this screen is focused. useFocusEffect
+  // sets up on focus and tears down on blur, so we never fire proceed()
+  // from a background/parked screen.
+  useFocusEffect(
+    useCallback(() => {
+      if (!NATIVE_AVAILABLE) return;
+      // Reset the lock every time the screen regains focus so the user
+      // can retry if they navigated back.
+      advancedRef.current = false;
+      let alive = true;
+      const iv = setInterval(async () => {
+        if (!alive || advancedRef.current) return;
+        try {
+          const ok = await native.isUsageStatsGranted();
+          if (ok && alive && !advancedRef.current) {
+            clearInterval(iv);
+            proceed();
+          }
+        } catch {}
+      }, 1500);
+      return () => {
+        alive = false;
+        clearInterval(iv);
+      };
+    }, [proceed])
+  );
 
   const openSettings = async () => {
     if (NATIVE_AVAILABLE) {
