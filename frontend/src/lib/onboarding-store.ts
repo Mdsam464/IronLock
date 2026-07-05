@@ -1,0 +1,80 @@
+// Onboarding state persisted to AsyncStorage so users don't re-onboard on relaunch.
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useCallback, useEffect, useState } from "react";
+
+const KEY = "ironlock.onboarding.v2";
+
+export type FocusGoal = "school" | "work" | "me" | "family";
+
+export interface TopApp {
+  package: string;
+  appName: string;
+  totalTimeMs: number;
+}
+
+export interface OnboardingState {
+  completed: boolean;
+  // User guesses
+  guessHours: number;
+  guessPickups: number;
+  // Real data (from UsageStatsManager, or mocked when permission denied)
+  realHoursPerDay: number;
+  realPickupsPerDay: number;
+  longestDayHours: number;
+  weeklyBars: number[]; // 7 entries, hours per day (Sun..Sat)
+  topApps: TopApp[];
+  // User picks
+  focusGoal: FocusGoal | null;
+  blockedPackages: string[];
+}
+
+const defaultState: OnboardingState = {
+  completed: false,
+  guessHours: 3,
+  guessPickups: 60,
+  realHoursPerDay: 0,
+  realPickupsPerDay: 0,
+  longestDayHours: 0,
+  weeklyBars: [0, 0, 0, 0, 0, 0, 0],
+  topApps: [],
+  focusGoal: null,
+  blockedPackages: [],
+};
+
+export async function loadOnboarding(): Promise<OnboardingState> {
+  try {
+    const raw = await AsyncStorage.getItem(KEY);
+    if (!raw) return { ...defaultState };
+    const parsed = JSON.parse(raw) as Partial<OnboardingState>;
+    return { ...defaultState, ...parsed };
+  } catch {
+    return { ...defaultState };
+  }
+}
+
+export async function saveOnboarding(patch: Partial<OnboardingState>): Promise<void> {
+  const cur = await loadOnboarding();
+  const next = { ...cur, ...patch };
+  await AsyncStorage.setItem(KEY, JSON.stringify(next));
+}
+
+export async function markCompleted(): Promise<void> {
+  await saveOnboarding({ completed: true });
+}
+
+export async function resetOnboarding(): Promise<void> {
+  await AsyncStorage.removeItem(KEY);
+}
+
+// Convenience React hook.
+export function useOnboardingState() {
+  const [state, setState] = useState<OnboardingState | null>(null);
+  useEffect(() => {
+    loadOnboarding().then(setState);
+  }, []);
+  const update = useCallback(async (patch: Partial<OnboardingState>) => {
+    await saveOnboarding(patch);
+    setState((s) => (s ? { ...s, ...patch } : s));
+  }, []);
+  return { state, update };
+}

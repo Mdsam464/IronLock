@@ -1,0 +1,130 @@
+// Screen 14 (final) — Combined Permissions screen
+import { useState, useEffect } from "react";
+import { View, Text, Pressable, StyleSheet, ScrollView } from "react-native";
+import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { OnboardingShell } from "@/src/components/onboarding/OnboardingShell";
+import { colors, radii, space, typography } from "@/src/lib/theme";
+import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
+import { markCompleted } from "@/src/lib/onboarding-store";
+
+interface PermItem {
+  key: "accessibility" | "admin" | "battery";
+  title: string;
+  desc: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  check: () => Promise<boolean>;
+  request: () => Promise<void>;
+}
+
+const PERMS: PermItem[] = [
+  {
+    key: "accessibility",
+    title: "Accessibility Service",
+    desc: "Lets IronLock detect and block distracting apps in real time.",
+    icon: "eye",
+    check: () => native.isAccessibilityEnabled(),
+    request: () => native.openAccessibilitySettings(),
+  },
+  {
+    key: "admin",
+    title: "Device Administrator",
+    desc: "Prevents anyone from uninstalling IronLock while a lock is active.",
+    icon: "lock-closed",
+    check: () => native.isDeviceAdminActive(),
+    request: () => native.requestDeviceAdmin(),
+  },
+  {
+    key: "battery",
+    title: "Battery Optimization",
+    desc: "Stops Android from silently killing IronLock in the background.",
+    icon: "battery-charging",
+    check: () => native.isBatteryOptimizationIgnored(),
+    request: () => native.requestBatteryOptimizationExemption(),
+  },
+];
+
+export default function Permissions() {
+  const router = useRouter();
+  const [status, setStatus] = useState<Record<string, boolean>>({});
+
+  const refresh = async () => {
+    if (!NATIVE_AVAILABLE) return;
+    const s: Record<string, boolean> = {};
+    for (const p of PERMS) {
+      try { s[p.key] = await p.check(); } catch { s[p.key] = false; }
+    }
+    setStatus(s);
+  };
+
+  useEffect(() => {
+    refresh();
+    const iv = setInterval(refresh, 1500);
+    return () => clearInterval(iv);
+  }, []);
+
+  const finish = async () => {
+    await markCompleted();
+    router.replace("/(tabs)");
+  };
+
+  return (
+    <OnboardingShell step={13} totalSteps={13}
+      primaryLabel="ENTER IRONLOCK" onPrimary={finish}
+      showSkip onSkip={finish}>
+      <View style={styles.iconWrap}>
+        <Ionicons name="shield-checkmark" size={40} color={colors.brand} />
+      </View>
+      <Text style={styles.h1}>Almost there</Text>
+      <Text style={styles.sub}>Grant these permissions so IronLock can actually keep the vault sealed.</Text>
+
+      <View style={{ marginTop: space.xl, gap: space.md }}>
+        {PERMS.map((p) => {
+          const on = status[p.key] === true;
+          return (
+            <Pressable key={p.key} style={styles.card} onPress={() => p.request()}>
+              <View style={[styles.permIcon, on && styles.permIconOn]}>
+                <Ionicons name={p.icon} size={22} color={on ? "#fff" : colors.brand} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.permTitle}>{p.title}</Text>
+                <Text style={styles.permDesc}>{p.desc}</Text>
+              </View>
+              <View style={styles.state}>
+                {on ? (
+                  <View style={styles.badgeOn}>
+                    <Ionicons name="checkmark" size={12} color="#fff" />
+                  </View>
+                ) : (
+                  <View style={styles.grantPill}>
+                    <Text style={styles.grantPillText}>GRANT</Text>
+                  </View>
+                )}
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {!NATIVE_AVAILABLE && (
+        <Text style={styles.previewHint}>Preview mode — permissions activate in the production Android build.</Text>
+      )}
+    </OnboardingShell>
+  );
+}
+
+const styles = StyleSheet.create({
+  iconWrap: { alignSelf: "center", width: 72, height: 72, borderRadius: 18, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center", marginTop: space.md },
+  h1: { ...typography.h1, color: colors.textPrimary, textAlign: "center", marginTop: space.lg },
+  sub: { ...typography.body, color: colors.textSecondary, textAlign: "center", marginTop: 4, paddingHorizontal: space.md },
+  card: { flexDirection: "row", alignItems: "center", gap: space.md, backgroundColor: colors.surface, borderRadius: radii.lg, padding: space.md },
+  permIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.brandDim, alignItems: "center", justifyContent: "center" },
+  permIconOn: { backgroundColor: colors.safe },
+  permTitle: { color: colors.textPrimary, fontWeight: "800", fontSize: 15 },
+  permDesc: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
+  state: { marginLeft: space.sm },
+  badgeOn: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.safe, alignItems: "center", justifyContent: "center" },
+  grantPill: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: radii.pill, backgroundColor: colors.brand },
+  grantPillText: { color: "#fff", fontWeight: "800", fontSize: 10, letterSpacing: 1 },
+  previewHint: { color: colors.textTertiary, fontSize: 12, textAlign: "center", marginTop: space.xl, fontStyle: "italic" },
+});

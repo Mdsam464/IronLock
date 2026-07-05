@@ -28,7 +28,8 @@
         "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
         "QUERY_ALL_PACKAGES",
         "BIND_DEVICE_ADMIN",
-        "RECEIVE_BOOT_COMPLETED"
+        "RECEIVE_BOOT_COMPLETED",
+        "PACKAGE_USAGE_STATS"
       ]
     },
     "web": {

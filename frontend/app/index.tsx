@@ -5,10 +5,7 @@ import { useRouter } from "expo-router";
 import { colors, typography } from "@/src/lib/theme";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { api } from "@/src/lib/api";
-import { storage } from "@/src/utils/storage";
-import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
-
-const ONBOARDED_KEY = "ironlock_onboarded";
+import { loadOnboarding } from "@/src/lib/onboarding-store";
 
 export default function Index() {
   const router = useRouter();
@@ -17,18 +14,14 @@ export default function Index() {
     (async () => {
       try {
         const id = await getOrCreateDeviceId();
-        // Retry registerDevice up to 3x — first call sometimes fails during cold start.
-        let registered = false;
         for (let attempt = 0; attempt < 3; attempt++) {
           try {
             await api.registerDevice(id);
-            registered = true;
             break;
           } catch {
             await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
           }
         }
-        // check if active lock exists -> route directly to lock-active
         try {
           const status = await api.lockStatus(id);
           if ((status as any).active) {
@@ -36,21 +29,15 @@ export default function Index() {
             return;
           }
         } catch {}
-        const done = await storage.getItem(ONBOARDED_KEY, false);
-        // Once onboarded, ALWAYS go to dashboard — never bounce back to
-        // the wizard. Permission detection on Samsung/OneUI is unreliable
-        // (Android 13+ "Restricted Settings", Privacy Shield, etc.), so we
-        // surface missing permissions via the dashboard's Permission Status
-        // card instead of looping the user through onboarding.
-        if (done) {
+        const ob = await loadOnboarding();
+        if (ob.completed) {
           router.replace("/(tabs)");
         } else {
-          router.replace("/onboarding");
+          router.replace("/(onboarding)/welcome");
         }
       } catch (e) {
         console.warn("Init error", e);
-        // fall through to onboarding anyway
-        router.replace("/onboarding");
+        router.replace("/(onboarding)/welcome");
       }
     })();
   }, [router]);

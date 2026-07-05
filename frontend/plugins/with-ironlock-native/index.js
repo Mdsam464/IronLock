@@ -34,6 +34,7 @@ const PERMISSIONS = [
   "android.permission.BIND_DEVICE_ADMIN",
   "android.permission.INTERNET",
   "android.permission.RECEIVE_BOOT_COMPLETED",
+  "android.permission.PACKAGE_USAGE_STATS",
 ];
 
 function withIronLockManifest(config) {

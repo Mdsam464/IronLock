@@ -19,6 +19,16 @@ type NativeAPI = {
   setWhitelistPackages: (packages: string[]) => Promise<void>;
   setLockActive: (active: boolean, endsAtEpochMs: number) => Promise<void>;
   getInstalledApps: () => Promise<{ packageName: string; appName: string }[]>;
+  // Usage-stats (Android PACKAGE_USAGE_STATS permission)
+  isUsageStatsGranted: () => Promise<boolean>;
+  openUsageAccessSettings: () => Promise<void>;
+  getUsageStats: (days: number) => Promise<{
+    avgHoursPerDay: number;
+    avgPickupsPerDay: number;
+    longestDayHours: number;
+    weeklyHours: number[];
+    topApps: { package: string; appName: string; totalTimeMs: number }[];
+  }>;
 };
 
 const stub: NativeAPI = {
@@ -35,6 +45,15 @@ const stub: NativeAPI = {
   setWhitelistPackages: async () => {},
   setLockActive: async () => {},
   getInstalledApps: async () => [],
+  isUsageStatsGranted: async () => false,
+  openUsageAccessSettings: async () => {},
+  getUsageStats: async () => ({
+    avgHoursPerDay: 0,
+    avgPickupsPerDay: 0,
+    longestDayHours: 0,
+    weeklyHours: [0, 0, 0, 0, 0, 0, 0],
+    topApps: [],
+  }),
 };
 
 const native: NativeAPI =

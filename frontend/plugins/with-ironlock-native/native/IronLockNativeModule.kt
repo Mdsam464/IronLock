@@ -1,14 +1,21 @@
 package com.ironlock.nativemod
 
 import android.app.Activity
+import android.app.AppOpsManager
 import android.app.admin.DevicePolicyManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.os.Build
 import android.os.PowerManager
+import android.os.Process
+import java.util.Calendar
 import com.facebook.react.bridge.*
 
 /**
@@ -91,6 +98,151 @@ class IronLockNativeModule(reactContext: ReactApplicationContext) :
     @ReactMethod
     fun stopVpn(promise: Promise) {
         promise.resolve(true)
+    }
+
+    // ---- Usage Stats (PACKAGE_USAGE_STATS) ----
+    // Uses UsageStatsManager to compute screen-time + pickups. Requires the
+    // user to grant "Usage Access" in Android Settings first (Special Access).
+    @ReactMethod
+    fun isUsageStatsGranted(promise: Promise) {
+        try {
+            val appOps = ctx.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                appOps.unsafeCheckOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    Process.myUid(),
+                    ctx.packageName
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    Process.myUid(),
+                    ctx.packageName
+                )
+            }
+            promise.resolve(mode == AppOpsManager.MODE_ALLOWED)
+        } catch (e: Throwable) {
+            promise.resolve(false)
+        }
+    }
+
+    @ReactMethod
+    fun openUsageAccessSettings(promise: Promise) {
+        try {
+            val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(intent)
+            promise.resolve(null)
+        } catch (e: Throwable) {
+            promise.reject("USAGE_ACCESS_OPEN_FAILED", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun getUsageStats(days: Int, promise: Promise) {
+        try {
+            val usm = ctx.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val pm = ctx.packageManager
+
+            val now = System.currentTimeMillis()
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = now
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val startOfToday = cal.timeInMillis
+            val nDays = if (days > 0) days else 7
+            val startWindow = startOfToday - (nDays - 1) * 86400000L
+
+            // -------- Per-app aggregation (over the window) --------
+            val stats = usm.queryUsageStats(
+                UsageStatsManager.INTERVAL_DAILY,
+                startWindow,
+                now
+            ) ?: emptyList()
+
+            val appTotals = mutableMapOf<String, Long>()
+            for (s in stats) {
+                if (s.packageName == ctx.packageName) continue
+                val prev = appTotals[s.packageName] ?: 0L
+                appTotals[s.packageName] = prev + s.totalTimeInForeground
+            }
+            val topPkgs = appTotals.entries
+                .sortedByDescending { it.value }
+                .take(8)
+
+            val topAppsArr = Arguments.createArray()
+            for (entry in topPkgs) {
+                val label = try {
+                    val ai: ApplicationInfo = pm.getApplicationInfo(entry.key, 0)
+                    pm.getApplicationLabel(ai).toString()
+                } catch (_: Throwable) { entry.key }
+                val m = Arguments.createMap()
+                m.putString("package", entry.key)
+                m.putString("appName", label)
+                m.putDouble("totalTimeMs", entry.value.toDouble())
+                topAppsArr.pushMap(m)
+            }
+
+            // -------- Daily breakdown (last 7 days, Sun..Sat) --------
+            val weeklyHours = Arguments.createArray()
+            var totalHours = 0.0
+            var longestDay = 0.0
+            val dailyTotalsSunSat = DoubleArray(7)
+            val calDay = Calendar.getInstance()
+            for (i in 0 until 7) {
+                calDay.timeInMillis = now
+                calDay.set(Calendar.HOUR_OF_DAY, 0); calDay.set(Calendar.MINUTE, 0)
+                calDay.set(Calendar.SECOND, 0); calDay.set(Calendar.MILLISECOND, 0)
+                calDay.add(Calendar.DAY_OF_YEAR, -(6 - i))
+                val dayStart = calDay.timeInMillis
+                val dayEnd = dayStart + 86400000L - 1
+                val ds = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, dayStart, dayEnd)
+                var sumMs = 0L
+                if (ds != null) for (s in ds) {
+                    if (s.packageName == ctx.packageName) continue
+                    sumMs += s.totalTimeInForeground
+                }
+                val hrs = sumMs / 3600000.0
+                dailyTotalsSunSat[i] = hrs
+                totalHours += hrs
+                if (hrs > longestDay) longestDay = hrs
+            }
+            for (h in dailyTotalsSunSat) weeklyHours.pushDouble(h)
+
+            // -------- Pickups (unlocks) via UsageEvents ACTIVITY_RESUMED bursts --------
+            var totalPickups = 0
+            val evStart = now - 7 * 86400000L
+            val events = usm.queryEvents(evStart, now)
+            val ev = UsageEvents.Event()
+            var lastPkg: String? = null
+            while (events.hasNextEvent()) {
+                events.getNextEvent(ev)
+                if (ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
+                    if (ev.packageName != lastPkg) {
+                        totalPickups += 1
+                        lastPkg = ev.packageName
+                    }
+                }
+            }
+
+            val avgHours = totalHours / 7.0
+            val avgPickups = totalPickups / 7
+
+            val result = Arguments.createMap()
+            result.putDouble("avgHoursPerDay", avgHours)
+            result.putInt("avgPickupsPerDay", avgPickups)
+            result.putDouble("longestDayHours", longestDay)
+            result.putArray("weeklyHours", weeklyHours)
+            result.putArray("topApps", topAppsArr)
+            promise.resolve(result)
+        } catch (e: Throwable) {
+            promise.reject("USAGE_STATS_FAILED", e.message, e)
+        }
     }
 
     // ---- Device Admin ----
