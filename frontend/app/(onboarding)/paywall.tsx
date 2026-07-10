@@ -18,7 +18,7 @@ interface Plan { id: Tier; title: string; price: string; sub: string; badge?: st
 const PLANS: Plan[] = [
   { id: "monthly", title: "Monthly", price: "₹99", sub: "per month, cancel anytime" },
   { id: "annual", title: "Annual", price: "₹599", sub: "~₹50/month, 50% off", badge: "BEST VALUE" },
-  { id: "lifetime", title: "Lifetime", price: "₹1,999", sub: "one-time, forever" },
+  { id: "lifetime", title: "Lifetime", price: "₹9,999", sub: "one-time, forever" },
 ];
 
 const REVIEWS = [

@@ -160,7 +160,7 @@ PRESET_BLOCKLIST = {
 PRICING = {
     "monthly": {"inr": 9900, "usd": 699, "label": "Monthly Momentum", "product_id": "ironlock_monthly"},
     "annual": {"inr": 59900, "usd": 4999, "label": "Annual Mastery", "product_id": "ironlock_annual"},
-    "lifetime": {"inr": 199900, "usd": 9999, "label": "Lifetime Freedom", "product_id": "ironlock_lifetime"},
+    "lifetime": {"inr": 999900, "usd": 9999, "label": "Lifetime Freedom", "product_id": "ironlock_lifetime"},
 }
 
 # Map Play Store product IDs back to internal tiers

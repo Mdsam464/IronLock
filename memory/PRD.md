@@ -51,7 +51,7 @@ that, once committed, cannot be bypassed until the timer expires.
 |---|---|---|---|---|
 | Monthly Momentum | `ironlock_monthly` | ₹99 | $6.99 | per month |
 | Annual Mastery | `ironlock_annual` | ₹599 | $49.99 | per year |
-| Lifetime Freedom | `ironlock_lifetime` | ₹1,999 | $99.99 | one-time |
+| Lifetime Freedom | `ironlock_lifetime` | ₹9,999 | $99.99 | one-time |
 
 - Purchases handled by Google Play Store (Play Billing v5+ via `expo-iap`)
 - Backend endpoint `POST /api/premium/google-play-verify` validates the `purchase_token` via Play Developer API (`androidpublisher` v3)
