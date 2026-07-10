@@ -19,8 +19,17 @@ export default function LifeCost() {
     loadOnboarding().then((s) => setHours(s.realHoursPerDay));
   }, []);
 
-  // hours per day * 365 * 30 years / 24 = years lost over 30 years
-  const yearsLost = ((hours * 365 * 30) / 24).toFixed(1);
+  // Years of *waking life* lost to the phone over 30 years.
+  // Formula:
+  //   hours/day  ÷  24 hours/day  =  fraction of day on phone
+  //   fraction   ×  30 years      =  years of the next 30 years spent on the phone
+  //
+  // Example: 3.27 h/day  →  (3.27 / 24) × 30  ≈  4.09 years
+  //
+  // The previous version was missing the final `/ 365`, which returned days
+  // (≈ 1,491 "years" for the same input) — obviously nonsense.
+  const yearsLostNum = (hours / 24) * 30;
+  const yearsLost = yearsLostNum.toFixed(1);
 
   return (
     <OnboardingShell
