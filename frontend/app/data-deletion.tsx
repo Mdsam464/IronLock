@@ -16,6 +16,7 @@ import { Stack } from "expo-router";
 
 import { colors, typography, space, radii } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
+import { SUPPORT_EMAIL } from "@/src/lib/support";
 
 export default function DataDeletionPage() {
   const [email, setEmail] = useState("");
@@ -150,7 +151,7 @@ export default function DataDeletionPage() {
           </Text>
 
           <Text style={[styles.muted, { marginTop: space.xl }]}>
-            Questions? Email support@ironlock.app
+            Questions? Email {SUPPORT_EMAIL}
           </Text>
         </ScrollView>
       </SafeAreaView>

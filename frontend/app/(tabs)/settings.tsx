@@ -9,6 +9,7 @@ import { api } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { storage } from "@/src/utils/storage";
 import { signInWithGoogle, signOut, getSession, type Session } from "@/src/lib/auth";
+import { openSupportEmail, SUPPORT_EMAIL } from "@/src/lib/support";
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -108,7 +109,7 @@ export default function SettingsScreen() {
                 [{ text: "OK", onPress: () => router.replace("/") }],
               );
             } catch (e: any) {
-              Alert.alert("Failed", e?.message || "Could not delete. Email support@ironlock.app");
+              Alert.alert("Failed", e?.message || `Could not delete. Email ${SUPPORT_EMAIL}`);
             }
           },
         },
@@ -309,6 +310,47 @@ export default function SettingsScreen() {
           </View>
         </View>
 
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>SUPPORT</Text>
+          <View style={styles.card}>
+            <Pressable
+              style={styles.row}
+              onPress={() =>
+                openSupportEmail({
+                  subject: "IronLock Support Request",
+                  deviceId,
+                })
+              }
+              testID="contact-support-button"
+            >
+              <Ionicons name="mail" size={18} color={colors.brand} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowLabel}>Contact Support</Text>
+                <Text style={styles.supportSub}>{SUPPORT_EMAIL}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+            </Pressable>
+            <View style={styles.divider} />
+            <Pressable
+              style={styles.row}
+              onPress={() =>
+                openSupportEmail({
+                  subject: "IronLock — Report a Bug",
+                  body:
+                    "Describe the bug:\n\nSteps to reproduce:\n1.\n2.\n3.\n\nWhat you expected:\n\nWhat happened instead:\n",
+                  deviceId,
+                })
+              }
+              testID="report-bug-button"
+            >
+              <Ionicons name="bug" size={18} color={colors.textSecondary} />
+              <Text style={styles.rowLabel}>Report a bug</Text>
+              <View style={{ flex: 1 }} />
+              <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+            </Pressable>
+          </View>
+        </View>
+
         <Text style={styles.footer}>IronLock · v1.0 · Stay the course.</Text>
       </ScrollView>
     </SafeAreaView>
@@ -384,4 +426,5 @@ const styles = StyleSheet.create({
   dangerBtn: { backgroundColor: colors.nuclearDim },
   legacyRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 },
   legacyText: { color: colors.textTertiary, fontSize: 11 },
+  supportSub: { color: colors.textTertiary, fontSize: 11, marginTop: 2, fontFamily: "monospace" },
 });
