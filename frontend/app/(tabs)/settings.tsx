@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, Pressable, TextInput, Alert } from "react-native";
+import { View, Text, StyleSheet, ScrollView, Pressable, TextInput, Alert, Image, Platform } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -8,6 +8,7 @@ import { colors, typography, space, radii } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { storage } from "@/src/utils/storage";
+import { signInWithGoogle, signOut, getSession, type Session } from "@/src/lib/auth";
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -15,6 +16,8 @@ export default function SettingsScreen() {
   const [premium, setPremium] = useState<{ active: boolean; tier: string | null; status?: string } | null>(null);
   const [email, setEmail] = useState("");
   const [linkedEmail, setLinkedEmail] = useState<string | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     const id = await getOrCreateDeviceId();
@@ -25,9 +28,48 @@ export default function SettingsScreen() {
     } catch {}
     const stored = await storage.getItem("ironlock_linked_email", "");
     if (typeof stored === "string" && stored.includes("@")) setLinkedEmail(stored);
+    setSession(await getSession());
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  // ---- Google Sign-In ----
+  const doSignIn = async () => {
+    setBusy(true);
+    try {
+      const s = await signInWithGoogle();
+      setSession(s);
+      Alert.alert(
+        "Welcome, " + (s.user.name || s.user.email || "friend"),
+        "Your IronLock account is now linked to Google. Premium and history will follow you across devices.",
+      );
+    } catch (e: any) {
+      const msg = e?.message || "Sign-in failed";
+      if (msg.toLowerCase().includes("cancel")) {
+        // silent — user canceled
+      } else {
+        Alert.alert("Sign-in failed", msg);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doSignOut = async () => {
+    Alert.alert(
+      "Sign out?",
+      "Your local data stays on this device. Sign in again anytime to restore your account.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Sign Out", style: "destructive", onPress: async () => {
+          setBusy(true);
+          try { await signOut(); } catch {}
+          setSession(null);
+          setBusy(false);
+        }},
+      ],
+    );
+  };
 
   const linkEmail = async () => {
     if (!deviceId || !email.includes("@")) return;
@@ -135,20 +177,83 @@ export default function SettingsScreen() {
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionLabel}>ACCOUNT (OPTIONAL)</Text>
+          <Text style={styles.sectionLabel}>ACCOUNT</Text>
           <View style={styles.card}>
-            {linkedEmail ? (
-              <View style={{ padding: space.md }}>
-                <Text style={styles.statusSub}>Linked email</Text>
-                <Text style={styles.linkedEmail}>{linkedEmail}</Text>
+            {session ? (
+              <View style={{ padding: space.md, gap: space.sm }}>
+                <View style={styles.userRow}>
+                  {session.user.picture ? (
+                    <Image source={{ uri: session.user.picture }} style={styles.avatar} />
+                  ) : (
+                    <View style={[styles.avatar, styles.avatarFallback]}>
+                      <Ionicons name="person" size={22} color={colors.textSecondary} />
+                    </View>
+                  )}
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.userName} numberOfLines={1}>
+                      {session.user.name || "Signed in"}
+                    </Text>
+                    <Text style={styles.userEmail} numberOfLines={1}>
+                      {session.user.email}
+                    </Text>
+                  </View>
+                  <View style={styles.googleBadge}>
+                    <Text style={styles.googleBadgeText}>GOOGLE</Text>
+                  </View>
+                </View>
                 <Text style={styles.captionMono}>
-                  Use this to restore premium on a new device.
+                  Your IronLock data will sync across any device signed in with this Google account.
                 </Text>
+                <Pressable
+                  style={[styles.smallBtn, styles.dangerBtn, busy && { opacity: 0.5 }]}
+                  onPress={doSignOut}
+                  disabled={busy}
+                  testID="google-signout-button"
+                >
+                  <Text style={styles.smallBtnText}>SIGN OUT</Text>
+                </Pressable>
               </View>
             ) : (
               <View style={{ padding: space.md, gap: space.sm }}>
+                <Text style={styles.statusTitle}>Sign in with Google</Text>
                 <Text style={styles.statusSub}>
-                  Link an email so you can recover premium on another device.
+                  Sync your premium, focus stats, and blocklists across devices.
+                </Text>
+                <Pressable
+                  style={[styles.googleBtn, busy && { opacity: 0.5 }]}
+                  onPress={doSignIn}
+                  disabled={busy}
+                  testID="google-signin-button"
+                >
+                  <Ionicons name="logo-google" size={18} color="#EA4335" />
+                  <Text style={styles.googleBtnText}>Continue with Google</Text>
+                </Pressable>
+                {Platform.OS === "web" && (
+                  <Text style={styles.captionMono}>
+                    Google Sign-In requires a native Android build. Use the Publish button to test it on your device.
+                  </Text>
+                )}
+                {linkedEmail && (
+                  <View style={styles.legacyRow}>
+                    <Ionicons name="mail" size={12} color={colors.textTertiary} />
+                    <Text style={styles.legacyText}>
+                      Legacy email link: {linkedEmail}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
+          </View>
+        </View>
+
+        {/* Legacy email link (only when NOT signed in with Google) */}
+        {!session && (
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>EMAIL LINK (LEGACY)</Text>
+            <View style={styles.card}>
+              <View style={{ padding: space.md, gap: space.sm }}>
+                <Text style={styles.statusSub}>
+                  Prefer just an email? Link one for premium restore.
                 </Text>
                 <TextInput
                   value={email}
@@ -170,9 +275,9 @@ export default function SettingsScreen() {
                   <Text style={styles.smallBtnText}>LINK EMAIL</Text>
                 </Pressable>
               </View>
-            )}
+            </View>
           </View>
-        </View>
+        )}
 
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>DEVICE</Text>
@@ -262,4 +367,21 @@ const styles = StyleSheet.create({
   dangerLabel: { color: colors.nuclear, fontWeight: "700", fontSize: 14 },
   dangerCaption: { color: colors.textSecondary, fontSize: 11, marginTop: 4 },
   footer: { ...typography.caption, color: colors.textTertiary, textAlign: "center", marginTop: space.xl },
+  // Google sign-in card
+  userRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  avatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.surface },
+  avatarFallback: { alignItems: "center", justifyContent: "center" },
+  userName: { color: colors.textPrimary, fontWeight: "800", fontSize: 15 },
+  userEmail: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
+  googleBadge: { backgroundColor: colors.brandDim, paddingHorizontal: 8, paddingVertical: 4, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.borderActive },
+  googleBadgeText: { color: colors.brand, fontSize: 9, fontWeight: "800", letterSpacing: 1 },
+  googleBtn: {
+    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12,
+    paddingVertical: 14, borderRadius: radii.pill, backgroundColor: "#FFFFFF",
+    borderWidth: 1, borderColor: colors.borderSubtle,
+  },
+  googleBtnText: { color: colors.textPrimary, fontWeight: "700", fontSize: 14 },
+  dangerBtn: { backgroundColor: colors.nuclearDim },
+  legacyRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 },
+  legacyText: { color: colors.textTertiary, fontSize: 11 },
 });

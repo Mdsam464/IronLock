@@ -2,7 +2,7 @@
 IronLock Backend — Server-synced Nuclear Timer + AI Quotes + Google Play Billing + Whitelist/Blocklist.
 All MongoDB responses exclude _id. All times in UTC.
 """
-from fastapi import FastAPI, APIRouter, HTTPException, Header, Request
+from fastapi import FastAPI, APIRouter, HTTPException, Header, Request, Depends
 from fastapi.responses import JSONResponse, FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
@@ -304,6 +304,190 @@ async def ensure_quote_pool():
 @api_router.get("/")
 async def root():
     return {"app": "IronLock", "status": "ok", "server_time": iso(utcnow())}
+
+
+# =============================================================================
+# GOOGLE SIGN-IN (custom OAuth, user's own GCP project)
+# =============================================================================
+# Flow:
+#   1. Native app calls GoogleSignin.signIn() → gets ID token
+#   2. App POSTs {id_token, device_id} to /api/auth/google
+#   3. We verify the ID token via google-auth (JWKS + audience check)
+#   4. Upsert users collection keyed by google_sub
+#   5. Migrate existing anonymous device_id data → owned by google_sub
+#   6. Issue our own HS256 JWT (30 days) for subsequent /api calls
+# =============================================================================
+import jwt as _jwt  # PyJWT
+from google.oauth2 import id_token as _google_id_token
+from google.auth.transport import requests as _google_requests
+
+GOOGLE_WEB_CLIENT_ID = os.environ.get("GOOGLE_WEB_CLIENT_ID", "").strip()
+IRONLOCK_JWT_SECRET = os.environ.get("IRONLOCK_JWT_SECRET", "").strip()
+JWT_ALGO = "HS256"
+JWT_EXP_DAYS = 30
+
+
+class GoogleAuthIn(BaseModel):
+    id_token: str
+    device_id: Optional[str] = None
+
+
+def _issue_session_jwt(google_sub: str, user_id: str) -> str:
+    now = utcnow()
+    payload = {
+        "sub": google_sub,
+        "uid": user_id,
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(days=JWT_EXP_DAYS)).timestamp()),
+        "iss": "ironlock",
+    }
+    return _jwt.encode(payload, IRONLOCK_JWT_SECRET, algorithm=JWT_ALGO)
+
+
+async def _migrate_device_to_user(device_id: str, google_sub: str) -> Dict[str, int]:
+    """Attach google_sub to every collection currently keyed by device_id.
+    Idempotent — safe to call multiple times.
+    """
+    updates = {"$set": {"google_sub": google_sub, "linked_at": utcnow()}}
+    r1 = await db.premium_users.update_many({"device_id": device_id}, updates)
+    r2 = await db.devices.update_many({"device_id": device_id}, updates)
+    r3 = await db.lock_sessions.update_many({"device_id": device_id}, updates)
+    r4 = await db.focus_stats.update_many({"device_id": device_id}, updates) \
+        if hasattr(db, "focus_stats") else None
+    return {
+        "premium_users": r1.modified_count,
+        "devices": r2.modified_count,
+        "lock_sessions": r3.modified_count,
+        "focus_stats": (r4.modified_count if r4 else 0),
+    }
+
+
+@api_router.post("/auth/google")
+async def auth_google(body: GoogleAuthIn):
+    if not GOOGLE_WEB_CLIENT_ID:
+        raise HTTPException(500, "GOOGLE_WEB_CLIENT_ID not configured on server")
+    if not IRONLOCK_JWT_SECRET or IRONLOCK_JWT_SECRET.startswith("change-me"):
+        raise HTTPException(500, "IRONLOCK_JWT_SECRET not configured on server")
+
+    # 1. Verify the ID token against Google's JWKS.
+    try:
+        info = _google_id_token.verify_oauth2_token(
+            body.id_token,
+            _google_requests.Request(),
+            GOOGLE_WEB_CLIENT_ID,
+        )
+    except ValueError as e:
+        raise HTTPException(401, f"Invalid Google ID token: {e}")
+
+    if info.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+        raise HTTPException(401, "Invalid token issuer")
+
+    google_sub = info.get("sub")
+    if not google_sub:
+        raise HTTPException(401, "Token missing sub claim")
+    email = info.get("email")
+    name = info.get("name")
+    picture = info.get("picture")
+    now = utcnow()
+
+    # 2. Upsert user record.
+    existing = await db.users.find_one({"google_sub": google_sub}, {"_id": 0})
+    if existing:
+        await db.users.update_one(
+            {"google_sub": google_sub},
+            {"$set": {
+                "email": email, "name": name, "picture": picture,
+                "last_login_at": now, "updated_at": now,
+            },
+             "$addToSet": {"device_ids": body.device_id} if body.device_id else {}},
+        )
+        user_id = existing["id"]
+    else:
+        user_id = str(uuid.uuid4())
+        await db.users.insert_one({
+            "id": user_id,
+            "google_sub": google_sub,
+            "email": email,
+            "name": name,
+            "picture": picture,
+            "device_ids": [body.device_id] if body.device_id else [],
+            "created_at": now,
+            "updated_at": now,
+            "last_login_at": now,
+        })
+
+    # 3. Migrate anonymous device data to this user (idempotent).
+    migration_summary = {}
+    if body.device_id:
+        migration_summary = await _migrate_device_to_user(body.device_id, google_sub)
+
+    # 4. Issue our own JWT session token.
+    session_token = _issue_session_jwt(google_sub, user_id)
+
+    return {
+        "access_token": session_token,
+        "token_type": "bearer",
+        "user": {
+            "id": user_id,
+            "google_sub": google_sub,
+            "email": email,
+            "name": name,
+            "picture": picture,
+        },
+        "migration": migration_summary,
+    }
+
+
+# -------- Auth dependency (for protected endpoints) --------
+async def get_current_user_optional(
+    authorization: Optional[str] = Header(default=None),
+) -> Optional[Dict[str, Any]]:
+    """Returns the authenticated user dict or None. Endpoints that ACCEPT
+    but don't REQUIRE auth (e.g. hybrid device+auth endpoints) use this."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return None
+    token = authorization.split(" ", 1)[1].strip()
+    if not IRONLOCK_JWT_SECRET or IRONLOCK_JWT_SECRET.startswith("change-me"):
+        return None
+    try:
+        payload = _jwt.decode(token, IRONLOCK_JWT_SECRET, algorithms=[JWT_ALGO])
+    except _jwt.ExpiredSignatureError:
+        raise HTTPException(401, "Session expired")
+    except _jwt.InvalidTokenError:
+        raise HTTPException(401, "Invalid session token")
+    google_sub = payload.get("sub")
+    if not google_sub:
+        return None
+    user = await db.users.find_one({"google_sub": google_sub}, {"_id": 0})
+    return user
+
+
+async def get_current_user(
+    authorization: Optional[str] = Header(default=None),
+) -> Dict[str, Any]:
+    user = await get_current_user_optional(authorization)
+    if not user:
+        raise HTTPException(401, "Authentication required")
+    return user
+
+
+@api_router.get("/auth/me")
+async def auth_me(user: Dict[str, Any] = Depends(get_current_user)):
+    """Returns the current signed-in user."""
+    return {
+        "id": user["id"],
+        "google_sub": user["google_sub"],
+        "email": user.get("email"),
+        "name": user.get("name"),
+        "picture": user.get("picture"),
+    }
+
+
+@api_router.post("/auth/logout")
+async def auth_logout(user: Dict[str, Any] = Depends(get_current_user)):
+    """Server-side logout hook. For stateless JWT we just ack; client is
+    responsible for wiping local session_token + calling GoogleSignin.signOut()."""
+    return {"ok": True, "goodbye": user.get("email")}
 
 
 @api_router.get("/server-time")
@@ -718,6 +902,250 @@ async def _verify_google_play(
         return (purchased and ack, None, resp)
 
 
+# =============================================================================
+# GOOGLE PLAY REAL-TIME DEVELOPER NOTIFICATIONS (RTDN)
+# =============================================================================
+# Play Store pushes lifecycle events (renewals, cancellations, refunds, holds,
+# expiry, etc.) to a Pub/Sub topic. Pub/Sub then forwards those messages to
+# THIS endpoint via HTTP POST. We re-fetch the authoritative subscription state
+# from the Play Developer API and update our MongoDB.
+#
+# Setup (one-time):
+#   1. Play Console  \u2192 Monetization setup  \u2192 Real-time developer notifications
+#      Topic name:  projects/ironlock-502610/topics/play-billing-notifications
+#   2. GCP Console   \u2192 Pub/Sub  \u2192 Subscriptions  \u2192 Create push subscription
+#      Push endpoint: https://<YOUR-BACKEND-DOMAIN>/api/premium/rtdn
+#      Enable authentication (recommended) \u2014 pick your invoker service account.
+#   3. (optional) Set env  RTDN_VERIFY_TOKEN=some-random-secret
+#      Then in the Pub/Sub subscription "push endpoint URL" use:
+#        https://<host>/api/premium/rtdn?token=some-random-secret
+#      Any request without that token is rejected.
+# =============================================================================
+
+# Enum from Google Play RTDN spec
+_SUB_NOTIF_TYPES = {
+    1: "SUBSCRIPTION_RECOVERED",
+    2: "SUBSCRIPTION_RENEWED",
+    3: "SUBSCRIPTION_CANCELED",
+    4: "SUBSCRIPTION_PURCHASED",
+    5: "SUBSCRIPTION_ON_HOLD",
+    6: "SUBSCRIPTION_IN_GRACE_PERIOD",
+    7: "SUBSCRIPTION_RESTARTED",
+    8: "SUBSCRIPTION_PRICE_CHANGE_CONFIRMED",
+    9: "SUBSCRIPTION_DEFERRED",
+    10: "SUBSCRIPTION_PAUSED",
+    11: "SUBSCRIPTION_PAUSE_SCHEDULE_CHANGED",
+    12: "SUBSCRIPTION_REVOKED",
+    13: "SUBSCRIPTION_EXPIRED",
+}
+_ONE_TIME_NOTIF_TYPES = {
+    1: "ONE_TIME_PRODUCT_PURCHASED",
+    2: "ONE_TIME_PRODUCT_CANCELED",
+}
+
+# Types after which the user should NO LONGER have active premium.
+_INACTIVE_SUB_TYPES = {3, 5, 12, 13}  # canceled, on hold, revoked, expired
+_INACTIVE_ONE_TIME_TYPES = {2}         # canceled/refunded
+
+RTDN_VERIFY_TOKEN = os.environ.get("RTDN_VERIFY_TOKEN", "")
+
+
+@api_router.post("/premium/rtdn")
+async def rtdn_webhook(request: Request):
+    """
+    Pub/Sub push endpoint for Google Play Real-Time Developer Notifications.
+
+    Pub/Sub delivers a JSON body like:
+        {
+          "message": {
+            "data": "<base64-encoded-json>",
+            "messageId": "...",
+            "publishTime": "..."
+          },
+          "subscription": "projects/.../subscriptions/..."
+        }
+
+    The base64 `data` decodes to:
+        {
+          "version": "1.0",
+          "packageName": "com.ironlock",
+          "eventTimeMillis": "1700000000000",
+          "subscriptionNotification": { "notificationType": 2, "purchaseToken": "...",
+                                        "subscriptionId": "ironlock_monthly" }
+          // or "oneTimeProductNotification": {...}
+          // or "testNotification":         {"version": "1.0"}
+        }
+
+    We always return 200 quickly so Pub/Sub does not retry \u2014 even on our internal
+    errors \u2014 and log everything to db.rtdn_events for audit.
+    """
+    # --- 1. Optional token guard (query string) ------------------------------
+    if RTDN_VERIFY_TOKEN:
+        token = request.query_params.get("token", "")
+        if token != RTDN_VERIFY_TOKEN:
+            logger.warning("RTDN: bad token, rejecting")
+            raise HTTPException(status_code=401, detail="Invalid RTDN token")
+
+    # --- 2. Parse the Pub/Sub envelope ---------------------------------------
+    try:
+        envelope = await request.json()
+    except Exception as e:
+        logger.error(f"RTDN: could not parse JSON body: {e}")
+        # 400 tells Pub/Sub the delivery is malformed \u2014 don't retry.
+        raise HTTPException(status_code=400, detail="Invalid JSON envelope")
+
+    msg = envelope.get("message") or {}
+    data_b64 = msg.get("data") or ""
+    if not data_b64:
+        # Empty data = test ping from Pub/Sub itself. Ack it.
+        logger.info("RTDN: empty message body (Pub/Sub health ping)")
+        return {"ok": True, "ignored": "empty"}
+
+    import base64
+    import json as _json
+    try:
+        raw = base64.b64decode(data_b64)
+        notif = _json.loads(raw.decode("utf-8"))
+    except Exception as e:
+        logger.error(f"RTDN: could not decode message data: {e}")
+        raise HTTPException(status_code=400, detail="Invalid base64 or JSON")
+
+    now = utcnow()
+
+    # --- 3. Audit log -------------------------------------------------------
+    try:
+        await db.rtdn_events.insert_one({
+            "id": str(uuid.uuid4()),
+            "message_id": msg.get("messageId"),
+            "publish_time": msg.get("publishTime"),
+            "envelope_subscription": envelope.get("subscription"),
+            "payload": notif,
+            "received_at": now,
+        })
+    except Exception as e:
+        logger.warning(f"RTDN: audit insert failed (continuing): {e}")
+
+    # --- 4. Test notifications (Play Console \"Send test notification\") ------
+    if "testNotification" in notif:
+        logger.info(f"RTDN: testNotification received, version={notif['testNotification'].get('version')}")
+        return {"ok": True, "handled": "test"}
+
+    # --- 5. Subscription lifecycle ------------------------------------------
+    sub_notif = notif.get("subscriptionNotification")
+    if sub_notif:
+        n_type = int(sub_notif.get("notificationType", 0))
+        n_name = _SUB_NOTIF_TYPES.get(n_type, f"UNKNOWN({n_type})")
+        product_id = sub_notif.get("subscriptionId", "")
+        purchase_token = sub_notif.get("purchaseToken", "")
+        logger.info(f"RTDN subscription: {n_name} product={product_id} token=...{purchase_token[-8:]}")
+
+        # Look up the device that owns this token.
+        user = await db.premium_users.find_one(
+            {"play_purchase_token": purchase_token},
+            {"_id": 0},
+        )
+
+        # Re-fetch the authoritative state from Play (source of truth).
+        expiry_ms: Optional[int] = None
+        verified = False
+        play_resp: Dict[str, Any] = {}
+        if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON and product_id and purchase_token:
+            try:
+                verified, expiry_ms, play_resp = await _verify_google_play(
+                    product_id=product_id,
+                    purchase_token=purchase_token,
+                    is_subscription=True,
+                )
+            except Exception as e:
+                logger.warning(f"RTDN: Play API refetch failed: {e}")
+
+        current_period_end = (
+            datetime.fromtimestamp(expiry_ms / 1000, tz=timezone.utc) if expiry_ms else None
+        )
+        should_be_active = (n_type not in _INACTIVE_SUB_TYPES) and (
+            # If we got an authoritative expiry, honour it too.
+            (current_period_end is None) or (current_period_end > now)
+        )
+        new_status = "active" if should_be_active else "expired"
+        # Extra granularity for downstream UX:
+        if n_type == 5:  new_status = "on_hold"
+        if n_type == 6:  new_status = "grace"
+        if n_type == 10: new_status = "paused"
+        if n_type == 12: new_status = "revoked"
+        if n_type == 3:  new_status = "canceled"      # user turned off auto-renew
+
+        if user:
+            await db.premium_users.update_one(
+                {"play_purchase_token": purchase_token},
+                {"$set": {
+                    "status": new_status,
+                    "verified": verified,
+                    "current_period_end": current_period_end,
+                    "last_rtdn_type": n_name,
+                    "last_rtdn_at": now,
+                    "updated_at": now,
+                }},
+            )
+        else:
+            # We received an event for a token we don't have. This is normal
+            # when SUBSCRIPTION_PURCHASED arrives before the client called
+            # our /premium/google-play-verify. Store a placeholder we'll
+            # backfill once the client hits verify.
+            logger.info(f"RTDN: no local user for token; storing pending record")
+            await db.premium_orders.insert_one({
+                "id": str(uuid.uuid4()),
+                "device_id": None,
+                "tier": PRODUCT_ID_TO_TIER.get(product_id),
+                "play_product_id": product_id,
+                "play_purchase_token": purchase_token,
+                "verified": verified,
+                "play_response": play_resp,
+                "status": "pending_client_verify",
+                "source": "rtdn",
+                "created_at": now,
+            })
+        return {"ok": True, "handled": n_name}
+
+    # --- 6. One-time product lifecycle --------------------------------------
+    ot_notif = notif.get("oneTimeProductNotification")
+    if ot_notif:
+        n_type = int(ot_notif.get("notificationType", 0))
+        n_name = _ONE_TIME_NOTIF_TYPES.get(n_type, f"UNKNOWN({n_type})")
+        product_id = ot_notif.get("sku", "")
+        purchase_token = ot_notif.get("purchaseToken", "")
+        logger.info(f"RTDN one-time: {n_name} product={product_id} token=...{purchase_token[-8:]}")
+
+        verified = False
+        play_resp: Dict[str, Any] = {}
+        if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON and product_id and purchase_token:
+            try:
+                verified, _, play_resp = await _verify_google_play(
+                    product_id=product_id,
+                    purchase_token=purchase_token,
+                    is_subscription=False,
+                )
+            except Exception as e:
+                logger.warning(f"RTDN: Play API one-time refetch failed: {e}")
+
+        new_status = "revoked" if n_type in _INACTIVE_ONE_TIME_TYPES else "lifetime"
+
+        await db.premium_users.update_one(
+            {"play_purchase_token": purchase_token},
+            {"$set": {
+                "status": new_status,
+                "verified": verified,
+                "last_rtdn_type": n_name,
+                "last_rtdn_at": now,
+                "updated_at": now,
+            }},
+        )
+        return {"ok": True, "handled": n_name}
+
+    # --- 7. Unknown payload -------------------------------------------------
+    logger.warning(f"RTDN: unrecognized payload keys={list(notif.keys())}")
+    return {"ok": True, "ignored": "unknown"}
+
+
 @api_router.get("/premium/status")
 async def premium_status(device_id: str):
     doc = await db.premium_users.find_one({"device_id": device_id}, {"_id": 0})
@@ -857,6 +1285,11 @@ async def on_startup():
     await db.lock_sessions.create_index("id", unique=True)
     await db.focus_stats.create_index("device_id", unique=True)
     await db.premium_users.create_index("device_id", unique=True)
+    await db.premium_users.create_index("play_purchase_token", sparse=True)
+    await db.users.create_index("google_sub", unique=True, sparse=True)
+    await db.users.create_index("email", sparse=True)
+    await db.rtdn_events.create_index("message_id", sparse=True)
+    await db.rtdn_events.create_index("received_at")
     await db.quotes_pool.create_index("text", unique=True)
     # warm quote pool in background (don't block startup)
     asyncio.create_task(ensure_quote_pool())

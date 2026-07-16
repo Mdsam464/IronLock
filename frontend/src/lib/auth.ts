@@ -1,0 +1,126 @@
+// IronLock Google Sign-In client-side helper.
+// Wraps @react-native-google-signin/google-signin + our backend /api/auth/google
+// so the rest of the app only sees a simple `signInWithGoogle()` / `signOut()`
+// / `getSession()` API.
+import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
+import {
+  GoogleSignin,
+  statusCodes,
+} from "@react-native-google-signin/google-signin";
+
+import { getOrCreateDeviceId } from "@/src/lib/device";
+
+const BACKEND = process.env.EXPO_PUBLIC_BACKEND_URL || "";
+const WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || "";
+const SESSION_KEY = "ironlock.session_v1";
+
+export interface AuthUser {
+  id: string;
+  google_sub: string;
+  email?: string;
+  name?: string;
+  picture?: string;
+}
+
+export interface Session {
+  access_token: string;
+  user: AuthUser;
+}
+
+let _configured = false;
+function configure() {
+  if (_configured) return;
+  if (!WEB_CLIENT_ID) {
+    console.warn("[auth] EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID is not set");
+  }
+  try {
+    GoogleSignin.configure({
+      webClientId: WEB_CLIENT_ID,
+      // Only offline access if we ever need refresh tokens server-side.
+      offlineAccess: false,
+    });
+    _configured = true;
+  } catch (e) {
+    console.warn("[auth] GoogleSignin.configure failed:", e);
+  }
+}
+
+/** Kick off native Google Sign-In → exchange ID token with backend → store session. */
+export async function signInWithGoogle(): Promise<Session> {
+  if (Platform.OS === "web") {
+    throw new Error("Google Sign-In requires a native build (not available in web preview).");
+  }
+  configure();
+
+  // 1. Play Services check (Android only).
+  await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+
+  // 2. Native sign-in
+  const result = await GoogleSignin.signIn();
+  // Newer versions of the lib return { type: "success", data: {...} }.
+  // Older versions return the user object directly. Handle both.
+  const data: any = (result as any)?.data ?? result;
+  const idToken: string | undefined = data?.idToken;
+  if (!idToken) {
+    throw new Error("Google did not return an ID token");
+  }
+
+  // 3. Exchange with our backend
+  const deviceId = await getOrCreateDeviceId();
+  const res = await fetch(`${BACKEND}/api/auth/google`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id_token: idToken, device_id: deviceId }),
+  });
+  if (!res.ok) {
+    const t = await res.text();
+    throw new Error(`Backend rejected token: ${res.status} ${t}`);
+  }
+  const json = await res.json();
+  const session: Session = { access_token: json.access_token, user: json.user };
+  await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(session));
+  return session;
+}
+
+/** Get the currently stored session (or null). */
+export async function getSession(): Promise<Session | null> {
+  try {
+    const raw = await SecureStore.getItemAsync(SESSION_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as Session;
+  } catch {
+    return null;
+  }
+}
+
+/** Full sign-out: revoke local Google + clear our session. */
+export async function signOut(): Promise<void> {
+  const session = await getSession();
+  // Fire-and-forget backend hook
+  if (session) {
+    try {
+      await fetch(`${BACKEND}/api/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+    } catch {}
+  }
+  if (Platform.OS !== "web") {
+    try {
+      configure();
+      await GoogleSignin.signOut();
+    } catch {}
+  }
+  await SecureStore.deleteItemAsync(SESSION_KEY);
+}
+
+/** Authorized fetch helper — prepends Bearer token when logged in. */
+export async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const session = await getSession();
+  const headers = new Headers(init.headers as HeadersInit);
+  if (session) headers.set("Authorization", `Bearer ${session.access_token}`);
+  return fetch(`${BACKEND}${path}`, { ...init, headers });
+}
+
+export { statusCodes };
