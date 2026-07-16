@@ -17,6 +17,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone, timedelta
+import json as _json_module
 
 from emergentintegrations.llm.chat import LlmChat, UserMessage
 
@@ -203,6 +204,13 @@ class GooglePlayVerify(BaseModel):
     purchase_token: str   # opaque token from Play Store
     is_subscription: bool = True
     receipt_dump: Optional[Dict[str, Any]] = None  # raw purchase obj from expo-iap, kept for audit
+    # --- Local signature verification (Google Play Licensing) ---
+    # `original_json` = the exact JSON string Google Play returned in the
+    # `originalJson` / `INAPP_PURCHASE_DATA` field. `signature` = the
+    # `signature` field. When both are provided we verify the signature
+    # against GOOGLE_PLAY_PUBLIC_KEY before hitting the Google Play API.
+    original_json: Optional[str] = None
+    signature: Optional[str] = None
 
 
 class AccountLink(BaseModel):
@@ -791,6 +799,34 @@ async def google_play_verify(payload: GooglePlayVerify):
     if existing_owner and existing_owner.get("device_id") != payload.device_id:
         raise HTTPException(status_code=409, detail="Purchase token already claimed by another device")
 
+    # 2. LOCAL signature verification (fast, offline, catches tampered receipts).
+    # We fail HARD here: if a signature is provided but doesn't match, the
+    # receipt is fraudulent. If no signature is provided we skip this step
+    # (older clients + preview builds don't send it).
+    local_sig_ok: Optional[bool] = None
+    if payload.original_json and payload.signature:
+        local_sig_ok = verify_play_receipt_signature(payload.original_json, payload.signature)
+        if not local_sig_ok:
+            logger.warning(
+                f"Rejecting receipt for device {payload.device_id[:8]}...: signature mismatch"
+            )
+            raise HTTPException(
+                status_code=400,
+                detail="Receipt signature verification failed",
+            )
+        # Also verify the signed originalJson references the same purchaseToken
+        # and productId the client claimed — prevents swapping IDs post-signing.
+        try:
+            _oj = _json_module.loads(payload.original_json)
+            if str(_oj.get("purchaseToken", "")) != payload.purchase_token:
+                raise HTTPException(400, "Signed purchaseToken mismatch")
+            if str(_oj.get("productId", "")) != payload.product_id:
+                raise HTTPException(400, "Signed productId mismatch")
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(400, "Malformed originalJson")
+
     verified = False
     expiry_ms: Optional[int] = None
     play_resp: Dict[str, Any] = {}
@@ -842,6 +878,7 @@ async def google_play_verify(payload: GooglePlayVerify):
         "play_product_id": payload.product_id,
         "play_purchase_token": payload.purchase_token,
         "verified": verified,
+        "signature_verified": local_sig_ok,
         "play_response": play_resp,
         "raw_receipt": payload.receipt_dump,
         "status": "active" if verified or not GOOGLE_PLAY_SERVICE_ACCOUNT_JSON else "unverified",
@@ -851,9 +888,72 @@ async def google_play_verify(payload: GooglePlayVerify):
     return {
         "ok": True,
         "verified": verified,
+        "signature_verified": local_sig_ok,
         "tier": tier,
         "current_period_end": iso(current_period_end) if current_period_end else None,
     }
+
+
+# =============================================================================
+# LOCAL RECEIPT SIGNATURE VERIFICATION (Google Play Licensing / Billing)
+# =============================================================================
+# Google returns two blobs with every purchase:
+#   INAPP_PURCHASE_DATA (a JSON string)  \u2014 the "originalJson"
+#   INAPP_DATA_SIGNATURE (Base64 RSA-SHA1 signature of the above)
+#
+# We verify signature = RSA-SHA1(originalJson) using the Base64 DER public key
+# from Play Console \u2192 Monetization \u2192 Licensing. This runs BEFORE the network
+# call to Google's Play Developer API and catches tampered receipts instantly.
+# =============================================================================
+GOOGLE_PLAY_PUBLIC_KEY = os.environ.get("GOOGLE_PLAY_PUBLIC_KEY", "").strip()
+
+_PLAY_PUBLIC_KEY_OBJ = None  # lazily loaded cryptography public key
+
+
+def _load_play_public_key():
+    """Load and cache the RSA public key. Returns None if not configured or invalid."""
+    global _PLAY_PUBLIC_KEY_OBJ
+    if _PLAY_PUBLIC_KEY_OBJ is not None:
+        return _PLAY_PUBLIC_KEY_OBJ
+    if not GOOGLE_PLAY_PUBLIC_KEY:
+        return None
+    try:
+        import base64 as _b64
+        from cryptography.hazmat.primitives.serialization import load_der_public_key
+        der = _b64.b64decode(GOOGLE_PLAY_PUBLIC_KEY)
+        _PLAY_PUBLIC_KEY_OBJ = load_der_public_key(der)
+        return _PLAY_PUBLIC_KEY_OBJ
+    except Exception as e:
+        logger.error(f"Play Public Key load failed: {e}")
+        return None
+
+
+def verify_play_receipt_signature(original_json: str, signature_b64: str) -> bool:
+    """Verify Google Play IAP receipt signature. Returns True on match.
+
+    Uses RSA-SHA1 as specified by the Google Play Billing spec (yes, still SHA-1
+    even in 2026 \u2014 that's what Play Services signs with)."""
+    key = _load_play_public_key()
+    if not key:
+        # If no key is configured, we can't verify \u2014 caller decides whether to fail
+        # open (allow) or closed (deny). We fail OPEN here so the endpoint still
+        # works when the key isn't set (dev environments).
+        return False
+    try:
+        import base64 as _b64
+        from cryptography.hazmat.primitives.asymmetric import padding
+        from cryptography.hazmat.primitives import hashes
+        sig = _b64.b64decode(signature_b64)
+        key.verify(
+            sig,
+            original_json.encode("utf-8"),
+            padding.PKCS1v15(),
+            hashes.SHA1(),
+        )
+        return True
+    except Exception as e:
+        logger.warning(f"Play signature verify failed: {e}")
+        return False
 
 
 async def _verify_google_play(

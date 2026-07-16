@@ -96,6 +96,8 @@ export default function PremiumScreen() {
         purchase_token: result.purchaseToken!,
         is_subscription: !!result.isSubscription,
         receipt_dump: result.raw,
+        original_json: result.originalJson,
+        signature: result.signature,
       });
       await finishPurchase(result.raw);
       Alert.alert(

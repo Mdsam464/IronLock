@@ -68,6 +68,10 @@ export type PurchaseResult = {
   purchaseToken?: string;
   isSubscription?: boolean;
   raw?: any;
+  /** The exact string Google Play signed (INAPP_PURCHASE_DATA). */
+  originalJson?: string;
+  /** Base64 RSA-SHA1 signature Play returned. */
+  signature?: string;
   error?: string;
 };
 
@@ -111,12 +115,27 @@ export async function purchaseTier(tier: TierKey): Promise<PurchaseResult> {
       return { ok: false, error: "Purchase receipt missing token." };
     }
 
+    // Extract Google Play signature + original JSON for server-side local
+    // signature verification. Field names vary slightly across expo-iap
+    // versions and Android build tools, so we probe several fallbacks.
+    const originalJson: string | undefined =
+      purchase.dataAndroid ||
+      purchase.originalJsonAndroid ||
+      purchase.originalJson ||
+      purchase.INAPP_PURCHASE_DATA;
+    const signature: string | undefined =
+      purchase.signatureAndroid ||
+      purchase.signature ||
+      purchase.INAPP_DATA_SIGNATURE;
+
     return {
       ok: true,
       productId,
       purchaseToken: token,
       isSubscription,
       raw: purchase,
+      originalJson,
+      signature,
     };
   } catch (e: any) {
     const code = e?.code || "";

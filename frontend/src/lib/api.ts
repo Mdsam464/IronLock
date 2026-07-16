@@ -113,8 +113,10 @@ export const api = {
     purchase_token: string;
     is_subscription: boolean;
     receipt_dump?: Record<string, unknown>;
+    original_json?: string;
+    signature?: string;
   }) =>
-    req<{ ok: boolean; verified: boolean; tier: string; current_period_end: string | null }>(
+    req<{ ok: boolean; verified: boolean; signature_verified: boolean | null; tier: string; current_period_end: string | null }>(
       "/premium/google-play-verify",
       { method: "POST", body: JSON.stringify(body) },
     ),
