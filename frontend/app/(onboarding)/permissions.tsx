@@ -1,6 +1,6 @@
 // Screen 14 (final) — Combined Permissions screen
 import { useState, useEffect } from "react";
-import { View, Text, Pressable, StyleSheet, ScrollView } from "react-native";
+import { View, Text, Pressable, StyleSheet, Alert } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { OnboardingShell } from "@/src/components/onboarding/OnboardingShell";
@@ -13,6 +13,11 @@ interface PermItem {
   title: string;
   desc: string;
   icon: keyof typeof Ionicons.glyphMap;
+  // Pre-permission explainer shown BEFORE the system dialog fires. Follows the
+  // "explain intent → user consents → launch native permission" pattern.
+  primerTitle: string;
+  primerBody: string;
+  primerCta: string;   // e.g. "Open Settings" or "Show Dialog"
   check: () => Promise<boolean>;
   request: () => Promise<void>;
 }
@@ -23,6 +28,10 @@ const PERMS: PermItem[] = [
     title: "Accessibility Service",
     desc: "Lets IronLock detect and block distracting apps in real time.",
     icon: "eye",
+    primerTitle: "Enable Accessibility for IronLock",
+    primerBody:
+      "Android will open the Accessibility settings. Tap IronLock in the list, then toggle Use IronLock to On. We'll only use this to detect when a blocked app is opened — we never read your screen content.",
+    primerCta: "Open Accessibility Settings",
     check: () => native.isAccessibilityEnabled(),
     request: () => native.openAccessibilitySettings(),
   },
@@ -31,6 +40,10 @@ const PERMS: PermItem[] = [
     title: "Device Administrator",
     desc: "Prevents anyone from uninstalling IronLock while a lock is active.",
     icon: "lock-closed",
+    primerTitle: "Activate Device Admin",
+    primerBody:
+      "Android will show a system dialog asking to activate IronLock as a device administrator. This is what stops the app from being uninstalled during a Nuclear lock. It's automatically deactivated when your lock expires.",
+    primerCta: "Show System Dialog",
     check: () => native.isDeviceAdminActive(),
     request: () => native.requestDeviceAdmin(),
   },
@@ -39,6 +52,10 @@ const PERMS: PermItem[] = [
     title: "Battery Optimization",
     desc: "Stops Android from silently killing IronLock in the background.",
     icon: "battery-charging",
+    primerTitle: "Ignore Battery Optimization",
+    primerBody:
+      "Android will ask if IronLock can run without battery restrictions. Tap Allow so we can keep the lock active even when your phone is idle.",
+    primerCta: "Show System Dialog",
     check: () => native.isBatteryOptimizationIgnored(),
     request: () => native.requestBatteryOptimizationExemption(),
   },
@@ -68,6 +85,33 @@ export default function Permissions() {
     router.replace("/(tabs)");
   };
 
+  // Show a pre-permission primer, then launch the native system dialog / settings intent.
+  // Follows Google Play's Prominent Disclosure best-practice: explain intent → user consents
+  // → THEN fire the OS-level permission request.
+  const handleGrant = (perm: PermItem) => {
+    if (!NATIVE_AVAILABLE) {
+      Alert.alert(
+        "Preview mode",
+        "Permissions can only be granted in the production Android build. This is a web preview.",
+      );
+      return;
+    }
+    Alert.alert(perm.primerTitle, perm.primerBody, [
+      { text: "Not now", style: "cancel" },
+      {
+        text: perm.primerCta,
+        style: "default",
+        onPress: async () => {
+          try {
+            await perm.request();
+          } catch (e: any) {
+            Alert.alert("Couldn't open settings", e?.message ?? "Please try again.");
+          }
+        },
+      },
+    ]);
+  };
+
   return (
     <OnboardingShell step={13} totalSteps={13}
       primaryLabel="ENTER IRONLOCK" onPrimary={finish}
@@ -82,7 +126,7 @@ export default function Permissions() {
         {PERMS.map((p) => {
           const on = status[p.key] === true;
           return (
-            <Pressable key={p.key} style={styles.card} onPress={() => p.request()}>
+            <Pressable key={p.key} style={styles.card} onPress={() => handleGrant(p)}>
               <View style={[styles.permIcon, on && styles.permIconOn]}>
                 <Ionicons name={p.icon} size={22} color={on ? "#fff" : colors.brand} />
               </View>
