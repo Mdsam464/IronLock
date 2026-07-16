@@ -5,7 +5,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
 import { colors, typography, space, radii } from "@/src/lib/theme";
-import { api } from "@/src/lib/api";
+import { api, clearDeviceToken } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { storage } from "@/src/utils/storage";
 import { signInWithGoogle, signOut, getSession, type Session } from "@/src/lib/auth";
@@ -103,6 +103,7 @@ export default function SettingsScreen() {
               await storage.removeItem("ironlock_linked_email");
               await storage.removeItem("ironlock_onboarded");
               await storage.secureRemove("ironlock_device_id");
+              await clearDeviceToken();
               Alert.alert(
                 "Data deleted",
                 "All your server data has been erased. The app will now reset.",

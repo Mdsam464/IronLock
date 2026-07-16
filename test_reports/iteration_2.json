@@ -1,0 +1,39 @@
+{
+  "summary": "IronLock security hardening (SEC-001/002/003) verified end-to-end. 47/47 pytest cases PASS (100%). Coverage: (a) SEC-001 — /premium/google-play-verify now fails-closed: unsigned receipt returns 400 'Signed receipt required', bad signature returns 400, unknown product_id returns 400. (b) SEC-002 legacy mode (current .env: IRONLOCK_ALLOW_LEGACY_DEVICES=true) — unauth calls succeed with warning log, valid device_token works, wrong-device token returns 403 across ALL 12 device-scoped endpoints (/lock/start, /lock/status, /lock/extend, /stats, /whitelist GET+POST, /blocklist GET+POST, /premium/status, /premium/google-play-verify, /account/link, /account/delete), invalid JWT returns 401. (c) SEC-002 strict mode — temporarily set IRONLOCK_ALLOW_LEGACY_DEVICES=false, restarted, verified 11 endpoints return 401 without Bearer, verified valid token still returns 200, reverted env. (d) SEC-003 lenient (PUBSUB_VERIFY_TOKENS=false) — /premium/rtdn accepts empty and testNotification payloads with a warning log. (e) SEC-003 strict — set PUBSUB_VERIFY_TOKENS=true and PUBSUB_OIDC_AUDIENCE=https://test.example.com/rtdn, restarted, verified missing header → 401, invalid bearer → 401, bad header format → 401, reverted envs. (f) Regressions — /devices/register returns device_id + device_token (well-formed HS256 JWT, 3 segments, len>100, sub==device_id, typ=='device', iss=='ironlock'); re-register reissues token; /account/delete works (blake2b keyed hash for device_id_hash), deleted counts returned, device is truly gone (re-register → new:true); public endpoints (/api/, /server-time, /quote/random, /blocklist/preset, /premium/pricing default+usd) unchanged. Env file was fully restored to original state after strict-mode tests. /api/auth/google was NOT tested per instructions (requires real Google ID token).",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_security_hardening.py",
+    "/app/backend/tests/conftest.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Before Play Store launch: flip IRONLOCK_ALLOW_LEGACY_DEVICES=false in /app/backend/.env once the mobile app update (that sends Authorization: Bearer <device_token>) has propagated to all users.",
+    "Before RTDN goes live: flip PUBSUB_VERIFY_TOKENS=true, set PUBSUB_OIDC_AUDIENCE to the exact push-subscription audience URL, and optionally set PUBSUB_OIDC_SERVICE_ACCOUNT_EMAIL to lock down the caller identity.",
+    "Consider clearing the legacy warning log noise once strict mode is enabled — the current 'LEGACY device call' log fires on every anonymous request and will be very chatty in prod."
+  ],
+  "critical_code_review_comments": [
+    "server.py:493 — ALLOW_LEGACY_DEVICES is evaluated once at import time from env. Any flip of IRONLOCK_ALLOW_LEGACY_DEVICES requires a backend restart (already confirmed working via supervisorctl). Documented behaviour, no bug.",
+    "server.py:508 _decode_bearer returns None when IRONLOCK_JWT_SECRET is not set — this silently disables auth. Since the secret IS set in .env and startup already validates it in /auth/google, this is only reachable in a broken deploy, but consider hard-failing at boot if the secret is unset.",
+    "server.py:965 — after signature verification passes but service account is configured and refetch fails, current flow raises 400 which is correct.",
+    "server.py:1281 _verify_pubsub_oidc_token is called BEFORE parsing the JSON body — good (fails fast).",
+    "server.py file is 1600+ lines; consider splitting into routers (auth, devices, lock, premium, blocklist) as it grows further."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_security_hardening.py (new — 47 tests)"
+  ],
+  "success_rate": {"backend": "100% (47/47)", "frontend": "not tested (backend-only request)"},
+  "seed_data_creation": "Test devices prefixed with TEST- were created (and some deleted) in MongoDB during the run. No production data touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "test_security_hardening.py is idempotent and safe to re-run. It edits /app/backend/.env for strict-mode classes but always reverts (setup_class / teardown_class) and restarts the backend both times. If a test run is interrupted mid strict-mode class the env may be left with IRONLOCK_ALLOW_LEGACY_DEVICES=false or PUBSUB_VERIFY_TOKENS=true — verify env matches iteration_1 baseline before re-running.",
+  "rca_of_issue": "N/A — no failures. All three vulnerabilities (SEC-001 free-premium bypass, SEC-002 unauthenticated device APIs, SEC-003 unauthenticated Pub/Sub webhook) are correctly closed in both rollout (lenient) and production (strict) modes."
+}

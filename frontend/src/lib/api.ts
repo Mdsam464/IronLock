@@ -1,17 +1,58 @@
-const BASE = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
+import { storage } from "@/src/utils/storage";
 
-async function req<T = any>(
-  path: string,
-  init: RequestInit = {},
-): Promise<T> {
+const BASE = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
+const DEVICE_TOKEN_KEY = "ironlock_device_token";
+
+// ---------- token cache (in-memory + SecureStore) ----------
+let _cachedDeviceToken: string | null = null;
+
+async function getDeviceToken(): Promise<string | null> {
+  if (_cachedDeviceToken) return _cachedDeviceToken;
+  const t = await storage.secureGet(DEVICE_TOKEN_KEY, "");
+  if (typeof t === "string" && t.length > 20) {
+    _cachedDeviceToken = t;
+    return t;
+  }
+  return null;
+}
+
+async function setDeviceToken(token: string): Promise<void> {
+  _cachedDeviceToken = token;
+  await storage.secureSet(DEVICE_TOKEN_KEY, token);
+}
+
+export async function clearDeviceToken(): Promise<void> {
+  _cachedDeviceToken = null;
+  try { await storage.secureRemove(DEVICE_TOKEN_KEY); } catch {}
+}
+
+// ---------- low-level request helper ----------
+interface ReqOpts extends RequestInit {
+  // If false, skip auto Authorization header (used by /devices/register itself).
+  auth?: boolean;
+  // Internal: signals a retry after a token refresh; prevents infinite loop.
+  _retry?: boolean;
+}
+
+async function req<T = any>(path: string, init: ReqOpts = {}): Promise<T> {
   const url = `${BASE}/api${path}`;
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init.headers || {}),
-    },
-  });
+  const authOn = init.auth !== false;
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...((init.headers as Record<string, string>) || {}),
+  };
+  if (authOn) {
+    const tok = await getDeviceToken();
+    if (tok) headers["Authorization"] = `Bearer ${tok}`;
+  }
+  const res = await fetch(url, { ...init, headers });
+  if (res.status === 401 && authOn && !init._retry) {
+    // Token expired/missing — try to re-register the device once, then retry.
+    const refreshed = await tryRefreshDeviceToken();
+    if (refreshed) {
+      return req<T>(path, { ...init, _retry: true });
+    }
+  }
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
     try {
@@ -23,6 +64,26 @@ async function req<T = any>(
   return res.json();
 }
 
+async function tryRefreshDeviceToken(): Promise<boolean> {
+  try {
+    const did = await storage.secureGet("ironlock_device_id", "");
+    if (typeof did !== "string" || did.length < 8) return false;
+    const r = await fetch(`${BASE}/api/devices/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ device_id: did, platform: "android" }),
+    });
+    if (!r.ok) return false;
+    const j = await r.json();
+    if (j?.device_token) {
+      await setDeviceToken(j.device_token);
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+// ---------- Types ----------
 export type LockStatus =
   | { active: false; just_completed?: boolean; server_time: string }
   | {
@@ -38,13 +99,26 @@ export type LockStatus =
       server_time: string;
     };
 
+// ---------- Public API ----------
 export const api = {
-  serverTime: () => req<{ server_time: string; epoch_ms: number }>("/server-time"),
-  registerDevice: (device_id?: string) =>
-    req<{ device_id: string; new: boolean }>("/devices/register", {
-      method: "POST",
-      body: JSON.stringify({ device_id, platform: "android" }),
-    }),
+  serverTime: () =>
+    req<{ server_time: string; epoch_ms: number }>("/server-time", { auth: false }),
+
+  registerDevice: async (device_id?: string) => {
+    // /devices/register is the ONE endpoint that doesn't require a token —
+    // it issues one. We persist the token immediately so subsequent calls work.
+    const r = await req<{ device_id: string; new: boolean; device_token: string }>(
+      "/devices/register",
+      {
+        method: "POST",
+        body: JSON.stringify({ device_id, platform: "android" }),
+        auth: false,
+      },
+    );
+    if (r.device_token) await setDeviceToken(r.device_token);
+    return r;
+  },
+
   lockStart: (body: {
     device_id: string;
     duration_seconds: number;
@@ -67,10 +141,11 @@ export const api = {
       sessions_completed: number;
       longest_session_seconds: number;
     }>(`/stats?device_id=${encodeURIComponent(device_id)}`),
-  randomQuote: () => req<{ quote: string }>("/quote/random"),
+  randomQuote: () => req<{ quote: string }>("/quote/random", { auth: false }),
   presetBlocklist: () =>
     req<Record<string, { package?: string; name?: string; domain?: string }[]>>(
       "/blocklist/preset",
+      { auth: false },
     ),
   getWhitelist: (device_id: string) =>
     req<{ device_id: string; packages: string[] }>(
@@ -102,7 +177,7 @@ export const api = {
         billing: string;
         badge?: string;
       }[];
-    }>(`/premium/pricing?currency=${currency}`),
+    }>(`/premium/pricing?currency=${currency}`, { auth: false }),
   premiumStatus: (device_id: string) =>
     req<{ active: boolean; tier: string | null; status?: string; verified?: boolean }>(
       `/premium/status?device_id=${encodeURIComponent(device_id)}`,
@@ -134,5 +209,6 @@ export const api = {
     req<{ ok: boolean; message: string }>("/account/web-delete-request", {
       method: "POST",
       body: JSON.stringify(body),
+      auth: false,
     }),
 };

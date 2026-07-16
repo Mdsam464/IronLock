@@ -345,6 +345,7 @@ def _issue_session_jwt(google_sub: str, user_id: str) -> str:
     payload = {
         "sub": google_sub,
         "uid": user_id,
+        "typ": "user",
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(days=JWT_EXP_DAYS)).timestamp()),
         "iss": "ironlock",
@@ -479,6 +480,88 @@ async def get_current_user(
     return user
 
 
+# =============================================================================
+# DEVICE-SCOPED SESSION TOKENS (SEC-002 hardening)
+# =============================================================================
+# Anonymous UUID-first flow: on /devices/register we mint a HS256 JWT that
+# binds a specific device_id to a bearer token. Every device-scoped endpoint
+# then requires the caller to present either:
+#   (a) a device JWT whose `sub` == device_id, OR
+#   (b) a Google user JWT whose linked user owns device_id (via users.device_ids).
+# =============================================================================
+DEVICE_JWT_TTL_DAYS = int(os.environ.get("DEVICE_JWT_TTL_DAYS", "365"))
+ALLOW_LEGACY_DEVICES = os.environ.get("IRONLOCK_ALLOW_LEGACY_DEVICES", "false").lower() == "true"
+
+
+def _issue_device_jwt(device_id: str) -> str:
+    now = utcnow()
+    payload = {
+        "sub": device_id,
+        "typ": "device",
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(days=DEVICE_JWT_TTL_DAYS)).timestamp()),
+        "iss": "ironlock",
+    }
+    return _jwt.encode(payload, IRONLOCK_JWT_SECRET, algorithm=JWT_ALGO)
+
+
+def _decode_bearer(authorization: Optional[str]) -> Optional[Dict[str, Any]]:
+    """Decode a Bearer JWT (device or user typ). Returns payload or None if header
+    is missing/empty. Raises 401 on invalid/expired token."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return None
+    token = authorization.split(" ", 1)[1].strip()
+    if not token:
+        return None
+    if not IRONLOCK_JWT_SECRET:
+        return None
+    try:
+        return _jwt.decode(token, IRONLOCK_JWT_SECRET, algorithms=[JWT_ALGO])
+    except _jwt.ExpiredSignatureError:
+        raise HTTPException(401, "Session expired")
+    except _jwt.InvalidTokenError:
+        raise HTTPException(401, "Invalid session token")
+
+
+async def require_device_owner(
+    device_id: str,
+    authorization: Optional[str],
+) -> Dict[str, Any]:
+    """Enforce that the caller owns `device_id`. Returns a small dict with the
+    resolved context. Raises 401/403 otherwise.
+    Ordering:
+      1. If Bearer token present, validate it (device or user typ).
+      2. If ALLOW_LEGACY_DEVICES=true and no token, permit with a warning
+         (temporary migration window — MUST be false in production).
+    """
+    payload = _decode_bearer(authorization)
+    if payload:
+        typ = payload.get("typ")
+        if typ == "device":
+            if payload.get("sub") == device_id:
+                return {"device_id": device_id, "auth": "device"}
+            raise HTTPException(403, "Device token does not match device_id")
+        if typ == "user":
+            google_sub = payload.get("sub")
+            if google_sub:
+                user = await db.users.find_one(
+                    {"google_sub": google_sub, "device_ids": device_id},
+                    {"_id": 0},
+                )
+                if user:
+                    return {"device_id": device_id, "auth": "user", "user": user}
+                raise HTTPException(403, "Device is not linked to your account")
+        raise HTTPException(401, "Unrecognized token type")
+    if ALLOW_LEGACY_DEVICES:
+        logger.warning(
+            "LEGACY device call for %s... (no auth token) — flip "
+            "IRONLOCK_ALLOW_LEGACY_DEVICES=false before Play Store launch",
+            device_id[:8],
+        )
+        return {"device_id": device_id, "auth": "legacy"}
+    raise HTTPException(401, "Authentication required for this device")
+
+
 @api_router.get("/auth/me")
 async def auth_me(user: Dict[str, Any] = Depends(get_current_user)):
     """Returns the current signed-in user."""
@@ -514,7 +597,9 @@ async def register_device(payload: DeviceRegister):
             {"device_id": device_id},
             {"$set": {"last_seen": utcnow()}},
         )
-        return {"device_id": device_id, "new": False}
+        # Always re-issue token so clients can recover from a lost/expired one.
+        device_token = _issue_device_jwt(device_id)
+        return {"device_id": device_id, "new": False, "device_token": device_token}
     doc = {
         "device_id": device_id,
         "platform": payload.platform or "android",
@@ -530,11 +615,16 @@ async def register_device(payload: DeviceRegister):
         "longest_session_seconds": 0,
         "updated_at": utcnow(),
     })
-    return {"device_id": device_id, "new": True}
+    device_token = _issue_device_jwt(device_id)
+    return {"device_id": device_id, "new": True, "device_token": device_token}
 
 
 @api_router.post("/lock/start")
-async def lock_start(payload: LockStart):
+async def lock_start(
+    payload: LockStart,
+    authorization: Optional[str] = Header(default=None),
+):
+    await require_device_owner(payload.device_id, authorization)
     if payload.confirmation.strip().upper() != "I AGREE":
         raise HTTPException(status_code=400, detail="Confirmation phrase mismatch")
 
@@ -571,8 +661,12 @@ async def lock_start(payload: LockStart):
 
 
 @api_router.get("/lock/status")
-async def lock_status(device_id: str):
+async def lock_status(
+    device_id: str,
+    authorization: Optional[str] = Header(default=None),
+):
     """Server-authoritative status. Ignores client clock entirely."""
+    await require_device_owner(device_id, authorization)
     now = utcnow()
     session = await db.lock_sessions.find_one(
         {"device_id": device_id, "status": "active"}, {"_id": 0}
@@ -623,8 +717,13 @@ async def lock_status(device_id: str):
 
 
 @api_router.post("/lock/extend")
-async def lock_extend(device_id: str, extra_seconds: int):
+async def lock_extend(
+    device_id: str,
+    extra_seconds: int,
+    authorization: Optional[str] = Header(default=None),
+):
     """Add time to an active lock. CANNOT reduce — Nuclear."""
+    await require_device_owner(device_id, authorization)
     if extra_seconds <= 0:
         raise HTTPException(status_code=400, detail="Can only extend, never reduce")
     session = await db.lock_sessions.find_one(
@@ -647,7 +746,11 @@ async def lock_extend(device_id: str, extra_seconds: int):
 
 
 @api_router.get("/stats")
-async def get_stats(device_id: str):
+async def get_stats(
+    device_id: str,
+    authorization: Optional[str] = Header(default=None),
+):
+    await require_device_owner(device_id, authorization)
     s = await db.focus_stats.find_one({"device_id": device_id}, {"_id": 0})
     if not s:
         return {
@@ -679,7 +782,11 @@ async def blocklist_preset():
 
 
 @api_router.get("/whitelist")
-async def get_whitelist(device_id: str):
+async def get_whitelist(
+    device_id: str,
+    authorization: Optional[str] = Header(default=None),
+):
+    await require_device_owner(device_id, authorization)
     w = await db.whitelist.find_one({"device_id": device_id}, {"_id": 0})
     if not w:
         return {"device_id": device_id, "packages": []}
@@ -687,7 +794,11 @@ async def get_whitelist(device_id: str):
 
 
 @api_router.post("/whitelist")
-async def set_whitelist(payload: WhitelistSet):
+async def set_whitelist(
+    payload: WhitelistSet,
+    authorization: Optional[str] = Header(default=None),
+):
+    await require_device_owner(payload.device_id, authorization)
     if len(payload.packages) > 3:
         raise HTTPException(status_code=400, detail="Max 3 whitelist apps")
     await db.whitelist.update_one(
@@ -699,7 +810,11 @@ async def set_whitelist(payload: WhitelistSet):
 
 
 @api_router.get("/blocklist")
-async def get_blocklist(device_id: str):
+async def get_blocklist(
+    device_id: str,
+    authorization: Optional[str] = Header(default=None),
+):
+    await require_device_owner(device_id, authorization)
     b = await db.blocklist.find_one({"device_id": device_id}, {"_id": 0})
     if not b:
         return {
@@ -711,7 +826,11 @@ async def get_blocklist(device_id: str):
 
 
 @api_router.post("/blocklist")
-async def set_blocklist(payload: BlocklistSet):
+async def set_blocklist(
+    payload: BlocklistSet,
+    authorization: Optional[str] = Header(default=None),
+):
+    await require_device_owner(payload.device_id, authorization)
     await db.blocklist.update_one(
         {"device_id": payload.device_id},
         {
@@ -771,22 +890,24 @@ def _format_amount(minor: int, currency: str) -> str:
 
 
 @api_router.post("/premium/google-play-verify")
-async def google_play_verify(payload: GooglePlayVerify):
+async def google_play_verify(
+    payload: GooglePlayVerify,
+    authorization: Optional[str] = Header(default=None),
+):
     """
     Validate a Google Play purchase made via expo-iap and grant premium.
 
-    Flow:
-      1. Client (expo-iap) completes purchase, gets `purchase_token` + `product_id`.
-      2. Client POSTs to this endpoint.
-      3. Server calls Play Developer API to verify the token (server-to-server,
-         using a Service Account JSON). For now: scaffolded — if no service
-         account is configured, the receipt is accepted with `verified=false`
-         (production builds MUST configure the service account).
-      4. Server marks device as premium.
-
-    Anti-fraud: only one device can be associated with a purchase token; re-using
-    a token to claim premium on a different device fails.
+    FAIL-CLOSED policy (SEC-001):
+      - PRIMARY: Google Play Developer API server-side verification (via service
+        account). If configured and successful → grant.
+      - FALLBACK when service account is NOT configured: require a valid RSA
+        signature over the client-provided originalJson. If missing or invalid,
+        reject.
+      - If NEITHER path can verify (no service account AND no RSA public key),
+        return 503 — this endpoint must never grant premium blindly.
     """
+    await require_device_owner(payload.device_id, authorization)
+
     tier = PRODUCT_ID_TO_TIER.get(payload.product_id)
     if not tier:
         raise HTTPException(status_code=400, detail=f"Unknown product_id: {payload.product_id}")
@@ -799,10 +920,7 @@ async def google_play_verify(payload: GooglePlayVerify):
     if existing_owner and existing_owner.get("device_id") != payload.device_id:
         raise HTTPException(status_code=409, detail="Purchase token already claimed by another device")
 
-    # 2. LOCAL signature verification (fast, offline, catches tampered receipts).
-    # We fail HARD here: if a signature is provided but doesn't match, the
-    # receipt is fraudulent. If no signature is provided we skip this step
-    # (older clients + preview builds don't send it).
+    # 2. LOCAL RSA signature verification (defense-in-depth against tampered receipts).
     local_sig_ok: Optional[bool] = None
     if payload.original_json and payload.signature:
         local_sig_ok = verify_play_receipt_signature(payload.original_json, payload.signature)
@@ -840,11 +958,36 @@ async def google_play_verify(payload: GooglePlayVerify):
         except Exception as e:
             logger.error(f"Google Play verify failed: {e}")
             raise HTTPException(status_code=400, detail=f"Verification failed: {e}")
+        # Service account is the authoritative source of truth. If it says the
+        # purchase isn't valid, reject even if the RSA signature matched.
+        if not verified:
+            raise HTTPException(
+                status_code=400,
+                detail="Purchase not verified by Google Play Developer API",
+            )
     else:
-        logger.warning(
-            "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON not configured — accepting receipt without "
-            "server-side verification. DO NOT ship to production without this."
-        )
+        # No service account configured. FAIL CLOSED unless local RSA
+        # verification succeeded.
+        if local_sig_ok is not True:
+            logger.error(
+                "Rejecting purchase: no service account configured AND no valid "
+                "RSA signature provided. Configure GOOGLE_PLAY_SERVICE_ACCOUNT_JSON "
+                "or ensure the client sends originalJson+signature."
+            )
+            # If we don't even have a public key we can never verify — surface
+            # this to ops with a 503; a signed receipt would still work.
+            if not _load_play_public_key():
+                raise HTTPException(
+                    status_code=503,
+                    detail="Purchase verification service not configured",
+                )
+            raise HTTPException(
+                status_code=400,
+                detail="Signed receipt (originalJson + signature) required",
+            )
+        # Local RSA verification passed and matched token/product; that's our
+        # only proof so we mark verified=true.
+        verified = True
 
     now = utcnow()
     current_period_end = (
@@ -881,7 +1024,7 @@ async def google_play_verify(payload: GooglePlayVerify):
         "signature_verified": local_sig_ok,
         "play_response": play_resp,
         "raw_receipt": payload.receipt_dump,
-        "status": "active" if verified or not GOOGLE_PLAY_SERVICE_ACCOUNT_JSON else "unverified",
+        "status": "active" if verified else "unverified",
         "created_at": now,
     })
 
@@ -1049,11 +1192,77 @@ _INACTIVE_ONE_TIME_TYPES = {2}         # canceled/refunded
 
 RTDN_VERIFY_TOKEN = os.environ.get("RTDN_VERIFY_TOKEN", "")
 
+# --- Google Pub/Sub push OIDC verification (SEC-003) ---
+# Google Cloud Pub/Sub push subscriptions can attach an OIDC id-token in the
+# Authorization header. We verify it using google-auth against Google's public
+# keys, checking issuer + audience + service-account email.
+PUBSUB_VERIFY_TOKENS = os.environ.get("PUBSUB_VERIFY_TOKENS", "false").lower() == "true"
+PUBSUB_OIDC_AUDIENCE = os.environ.get("PUBSUB_OIDC_AUDIENCE", "").strip()
+PUBSUB_OIDC_SERVICE_ACCOUNT_EMAIL = os.environ.get("PUBSUB_OIDC_SERVICE_ACCOUNT_EMAIL", "").strip()
+
+
+def _verify_pubsub_oidc_token(authorization_header: Optional[str]) -> Dict[str, Any]:
+    """Verify a Google Cloud Pub/Sub OIDC push token. Raises HTTPException on
+    failure. Returns the token payload on success (empty dict when disabled)."""
+    if not PUBSUB_VERIFY_TOKENS:
+        # Verification disabled globally. Log once per request so ops sees it.
+        logger.warning(
+            "RTDN: PUBSUB_VERIFY_TOKENS=false — webhook is UNAUTHENTICATED. "
+            "MUST be flipped to true before Play Store launch."
+        )
+        return {}
+
+    if not authorization_header:
+        raise HTTPException(401, "Missing Authorization header on RTDN request")
+
+    parts = authorization_header.split(" ", 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        raise HTTPException(401, "Invalid Authorization header format")
+
+    token = parts[1].strip()
+    if not token:
+        raise HTTPException(401, "Empty bearer token")
+
+    if not PUBSUB_OIDC_AUDIENCE:
+        # Fail-safe: if we're supposed to verify but audience isn't configured,
+        # we can't validate binding. Refuse rather than silently trusting.
+        raise HTTPException(500, "PUBSUB_OIDC_AUDIENCE not configured")
+
+    try:
+        request_adapter = _google_requests.Request()
+        payload = _google_id_token.verify_oauth2_token(
+            token, request_adapter, audience=PUBSUB_OIDC_AUDIENCE
+        )
+    except Exception as e:
+        logger.warning(f"RTDN: OIDC token verification failed: {e}")
+        raise HTTPException(401, "Invalid Pub/Sub OIDC token")
+
+    iss = payload.get("iss")
+    if iss not in ("https://accounts.google.com", "accounts.google.com"):
+        raise HTTPException(401, f"Unexpected issuer: {iss}")
+
+    if PUBSUB_OIDC_SERVICE_ACCOUNT_EMAIL:
+        email = payload.get("email")
+        email_verified = payload.get("email_verified")
+        if email != PUBSUB_OIDC_SERVICE_ACCOUNT_EMAIL or not email_verified:
+            logger.warning(
+                f"RTDN: rejecting token; email={email} verified={email_verified}"
+            )
+            raise HTTPException(401, "Token email does not match expected service account")
+
+    return payload
+
 
 @api_router.post("/premium/rtdn")
 async def rtdn_webhook(request: Request):
     """
     Pub/Sub push endpoint for Google Play Real-Time Developer Notifications.
+
+    Authentication order (SEC-003 hardening):
+      1. If PUBSUB_VERIFY_TOKENS=true → require & verify Google OIDC id-token
+         in Authorization: Bearer header (audience + iss + service-account
+         email checked).
+      2. Fallback legacy: query-string token via RTDN_VERIFY_TOKEN.
 
     Pub/Sub delivers a JSON body like:
         {
@@ -1065,25 +1274,17 @@ async def rtdn_webhook(request: Request):
           "subscription": "projects/.../subscriptions/..."
         }
 
-    The base64 `data` decodes to:
-        {
-          "version": "1.0",
-          "packageName": "com.ironlock",
-          "eventTimeMillis": "1700000000000",
-          "subscriptionNotification": { "notificationType": 2, "purchaseToken": "...",
-                                        "subscriptionId": "ironlock_monthly" }
-          // or "oneTimeProductNotification": {...}
-          // or "testNotification":         {"version": "1.0"}
-        }
-
     We always return 200 quickly so Pub/Sub does not retry \u2014 even on our internal
     errors \u2014 and log everything to db.rtdn_events for audit.
     """
-    # --- 1. Optional token guard (query string) ------------------------------
+    # --- 1a. OIDC id-token verification (primary) ---------------------------
+    _verify_pubsub_oidc_token(request.headers.get("Authorization"))
+
+    # --- 1b. Legacy query-string token guard (secondary) --------------------
     if RTDN_VERIFY_TOKEN:
         token = request.query_params.get("token", "")
         if token != RTDN_VERIFY_TOKEN:
-            logger.warning("RTDN: bad token, rejecting")
+            logger.warning("RTDN: bad legacy token, rejecting")
             raise HTTPException(status_code=401, detail="Invalid RTDN token")
 
     # --- 2. Parse the Pub/Sub envelope ---------------------------------------
@@ -1247,7 +1448,11 @@ async def rtdn_webhook(request: Request):
 
 
 @api_router.get("/premium/status")
-async def premium_status(device_id: str):
+async def premium_status(
+    device_id: str,
+    authorization: Optional[str] = Header(default=None),
+):
+    await require_device_owner(device_id, authorization)
     doc = await db.premium_users.find_one({"device_id": device_id}, {"_id": 0})
     if not doc:
         return {"active": False, "tier": None}
@@ -1278,8 +1483,12 @@ async def premium_status(device_id: str):
 
 
 @api_router.post("/account/link")
-async def link_account(payload: AccountLink):
+async def link_account(
+    payload: AccountLink,
+    authorization: Optional[str] = Header(default=None),
+):
     """Optionally link an email to a device for cross-device premium restore."""
+    await require_device_owner(payload.device_id, authorization)
     if "@" not in payload.email:
         raise HTTPException(status_code=400, detail="Invalid email")
     await db.devices.update_one(
@@ -1291,12 +1500,16 @@ async def link_account(payload: AccountLink):
 
 
 @api_router.post("/account/delete")
-async def delete_account(payload: AccountDelete):
+async def delete_account(
+    payload: AccountDelete,
+    authorization: Optional[str] = Header(default=None),
+):
     """
     Hard-delete every record tied to a Device ID. Required by Google Play.
     Active premium subscriptions are NOT canceled here — user must cancel in Play Store
     (Google does not allow third parties to cancel subscriptions on behalf of users).
     """
+    await require_device_owner(payload.device_id, authorization)
     if payload.confirm.strip().upper() != "DELETE":
         raise HTTPException(status_code=400, detail="Confirmation phrase mismatch — type DELETE")
     did = payload.device_id
@@ -1307,10 +1520,14 @@ async def delete_account(payload: AccountDelete):
         res = await getattr(db, coll).delete_many({"device_id": did})
         deleted[coll] = res.deleted_count
 
-    # audit trail (no PII — only timestamp + counts + optional anonymous reason)
+    # audit trail (no PII — only timestamp + counts + optional anonymous reason).
+    # Use a keyed hash so the device_id can't be brute-force reversed from the log.
+    import hashlib as _hashlib
+    _hmac_key = (IRONLOCK_JWT_SECRET or "ironlock-audit").encode("utf-8")
+    _did_hash = _hashlib.blake2b(did.encode("utf-8"), key=_hmac_key, digest_size=16).hexdigest()
     await db.deletion_log.insert_one({
         "id": str(uuid.uuid4()),
-        "device_id_hash": str(hash(did)),  # store hash, not raw id, for audit only
+        "device_id_hash": _did_hash,
         "reason": (payload.reason or "")[:200],
         "deleted": deleted,
         "deleted_at": utcnow(),
