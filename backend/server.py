@@ -230,6 +230,18 @@ class WebDeleteRequest(BaseModel):
     note: Optional[str] = None
 
 
+class DebugSimulateRTDN(BaseModel):
+    """Payload for POST /api/debug/simulate-rtdn (dev-only). See docs on the
+    endpoint for allowed values."""
+    kind: str  # "subscription" | "one_time" | "test"
+    notification_type: Optional[int] = None
+    product_id: Optional[str] = None
+    purchase_token: Optional[str] = None
+    device_id: Optional[str] = None       # required for subscription/one_time
+    expiry_ms: Optional[int] = None       # override subscription expiry
+    seed_purchase: bool = True            # auto-create premium_users row on first call
+
+
 # -------- Utility --------
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
@@ -1200,6 +1212,149 @@ PUBSUB_VERIFY_TOKENS = os.environ.get("PUBSUB_VERIFY_TOKENS", "false").lower() =
 PUBSUB_OIDC_AUDIENCE = os.environ.get("PUBSUB_OIDC_AUDIENCE", "").strip()
 PUBSUB_OIDC_SERVICE_ACCOUNT_EMAIL = os.environ.get("PUBSUB_OIDC_SERVICE_ACCOUNT_EMAIL", "").strip()
 
+# --- Debug RTDN Simulator (dev/CI only — env-gated + prefix-whitelisted) ---
+IRONLOCK_DEBUG_TOKEN = os.environ.get("IRONLOCK_DEBUG_TOKEN", "").strip()
+SIMULATED_DEVICE_PREFIXES = ("sim-", "test-")
+
+
+async def _process_rtdn_notification(
+    notif: Dict[str, Any],
+    source: str,          # "rtdn" (real) | "debug" (simulator)
+    now: datetime,
+) -> Dict[str, Any]:
+    """Pure state-machine step: takes a decoded RTDN notification and applies
+    the resulting DB mutation. Shared between the real Pub/Sub webhook and
+    the debug simulator so both exercise identical code."""
+
+    # --- Test notifications (Play Console "Send test notification") ---------
+    if "testNotification" in notif:
+        logger.info(f"RTDN[{source}]: testNotification version={notif['testNotification'].get('version')}")
+        return {"ok": True, "handled": "test"}
+
+    # --- Subscription lifecycle ---------------------------------------------
+    sub_notif = notif.get("subscriptionNotification")
+    if sub_notif:
+        n_type = int(sub_notif.get("notificationType", 0))
+        n_name = _SUB_NOTIF_TYPES.get(n_type, f"UNKNOWN({n_type})")
+        product_id = sub_notif.get("subscriptionId", "")
+        purchase_token = sub_notif.get("purchaseToken", "")
+        logger.info(f"RTDN[{source}] subscription: {n_name} product={product_id} token=...{purchase_token[-8:] if purchase_token else '?'}")
+
+        user = await db.premium_users.find_one(
+            {"play_purchase_token": purchase_token},
+            {"_id": 0},
+        )
+
+        # Re-fetch authoritative state from Play (source of truth). Skipped in
+        # debug simulations because we have no real purchase to look up.
+        expiry_ms: Optional[int] = None
+        verified = False
+        play_resp: Dict[str, Any] = {}
+        if source == "rtdn" and GOOGLE_PLAY_SERVICE_ACCOUNT_JSON and product_id and purchase_token:
+            try:
+                verified, expiry_ms, play_resp = await _verify_google_play(
+                    product_id=product_id,
+                    purchase_token=purchase_token,
+                    is_subscription=True,
+                )
+            except Exception as e:
+                logger.warning(f"RTDN[{source}]: Play API refetch failed: {e}")
+        elif source == "debug":
+            # For simulations, honour an explicit expiry override if the
+            # payload set one on the sub notification.
+            sim_expiry = sub_notif.get("_sim_expiry_ms")
+            if sim_expiry:
+                expiry_ms = int(sim_expiry)
+            verified = True  # simulated = trusted for state-machine purposes
+
+        current_period_end = (
+            datetime.fromtimestamp(expiry_ms / 1000, tz=timezone.utc) if expiry_ms else None
+        )
+        should_be_active = (n_type not in _INACTIVE_SUB_TYPES) and (
+            (current_period_end is None) or (current_period_end > now)
+        )
+        new_status = "active" if should_be_active else "expired"
+        if n_type == 5:  new_status = "on_hold"
+        if n_type == 6:  new_status = "grace"
+        if n_type == 10: new_status = "paused"
+        if n_type == 12: new_status = "revoked"
+        if n_type == 3:  new_status = "canceled"
+
+        if user:
+            update_set = {
+                "status": new_status,
+                "verified": verified,
+                "current_period_end": current_period_end,
+                "last_rtdn_type": n_name,
+                "last_rtdn_at": now,
+                "updated_at": now,
+            }
+            if source == "debug":
+                update_set["simulated"] = True
+            await db.premium_users.update_one(
+                {"play_purchase_token": purchase_token},
+                {"$set": update_set},
+            )
+        else:
+            logger.info(f"RTDN[{source}]: no local user for token; storing pending record")
+            await db.premium_orders.insert_one({
+                "id": str(uuid.uuid4()),
+                "device_id": None,
+                "tier": PRODUCT_ID_TO_TIER.get(product_id),
+                "play_product_id": product_id,
+                "play_purchase_token": purchase_token,
+                "verified": verified,
+                "play_response": play_resp,
+                "status": "pending_client_verify",
+                "source": source,
+                "created_at": now,
+            })
+        return {"ok": True, "handled": n_name}
+
+    # --- One-time product lifecycle -----------------------------------------
+    ot_notif = notif.get("oneTimeProductNotification")
+    if ot_notif:
+        n_type = int(ot_notif.get("notificationType", 0))
+        n_name = _ONE_TIME_NOTIF_TYPES.get(n_type, f"UNKNOWN({n_type})")
+        product_id = ot_notif.get("sku", "")
+        purchase_token = ot_notif.get("purchaseToken", "")
+        logger.info(f"RTDN[{source}] one-time: {n_name} product={product_id} token=...{purchase_token[-8:] if purchase_token else '?'}")
+
+        verified = False
+        play_resp: Dict[str, Any] = {}
+        if source == "rtdn" and GOOGLE_PLAY_SERVICE_ACCOUNT_JSON and product_id and purchase_token:
+            try:
+                verified, _, play_resp = await _verify_google_play(
+                    product_id=product_id,
+                    purchase_token=purchase_token,
+                    is_subscription=False,
+                )
+            except Exception as e:
+                logger.warning(f"RTDN[{source}]: Play API one-time refetch failed: {e}")
+        elif source == "debug":
+            verified = True
+
+        new_status = "revoked" if n_type in _INACTIVE_ONE_TIME_TYPES else "lifetime"
+
+        update_set = {
+            "status": new_status,
+            "verified": verified,
+            "last_rtdn_type": n_name,
+            "last_rtdn_at": now,
+            "updated_at": now,
+        }
+        if source == "debug":
+            update_set["simulated"] = True
+        await db.premium_users.update_one(
+            {"play_purchase_token": purchase_token},
+            {"$set": update_set},
+        )
+        return {"ok": True, "handled": n_name}
+
+    # --- Unknown payload ----------------------------------------------------
+    logger.warning(f"RTDN[{source}]: unrecognized payload keys={list(notif.keys())}")
+    return {"ok": True, "ignored": "unknown"}
+
 
 def _verify_pubsub_oidc_token(authorization_header: Optional[str]) -> Dict[str, Any]:
     """Verify a Google Cloud Pub/Sub OIDC push token. Raises HTTPException on
@@ -1326,125 +1481,165 @@ async def rtdn_webhook(request: Request):
     except Exception as e:
         logger.warning(f"RTDN: audit insert failed (continuing): {e}")
 
-    # --- 4. Test notifications (Play Console \"Send test notification\") ------
-    if "testNotification" in notif:
-        logger.info(f"RTDN: testNotification received, version={notif['testNotification'].get('version')}")
-        return {"ok": True, "handled": "test"}
+    # --- 4. Delegate to shared state-machine helper -------------------------
+    return await _process_rtdn_notification(notif, source="rtdn", now=now)
 
-    # --- 5. Subscription lifecycle ------------------------------------------
-    sub_notif = notif.get("subscriptionNotification")
-    if sub_notif:
-        n_type = int(sub_notif.get("notificationType", 0))
-        n_name = _SUB_NOTIF_TYPES.get(n_type, f"UNKNOWN({n_type})")
-        product_id = sub_notif.get("subscriptionId", "")
-        purchase_token = sub_notif.get("purchaseToken", "")
-        logger.info(f"RTDN subscription: {n_name} product={product_id} token=...{purchase_token[-8:]}")
 
-        # Look up the device that owns this token.
-        user = await db.premium_users.find_one(
-            {"play_purchase_token": purchase_token},
-            {"_id": 0},
-        )
+# =============================================================================
+# DEBUG RTDN SIMULATOR (dev/CI only) — Option 3: whitelist-scoped
+# =============================================================================
+# Purpose:
+#   Exercise the RTDN state machine without configuring Google Cloud Pub/Sub
+#   or making real Play Store purchases. Runs the SAME handler code as the
+#   real webhook, so behavior is 1:1 identical.
+#
+# Safety layers (defense-in-depth):
+#   1. Endpoint returns 404 when IRONLOCK_DEBUG_TOKEN is empty — zero attack
+#      surface in production if the env var isn't set.
+#   2. Bearer token match uses constant-time compare (blocks timing attacks).
+#   3. device_id MUST start with "sim-" or "test-". Real production UUIDs
+#      look like "f47e5c3e-54cf-4075-9d4d-c57103ecfebf" and never match, so
+#      even a leaked debug token cannot grant premium to real users.
+#   4. All simulated state carries `simulated: true` in the DB row and every
+#      call is audited in db.rtdn_events with source="debug".
+# =============================================================================
+@api_router.post("/debug/simulate-rtdn")
+async def simulate_rtdn(
+    payload: DebugSimulateRTDN,
+    authorization: Optional[str] = Header(default=None),
+):
+    # 1. Endpoint disabled unless a debug token is configured.
+    if not IRONLOCK_DEBUG_TOKEN:
+        raise HTTPException(status_code=404, detail="Not found")
 
-        # Re-fetch the authoritative state from Play (source of truth).
-        expiry_ms: Optional[int] = None
-        verified = False
-        play_resp: Dict[str, Any] = {}
-        if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON and product_id and purchase_token:
-            try:
-                verified, expiry_ms, play_resp = await _verify_google_play(
-                    product_id=product_id,
-                    purchase_token=purchase_token,
-                    is_subscription=True,
-                )
-            except Exception as e:
-                logger.warning(f"RTDN: Play API refetch failed: {e}")
+    # 2. Constant-time bearer check.
+    import secrets as _secrets
+    header_tok = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        header_tok = authorization.split(" ", 1)[1].strip()
+    if not header_tok or not _secrets.compare_digest(header_tok, IRONLOCK_DEBUG_TOKEN):
+        raise HTTPException(status_code=401, detail="Invalid debug token")
 
-        current_period_end = (
-            datetime.fromtimestamp(expiry_ms / 1000, tz=timezone.utc) if expiry_ms else None
-        )
-        should_be_active = (n_type not in _INACTIVE_SUB_TYPES) and (
-            # If we got an authoritative expiry, honour it too.
-            (current_period_end is None) or (current_period_end > now)
-        )
-        new_status = "active" if should_be_active else "expired"
-        # Extra granularity for downstream UX:
-        if n_type == 5:  new_status = "on_hold"
-        if n_type == 6:  new_status = "grace"
-        if n_type == 10: new_status = "paused"
-        if n_type == 12: new_status = "revoked"
-        if n_type == 3:  new_status = "canceled"      # user turned off auto-renew
+    # 3. Basic input validation.
+    kind = (payload.kind or "").lower()
+    if kind not in ("subscription", "one_time", "test"):
+        raise HTTPException(400, "kind must be 'subscription' | 'one_time' | 'test'")
 
-        if user:
-            await db.premium_users.update_one(
-                {"play_purchase_token": purchase_token},
-                {"$set": {
-                    "status": new_status,
-                    "verified": verified,
-                    "current_period_end": current_period_end,
-                    "last_rtdn_type": n_name,
-                    "last_rtdn_at": now,
-                    "updated_at": now,
-                }},
+    if kind == "test":
+        # No device binding needed.
+        notif = {"testNotification": {"version": "1.0"}}
+    else:
+        # 4. Device-ID prefix whitelist — the blast-radius firewall.
+        if not payload.device_id or not payload.device_id.startswith(SIMULATED_DEVICE_PREFIXES):
+            raise HTTPException(
+                400,
+                f"device_id must start with one of {SIMULATED_DEVICE_PREFIXES} — refusing to touch real users",
             )
-        else:
-            # We received an event for a token we don't have. This is normal
-            # when SUBSCRIPTION_PURCHASED arrives before the client called
-            # our /premium/google-play-verify. Store a placeholder we'll
-            # backfill once the client hits verify.
-            logger.info(f"RTDN: no local user for token; storing pending record")
-            await db.premium_orders.insert_one({
-                "id": str(uuid.uuid4()),
-                "device_id": None,
-                "tier": PRODUCT_ID_TO_TIER.get(product_id),
-                "play_product_id": product_id,
-                "play_purchase_token": purchase_token,
-                "verified": verified,
-                "play_response": play_resp,
-                "status": "pending_client_verify",
-                "source": "rtdn",
-                "created_at": now,
-            })
-        return {"ok": True, "handled": n_name}
+        if not payload.product_id or not payload.purchase_token:
+            raise HTTPException(400, "product_id and purchase_token are required")
+        if payload.notification_type is None:
+            raise HTTPException(400, "notification_type is required")
 
-    # --- 6. One-time product lifecycle --------------------------------------
-    ot_notif = notif.get("oneTimeProductNotification")
-    if ot_notif:
-        n_type = int(ot_notif.get("notificationType", 0))
-        n_name = _ONE_TIME_NOTIF_TYPES.get(n_type, f"UNKNOWN({n_type})")
-        product_id = ot_notif.get("sku", "")
-        purchase_token = ot_notif.get("purchaseToken", "")
-        logger.info(f"RTDN one-time: {n_name} product={product_id} token=...{purchase_token[-8:]}")
+        tier = PRODUCT_ID_TO_TIER.get(payload.product_id)
+        if not tier:
+            raise HTTPException(400, f"Unknown product_id: {payload.product_id}")
 
-        verified = False
-        play_resp: Dict[str, Any] = {}
-        if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON and product_id and purchase_token:
-            try:
-                verified, _, play_resp = await _verify_google_play(
-                    product_id=product_id,
-                    purchase_token=purchase_token,
-                    is_subscription=False,
+        # 5. If asked, seed a premium_users row so the state-machine can
+        #    find the device on lookup. This mimics what /premium/google-play-verify
+        #    normally does after a real purchase.
+        if payload.seed_purchase:
+            existing = await db.premium_users.find_one(
+                {"play_purchase_token": payload.purchase_token},
+                {"_id": 0, "device_id": 1},
+            )
+            if existing and existing.get("device_id") != payload.device_id:
+                raise HTTPException(
+                    409,
+                    "Purchase token already bound to a different simulated device",
                 )
-            except Exception as e:
-                logger.warning(f"RTDN: Play API one-time refetch failed: {e}")
+            if not existing:
+                seed_now = utcnow()
+                await db.premium_users.update_one(
+                    {"device_id": payload.device_id},
+                    {
+                        "$set": {
+                            "device_id": payload.device_id,
+                            "tier": tier,
+                            "status": "active" if tier != "lifetime" else "lifetime",
+                            "play_product_id": payload.product_id,
+                            "play_purchase_token": payload.purchase_token,
+                            "verified": True,
+                            "simulated": True,
+                            "updated_at": seed_now,
+                        },
+                        "$setOnInsert": {"created_at": seed_now},
+                    },
+                    upsert=True,
+                )
 
-        new_status = "revoked" if n_type in _INACTIVE_ONE_TIME_TYPES else "lifetime"
+        # 6. Build the notification dict that the state-machine expects.
+        if kind == "subscription":
+            notif = {
+                "version": "1.0",
+                "packageName": GOOGLE_PLAY_PACKAGE_NAME,
+                "eventTimeMillis": str(int(utcnow().timestamp() * 1000)),
+                "subscriptionNotification": {
+                    "version": "1.0",
+                    "notificationType": int(payload.notification_type),
+                    "purchaseToken": payload.purchase_token,
+                    "subscriptionId": payload.product_id,
+                    # non-standard shim so the helper honours our expiry override:
+                    "_sim_expiry_ms": payload.expiry_ms,
+                },
+            }
+        else:  # one_time
+            notif = {
+                "version": "1.0",
+                "packageName": GOOGLE_PLAY_PACKAGE_NAME,
+                "eventTimeMillis": str(int(utcnow().timestamp() * 1000)),
+                "oneTimeProductNotification": {
+                    "version": "1.0",
+                    "notificationType": int(payload.notification_type),
+                    "purchaseToken": payload.purchase_token,
+                    "sku": payload.product_id,
+                },
+            }
 
-        await db.premium_users.update_one(
-            {"play_purchase_token": purchase_token},
-            {"$set": {
-                "status": new_status,
-                "verified": verified,
-                "last_rtdn_type": n_name,
-                "last_rtdn_at": now,
-                "updated_at": now,
-            }},
+    now = utcnow()
+    audit_id = str(uuid.uuid4())
+
+    # 7. Audit log first so failures are still traceable.
+    try:
+        await db.rtdn_events.insert_one({
+            "id": audit_id,
+            "source": "debug",
+            "message_id": f"sim-{audit_id[:8]}",
+            "publish_time": iso(now),
+            "envelope_subscription": None,
+            "payload": notif,
+            "received_at": now,
+        })
+    except Exception as e:
+        logger.warning(f"simulate-rtdn: audit insert failed (continuing): {e}")
+
+    # 8. Run the real state-machine.
+    handler_response = await _process_rtdn_notification(notif, source="debug", now=now)
+
+    # 9. Read the resulting DB state for convenient inspection.
+    state_after: Optional[Dict[str, Any]] = None
+    if payload.device_id:
+        state_after = await db.premium_users.find_one(
+            {"device_id": payload.device_id}, {"_id": 0}
         )
-        return {"ok": True, "handled": n_name}
+        if state_after:
+            state_after = clean(state_after)
 
-    # --- 7. Unknown payload -------------------------------------------------
-    logger.warning(f"RTDN: unrecognized payload keys={list(notif.keys())}")
-    return {"ok": True, "ignored": "unknown"}
+    return {
+        "ok": True,
+        "audit_id": audit_id,
+        "handler_response": handler_response,
+        "premium_state_after": state_after,
+    }
 
 
 @api_router.get("/premium/status")

@@ -1,0 +1,41 @@
+{
+  "summary": "IronLock debug RTDN simulator (POST /api/debug/simulate-rtdn) verified end-to-end. 39/39 new pytest cases PASS (100%) plus 47/47 SEC-001/002/003 regression cases still pass. Coverage: (a) GATING DISABLED (IRONLOCK_DEBUG_TOKEN empty, production default) — endpoint returns 404 for kind=test, kind=subscription, missing body, and even with a Bearer header. (b) GATING ENABLED (temporarily set IRONLOCK_DEBUG_TOKEN=super-secret-abc, restarted backend) — missing Authorization → 401 'Invalid debug token'; wrong bearer → 401; empty/whitespace bearer → 401 (constant-time compare working); correct bearer + kind=test → 200 handler_response.handled='test'. (c) PREFIX WHITELIST — real UUID device_id → 400 with detail mentioning both sim- and test-; 'alice-123' → 400; 'sim-alice-prefix' and 'test-bob-prefix' → 200; kind=test bypasses device requirement. (d) REQUIRED FIELDS — missing product_id/purchase_token/notification_type → 400; unknown product_id ('unknown_sku') → 400; invalid kind → 400. (e) FULL SUBSCRIPTION LIFECYCLE for sim-lifecycle-test + sim-tok-lifecycle-1 + ironlock_monthly — verified DB state after each step: type=4 PURCHASED→active(simulated=true, tier=monthly), type=6 IN_GRACE_PERIOD→grace, type=5 ON_HOLD→on_hold, type=1 RECOVERED→active, type=3 CANCELED→canceled, type=10 PAUSED→paused, type=13 EXPIRED→expired, type=12 REVOKED→revoked. (f) ONE-TIME PRODUCT — ironlock_lifetime + type=1 PURCHASED → status='lifetime' + simulated=true; type=2 CANCELED → status='revoked' + simulated=true. (g) AUDIT TRAIL — every successful call creates a matching db.rtdn_events doc with source='debug' whose id equals the response.audit_id; subscription payload correctly persisted (subscriptionId + purchaseToken match). (h) DUAL-DEVICE CONFLICT — same purchase_token reused across sim-a→sim-b returns 409 'Purchase token already bound to a different simulated device'. (i) REAL /premium/rtdn REGRESSION — the shared _process_rtdn_notification refactor is safe: valid Pub/Sub envelope with base64-encoded testNotification returns handled='test'; SUBSCRIPTION_PURCHASED envelope routes through helper and returns handled='SUBSCRIPTION_PURCHASED'; empty envelope returns ignored='empty'; PUBSUB_VERIFY_TOKENS=false still allows unauth calls with warning log. (j) PREMIUM STATUS FLOW — simulate PURCHASED for sim-alice-status → register device → /premium/status returns active=true, tier='monthly', status='active'; simulate REVOKED for same device → /premium/status returns active=false, status='revoked'. (k) CLEANUP — teardown reverts IRONLOCK_DEBUG_TOKEN='' and restarts backend; endpoint returns 404 again; all sim-/test- rows removed from premium_users, premium_orders, rtdn_events, devices. Env file baseline is preserved.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_debug_rtdn_simulator.py",
+    "/app/test_reports/pytest/simulator_results.xml",
+    "/app/backend/tests/test_security_hardening.py"
+  ],
+  "action_items": [
+    "None from testing perspective — feature is production-ready as a debug/CI tool. Reminder: keep IRONLOCK_DEBUG_TOKEN empty in production .env; it must never be set on Play Store release builds. This is already documented in the .env comment (lines 47-52)."
+  ],
+  "critical_code_review_comments": [
+    "server.py:1512 — gating check runs BEFORE Bearer verification, so an unset debug token returns 404 with zero information leakage. Good defense.",
+    "server.py:1520 — uses secrets.compare_digest for constant-time compare; correctly rejects empty/whitespace tokens (verified).",
+    "server.py:1533 — SIMULATED_DEVICE_PREFIXES=('sim-','test-'). A real UUID like 'f47e5c3e-54cf-4075-9d4d-c57103ecfebf' cannot slip past this filter (verified).",
+    "server.py:1550-1578 — seed_purchase upserts atomically on device_id, but 409 conflict check on purchase_token is done BEFORE the upsert, so token→device binding is enforced (verified).",
+    "server.py:1626 — reuses _process_rtdn_notification with source='debug', which correctly sets simulated=true only on debug path (verified across sub + one-time flows).",
+    "server.py:1265 — subscriptionNotification._sim_expiry_ms shim is honoured only for source=='debug'. Non-standard but self-contained; will not leak into real Play notifications.",
+    "server.py:1216 — IRONLOCK_DEBUG_TOKEN is evaluated once at import; env changes REQUIRE a supervisorctl restart backend (documented and verified).",
+    "Nit: /debug/simulate-rtdn does not currently return the simulated=true flag on top-level response.premium_state_after when the state-machine path is 'test' (no device row exists). This is expected — 'test' notifications intentionally skip DB writes.",
+    "server.py is now 1812 lines — consider splitting into routers as noted in prior iteration."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_debug_rtdn_simulator.py (new — 39 tests, 4 helper functions)"
+  ],
+  "success_rate": {"backend": "100% (39/39 new + 47/47 regression = 86/86)", "frontend": "not tested (backend-only request)"},
+  "seed_data_creation": "During tests: sim-* / test-* rows created in premium_users, premium_orders, rtdn_events, devices, then fully cleaned up by TestPostCleanup.test_cleanup_simulated_rows. No production data touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "test_debug_rtdn_simulator.py is idempotent — the enabled_simulator class fixture always reverts /app/backend/.env and restarts the backend at teardown, even on failure. If a run is interrupted between 'set token' and 'revert token', verify IRONLOCK_DEBUG_TOKEN is empty in .env and run `sudo supervisorctl restart backend` before rerunning. Also runs a MongoDB cleanup for {device_id starts with sim-/test-} OR {source='debug'} at start and end. Requires pymongo and pytest-dependency (already installed).",
+  "rca_of_issue": "N/A — no failures. The debug simulator behaves exactly as designed: gated 404 by default, bearer+prefix defense-in-depth when enabled, DB-flagged simulated=true, full audit trail with source='debug', and the shared _process_rtdn_notification helper is a genuine refactor — the real /premium/rtdn endpoint continues to return handled='test' / 'SUBSCRIPTION_PURCHASED' etc. and all 47 pre-existing SEC-001/002/003 tests still pass."
+}
