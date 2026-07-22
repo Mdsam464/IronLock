@@ -9,6 +9,7 @@ import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 import { markCompleted } from "@/src/lib/onboarding-store";
 import { analytics } from "@/src/lib/analytics";
 
+import { skipToPaywall } from "@/src/lib/onboarding-store";
 interface PermItem {
   key: "accessibility" | "admin" | "battery";
   title: string;

@@ -62,6 +62,19 @@ export async function markCompleted(): Promise<void> {
   await saveOnboarding({ completed: true });
 }
 
+/**
+ * Skip the rest of onboarding and go straight to the payment screen.
+ * Marks onboarding as completed so the boot flow won't re-route the user
+ * back into the funnel.
+ * Used by the "SKIP" button on every onboarding screen.
+ */
+export async function skipToPaywall(
+  router: { replace: (href: string) => void },
+): Promise<void> {
+  try { await markCompleted(); } catch { /* proceed even if storage fails */ }
+  router.replace("/paywall");
+}
+
 export async function resetOnboarding(): Promise<void> {
   await AsyncStorage.removeItem(KEY);
 }

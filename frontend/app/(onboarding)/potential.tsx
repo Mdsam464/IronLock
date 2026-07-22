@@ -7,6 +7,7 @@ import { ComparisonBar } from "@/src/components/onboarding/ComparisonBar";
 import { colors, space, typography } from "@/src/lib/theme";
 import { loadOnboarding, type OnboardingState } from "@/src/lib/onboarding-store";
 
+import { skipToPaywall } from "@/src/lib/onboarding-store";
 function hoursToHm(hours: number): string {
   const h = Math.floor(hours);
   const m = Math.round((hours - h) * 60);
@@ -17,14 +18,20 @@ export default function Potential() {
   const router = useRouter();
   const [s, setS] = useState<OnboardingState | null>(null);
   useEffect(() => { loadOnboarding().then(setS).catch(() => {}); }, []);
-  if (!s) return <OnboardingShell step={8} totalSteps={13}><View /></OnboardingShell>;
+  if (!s) return <OnboardingShell step={8} totalSteps={13}
+      showSkip
+      onSkip={() => skipToPaywall(router)}
+    ><View /></OnboardingShell>;
 
   const targetHours = s.realHoursPerDay * 0.2;
   const targetPickups = Math.round(s.realPickupsPerDay * 0.19);
 
   return (
     <OnboardingShell step={8} totalSteps={13} primaryLabel="CONTINUE"
-      onPrimary={() => router.push("/(onboarding)/social-proof")}>
+      onPrimary={() => router.push("/(onboarding)/social-proof")}
+      showSkip
+      onSkip={() => skipToPaywall(router)}
+    >
       <Text style={styles.h1}>You&apos;ve already taken the first step.</Text>
       <Text style={styles.sub}>Here&apos;s your potential with IronLock.</Text>
 

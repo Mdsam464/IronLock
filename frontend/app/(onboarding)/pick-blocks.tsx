@@ -7,6 +7,7 @@ import { OnboardingShell } from "@/src/components/onboarding/OnboardingShell";
 import { colors, radii, space, typography } from "@/src/lib/theme";
 import { loadOnboarding, saveOnboarding, type TopApp } from "@/src/lib/onboarding-store";
 
+import { skipToPaywall } from "@/src/lib/onboarding-store";
 export default function PickBlocks() {
   const router = useRouter();
   const [apps, setApps] = useState<TopApp[]>([]);
@@ -33,12 +34,12 @@ export default function PickBlocks() {
 
   const confirm = async () => {
     await saveOnboarding({ blockedPackages: Array.from(selected) });
-    router.push("/(onboarding)/paywall");
+    router.push("/(onboarding)/permissions");
   };
 
   return (
     <OnboardingShell step={12} totalSteps={13} primaryLabel="CONFIRM SELECTION"
-      onPrimary={confirm} showSkip onSkip={() => router.push("/(onboarding)/paywall")}>
+      onPrimary={confirm} showSkip onSkip={() => skipToPaywall(router)}>
       <Text style={styles.h1}>Let&apos;s block your biggest distractions.</Text>
       <Text style={styles.sub}>We&apos;ve pre-selected a few common ones.</Text>
 

@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { OnboardingShell } from "@/src/components/onboarding/OnboardingShell";
 import { colors, space, typography } from "@/src/lib/theme";
+import { skipToPaywall } from "@/src/lib/onboarding-store";
 
 const TOTAL = 13;
 
@@ -16,7 +17,7 @@ export default function Welcome() {
       primaryLabel="GET STARTED"
       onPrimary={() => router.push("/(onboarding)/guess-hours")}
       showSkip
-      onSkip={() => router.replace("/(onboarding)/permissions")}
+      onSkip={() => skipToPaywall(router)}
     >
       <View style={styles.center}>
         <View style={styles.iconWrap}>

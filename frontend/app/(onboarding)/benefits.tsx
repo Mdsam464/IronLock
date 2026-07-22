@@ -5,6 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { OnboardingShell } from "@/src/components/onboarding/OnboardingShell";
 import { colors, radii, space, typography } from "@/src/lib/theme";
 
+import { skipToPaywall } from "@/src/lib/onboarding-store";
 const BENEFITS = [
   "Reduce screen time",
   "Stop doomscrolling",
@@ -17,7 +18,10 @@ export default function Benefits() {
   const router = useRouter();
   return (
     <OnboardingShell step={10} totalSteps={13} primaryLabel="CONTINUE"
-      onPrimary={() => router.push("/(onboarding)/focus-goal")}>
+      onPrimary={() => router.push("/(onboarding)/focus-goal")}
+      showSkip
+      onSkip={() => skipToPaywall(router)}
+    >
       <Text style={styles.h1}>This is how we help you succeed.</Text>
       <View style={{ marginTop: space.xl }}>
         {BENEFITS.map((b) => (

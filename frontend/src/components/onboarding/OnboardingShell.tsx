@@ -72,33 +72,39 @@ export function OnboardingShell({
       )}
 
       {/* Bottom action bar */}
-      {primaryLabel ? (
+      {primaryLabel || showSkip ? (
         <View style={styles.footer}>
-          <Pressable
-            style={[
-              styles.primaryBtn,
-              primaryDisabled && styles.primaryBtnDisabled,
-              showSkip && { flex: 1 },
-            ]}
-            onPress={primaryDisabled || primaryLoading ? undefined : onPrimary}
-            disabled={primaryDisabled || primaryLoading}
-            testID={`onboarding-primary-${step}`}
-          >
-            {primaryLoading ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text
-                style={[
-                  styles.primaryBtnText,
-                  primaryDisabled && styles.primaryBtnTextDisabled,
-                ]}
-              >
-                {primaryLabel}
-              </Text>
-            )}
-          </Pressable>
+          {primaryLabel ? (
+            <Pressable
+              style={[
+                styles.primaryBtn,
+                primaryDisabled && styles.primaryBtnDisabled,
+                showSkip && { flex: 1 },
+              ]}
+              onPress={primaryDisabled || primaryLoading ? undefined : onPrimary}
+              disabled={primaryDisabled || primaryLoading}
+              testID={`onboarding-primary-${step}`}
+            >
+              {primaryLoading ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text
+                  style={[
+                    styles.primaryBtnText,
+                    primaryDisabled && styles.primaryBtnTextDisabled,
+                  ]}
+                >
+                  {primaryLabel}
+                </Text>
+              )}
+            </Pressable>
+          ) : null}
           {showSkip && (
-            <Pressable style={styles.skipBtn} onPress={onSkip} testID={`onboarding-skip-${step}`}>
+            <Pressable
+              style={[styles.skipBtn, !primaryLabel && styles.skipBtnFull]}
+              onPress={onSkip}
+              testID={`onboarding-skip-${step}`}
+            >
               <Text style={styles.skipText}>SKIP</Text>
             </Pressable>
           )}
@@ -174,6 +180,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     alignItems: "center",
     justifyContent: "center",
+  },
+  skipBtnFull: {
+    flex: 1,
   },
   skipText: {
     color: colors.textSecondary,

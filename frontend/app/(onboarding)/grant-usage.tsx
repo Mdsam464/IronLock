@@ -8,6 +8,7 @@ import { colors, radii, space, typography } from "@/src/lib/theme";
 import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 import { saveOnboarding } from "@/src/lib/onboarding-store";
 
+import { skipToPaywall } from "@/src/lib/onboarding-store";
 export default function GrantUsage() {
   const router = useRouter();
   const [checking, setChecking] = useState(false);
@@ -95,7 +96,10 @@ export default function GrantUsage() {
   };
 
   return (
-    <OnboardingShell step={4} totalSteps={13}>
+    <OnboardingShell step={4} totalSteps={13}
+      showSkip
+      onSkip={() => skipToPaywall(router)}
+    >
       <View style={styles.illoWrap}>
         <Ionicons name="analytics" size={56} color={colors.brand} />
       </View>

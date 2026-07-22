@@ -6,6 +6,7 @@ import { OnboardingShell } from "@/src/components/onboarding/OnboardingShell";
 import { colors, space, typography } from "@/src/lib/theme";
 import { loadOnboarding } from "@/src/lib/onboarding-store";
 
+import { skipToPaywall } from "@/src/lib/onboarding-store";
 function hoursToHm(hours: number): string {
   const h = Math.floor(hours);
   const m = Math.round((hours - h) * 60);
@@ -37,6 +38,8 @@ export default function LifeCost() {
       totalSteps={13}
       primaryLabel="CONTINUE"
       onPrimary={() => router.push("/(onboarding)/potential")}
+      showSkip
+      onSkip={() => skipToPaywall(router)}
     >
       <View style={styles.center}>
         <Text style={styles.huge}>

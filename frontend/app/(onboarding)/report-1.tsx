@@ -8,6 +8,7 @@ import { BarChart } from "@/src/components/onboarding/BarChart";
 import { colors, radii, space, typography } from "@/src/lib/theme";
 import { loadOnboarding, type OnboardingState } from "@/src/lib/onboarding-store";
 
+import { skipToPaywall } from "@/src/lib/onboarding-store";
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 function hoursToHm(hours: number): string {
@@ -20,7 +21,10 @@ export default function Report1() {
   const router = useRouter();
   const [s, setS] = useState<OnboardingState | null>(null);
   useEffect(() => { loadOnboarding().then(setS).catch(() => {}); }, []);
-  if (!s) return <OnboardingShell step={5} totalSteps={13}><View /></OnboardingShell>;
+  if (!s) return <OnboardingShell step={5} totalSteps={13}
+      showSkip
+      onSkip={() => skipToPaywall(router)}
+    ><View /></OnboardingShell>;
 
   const longestDayIdx = s.weeklyBars.indexOf(Math.max(...s.weeklyBars));
   const longestDayLabel = DAY_LABELS[longestDayIdx] || "Fri";
@@ -31,6 +35,8 @@ export default function Report1() {
       totalSteps={13}
       primaryLabel="CONTINUE"
       onPrimary={() => router.push("/(onboarding)/report-2")}
+      showSkip
+      onSkip={() => skipToPaywall(router)}
     >
       <View style={styles.headerCard}>
         <Ionicons name="trending-up" size={22} color={"#fff"} />

@@ -6,6 +6,7 @@ import { OnboardingShell } from "@/src/components/onboarding/OnboardingShell";
 import { colors, radii, space, typography } from "@/src/lib/theme";
 import { saveOnboarding, type FocusGoal } from "@/src/lib/onboarding-store";
 
+import { skipToPaywall } from "@/src/lib/onboarding-store";
 interface Opt { id: FocusGoal; icon: string; label: string; subtitle: string; }
 const OPTIONS: Opt[] = [
   { id: "school", icon: "📚", label: "School", subtitle: "Ace your exams and assignments." },
@@ -25,7 +26,7 @@ export default function FocusGoalScreen() {
   return (
     <OnboardingShell step={11} totalSteps={13} primaryLabel="CONTINUE"
       onPrimary={next} primaryDisabled={!pick} showSkip
-      onSkip={() => router.push("/(onboarding)/pick-blocks")}>
+      onSkip={() => skipToPaywall(router)}>
       <Text style={styles.h1}>Where do you want to improve your focus first?</Text>
       <Text style={styles.sub}>This simply helps us get you started. You can still explore many more features in IronLock.</Text>
 

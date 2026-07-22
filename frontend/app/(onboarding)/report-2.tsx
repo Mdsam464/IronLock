@@ -7,6 +7,7 @@ import { OnboardingShell } from "@/src/components/onboarding/OnboardingShell";
 import { colors, radii, space, typography } from "@/src/lib/theme";
 import { loadOnboarding, type OnboardingState } from "@/src/lib/onboarding-store";
 
+import { skipToPaywall } from "@/src/lib/onboarding-store";
 function msToHm(ms: number): string {
   const totalMin = Math.floor(ms / 60000);
   const h = Math.floor(totalMin / 60);
@@ -20,7 +21,10 @@ export default function Report2() {
   const router = useRouter();
   const [s, setS] = useState<OnboardingState | null>(null);
   useEffect(() => { loadOnboarding().then(setS).catch(() => {}); }, []);
-  if (!s) return <OnboardingShell step={6} totalSteps={13}><View /></OnboardingShell>;
+  if (!s) return <OnboardingShell step={6} totalSteps={13}
+      showSkip
+      onSkip={() => skipToPaywall(router)}
+    ><View /></OnboardingShell>;
 
   const maxTime = Math.max(1, ...s.topApps.map((a) => a.totalTimeMs));
 
@@ -30,6 +34,8 @@ export default function Report2() {
       totalSteps={13}
       primaryLabel="CONTINUE"
       onPrimary={() => router.push("/(onboarding)/life-cost")}
+      showSkip
+      onSkip={() => skipToPaywall(router)}
     >
       <View style={styles.headerCard}>
         <Ionicons name="trending-up" size={22} color={"#fff"} />

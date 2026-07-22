@@ -4,11 +4,15 @@ import { useRouter } from "expo-router";
 import { OnboardingShell } from "@/src/components/onboarding/OnboardingShell";
 import { colors, space, typography } from "@/src/lib/theme";
 
+import { skipToPaywall } from "@/src/lib/onboarding-store";
 export default function SocialProof() {
   const router = useRouter();
   return (
     <OnboardingShell step={9} totalSteps={13} primaryLabel="SEE HOW"
-      onPrimary={() => router.push("/(onboarding)/benefits")}>
+      onPrimary={() => router.push("/(onboarding)/benefits")}
+      showSkip
+      onSkip={() => skipToPaywall(router)}
+    >
       <Text style={styles.h1}>The First Week Matters Most</Text>
       <Text style={styles.sub}>Users cut screen time by 32% in their first week with IronLock.</Text>
 

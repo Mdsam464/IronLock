@@ -7,6 +7,7 @@ import { GuessSlider } from "@/src/components/onboarding/GuessSlider";
 import { colors, space, typography } from "@/src/lib/theme";
 import { saveOnboarding } from "@/src/lib/onboarding-store";
 
+import { skipToPaywall } from "@/src/lib/onboarding-store";
 export default function GuessPickups() {
   const router = useRouter();
   const [pickups, setPickups] = useState(60);
@@ -23,7 +24,7 @@ export default function GuessPickups() {
       primaryLabel="CONTINUE"
       onPrimary={next}
       showSkip
-      onSkip={() => router.push("/(onboarding)/grant-usage")}
+      onSkip={() => skipToPaywall(router)}
     >
       <Text style={styles.h1}>And how often do you think you pickup your phone daily?</Text>
       <Text style={styles.sub}>Just a rough guess works.</Text>

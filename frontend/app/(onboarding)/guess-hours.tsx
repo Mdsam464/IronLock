@@ -7,6 +7,7 @@ import { GuessSlider } from "@/src/components/onboarding/GuessSlider";
 import { colors, space, typography } from "@/src/lib/theme";
 import { saveOnboarding } from "@/src/lib/onboarding-store";
 
+import { skipToPaywall } from "@/src/lib/onboarding-store";
 export default function GuessHours() {
   const router = useRouter();
   const [hours, setHours] = useState(3);
@@ -23,7 +24,7 @@ export default function GuessHours() {
       primaryLabel="CONTINUE"
       onPrimary={next}
       showSkip
-      onSkip={() => router.push("/(onboarding)/guess-pickups")}
+      onSkip={() => skipToPaywall(router)}
     >
       <View style={styles.iconWrap} />
       <Text style={styles.h1}>How many hours do you think you spend on your phone daily?</Text>
