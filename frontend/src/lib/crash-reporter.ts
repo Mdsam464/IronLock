@@ -102,8 +102,8 @@ export async function reportError(
       "unknown";
 
     const report: CrashReport = {
-      message: msg.slice(0, 500),
-      stack: stack ? stack.slice(0, 8000) : null,
+      message: msg.slice(0, 1000),
+      stack: stack ? stack.slice(0, 16000) : null,
       fatal: !!opts.fatal,
       is_promise_rejection: !!opts.isPromiseRejection,
       platform: Platform.OS,

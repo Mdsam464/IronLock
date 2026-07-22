@@ -1774,14 +1774,43 @@ class CrashReportIn(BaseModel):
 # Simple in-memory rate limiter per-IP (best-effort — resets on restart).
 _CRASH_RL_WINDOW_S = 60
 _CRASH_RL_MAX_PER_WINDOW = 15
+_CRASH_RL_MAX_KEYS = 5000  # cap dict growth so a churn of IPs can't OOM the process
 _crash_rl_state: Dict[str, List[float]] = {}
+
+
+def _real_client_ip(request: Request) -> str:
+    """Resolve the actual client IP behind the k8s ingress. Trusts the first
+    entry in X-Forwarded-For; falls back to X-Real-IP; then to socket peer."""
+    xff = request.headers.get("x-forwarded-for") or request.headers.get("X-Forwarded-For")
+    if xff:
+        # XFF is a comma-separated list: "client, proxy1, proxy2". First = real client.
+        first = xff.split(",")[0].strip()
+        if first:
+            return first
+    xri = request.headers.get("x-real-ip") or request.headers.get("X-Real-IP")
+    if xri:
+        return xri.strip()
+    return request.client.host if request.client else "unknown"
 
 
 def _rate_limit_crash(client_ip: str) -> bool:
     import time as _time
     now = _time.time()
+
+    # Guard against unbounded dict growth from IP churn. When the bag is full,
+    # drop the oldest half — this is O(n) but only runs on overflow.
+    if len(_crash_rl_state) > _CRASH_RL_MAX_KEYS:
+        cutoff = now - _CRASH_RL_WINDOW_S
+        # remove any IPs whose newest hit is outside the current window
+        stale = [ip for ip, buf in _crash_rl_state.items() if not buf or buf[-1] < cutoff]
+        for ip in stale:
+            _crash_rl_state.pop(ip, None)
+        # if still too big, drop arbitrarily to make room
+        while len(_crash_rl_state) > _CRASH_RL_MAX_KEYS:
+            _crash_rl_state.pop(next(iter(_crash_rl_state)), None)
+
     bucket = _crash_rl_state.setdefault(client_ip, [])
-    # trim outside window
+    # trim entries outside the window
     bucket[:] = [t for t in bucket if now - t < _CRASH_RL_WINDOW_S]
     if len(bucket) >= _CRASH_RL_MAX_PER_WINDOW:
         return False
@@ -1792,9 +1821,9 @@ def _rate_limit_crash(client_ip: str) -> bool:
 @api_router.post("/telemetry/crash")
 async def telemetry_crash(payload: CrashReportIn, request: Request):
     """Receive a client-side JS crash report and persist it for later review."""
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _real_client_ip(request)
     if not _rate_limit_crash(client_ip):
-        # 202 keeps client happy (fire-and-forget) but we quietly drop.
+        # 200 keeps client happy (fire-and-forget) but we quietly drop.
         return {"ok": True, "throttled": True}
 
     now = utcnow()
