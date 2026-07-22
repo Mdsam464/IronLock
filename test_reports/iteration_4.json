@@ -1,0 +1,43 @@
+{
+  "summary": "IronLock end-to-end payments flow verified. 16/16 new payment-flow tests PASS (backend) + 86/86 SEC-001/002/003 & simulator regression tests PASS = 102/102. Frontend /premium screen smoke test PASS (all 3 tiers render correctly in both INR and USD, currency switch reflows, Continue+Restore buttons present, preview banner shown as expected). Coverage: (a) PRICING — GET /api/premium/pricing?currency=inr returns 3 plans monthly ₹99 / annual ₹599 / lifetime ₹9,999 with correct SKUs (ironlock_monthly/annual/lifetime); ?currency=usd returns $6.99/$49.99/$99.99; no-param returns raw PRICING dict containing all three tiers. (b) /premium/google-play-verify FAIL-CLOSED — unsigned+no service account → 400 'Signed receipt required'; bogus RSA signature → 400 'Receipt signature verification failed'; unknown product_id → 400 'Unknown product_id: ...'. NO scenario granted premium without server-side signature verification. (c) SUBSCRIPTION LIFECYCLE (simulator, device_id=sim-payments-alice, token=sim-tok-payments-alice, ironlock_monthly): type 4 PURCHASED → {active:true, tier:monthly, status:active}; type 6 IN_GRACE_PERIOD → status=grace; type 3 CANCELED → status=canceled, active=false; type 7 RESTARTED → status=active, active=true; type 12 REVOKED → status=revoked, active=false. All state transitions returned via GET /premium/status with proper device Bearer. (d) ONE-TIME/LIFETIME (sim-lifetime-bob, ironlock_lifetime): type 1 PURCHASED → {active:true, tier:lifetime, status:lifetime}; type 2 CANCELED → {active:false, status:revoked}. (e) IDEMPOTENCY — simulating PURCHASED twice for same (device_id, purchase_token) yields exactly 1 row in db.premium_users (no duplicates). (f) TOKEN COLLISION — same purchase_token for two different sim device_ids returns 409 'Purchase token already bound to a different simulated device'. (g) DEVICE-AUTH STRICT MODE — with IRONLOCK_ALLOW_LEGACY_DEVICES=false, /premium/google-play-verify without Authorization → 401; with device A's Bearer but body.device_id=B → 403. Env restored to true after test. (h) RTDN WEBHOOK — empty envelope → 200 ignored=empty; base64 testNotification → 200 handled=test; base64 SUBSCRIPTION_PURCHASED envelope (purchaseToken=rtdn-flow-test-tok, subscriptionId=ironlock_monthly) → 200 handled=SUBSCRIPTION_PURCHASED and audit row recorded in db.rtdn_events with source != 'debug'. (i) CLEANUP VERIFIED — IRONLOCK_DEBUG_TOKEN reverted to empty (endpoint returns 404 again); IRONLOCK_ALLOW_LEGACY_DEVICES=true; PUBSUB_VERIFY_TOKENS=false; all sim-/test-/TEST- rows purged from premium_users, devices, focus_stats, whitelist, blocklist, lock_sessions, premium_orders and rtdn_events(source=debug). (j) FRONTEND — /premium loads without red screen, 3 tiles [premium-plan-monthly/annual/lifetime] render, currency-inr and currency-usd tabs work, purchase-premium-button and Restore link present, INR shows ₹9,999 for lifetime and USD shows $99.99 for lifetime. Only warning: 'shadow* style props are deprecated. Use boxShadow' — non-blocking (see action items).",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "premium.tsx (and possibly other screens)", "issue": "React Native / RN-Web deprecation console warning: 'shadow* style props are deprecated. Use boxShadow'. Non-blocking on the payments flow, but should be migrated before RN 0.76+ removes the shim. Reference: styles using shadowColor/shadowOffset/shadowOpacity/shadowRadius (likely inside cards in /app/frontend/app/premium.tsx and shared card styles). Migration: use style={{boxShadow: '0px 2px 4px rgba(0,0,0,0.1)'}} for web, keep native shadow props via Platform.select if needed for iOS."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_payments_flow.py",
+    "/app/test_reports/pytest/payments_flow_results.xml",
+    "/app/test_reports/pytest/regression_results.xml",
+    "/app/backend/tests/test_security_hardening.py",
+    "/app/backend/tests/test_debug_rtdn_simulator.py"
+  ],
+  "action_items": [
+    "(Cosmetic) Migrate deprecated RN 'shadow*' style props to 'boxShadow' or Platform-gated styles to silence the deprecation warning surfacing on /premium (and possibly other screens).",
+    "(Reminder, not a bug) Frontend cannot actually trigger a Google Play purchase in the web preview — expo-iap is native-only. Full-flow purchase test requires an EAS Android build with license testers. The UI reaches the point of calling the native purchase API cleanly (verified by the 'Google Play Billing activates only in the production Android build' banner)."
+  ],
+  "critical_code_review_comments": [
+    "server.py:904 /premium/google-play-verify enforces fail-closed correctly — with no service account AND no valid RSA signature the endpoint refuses to mark a purchase as verified. Verified across 3 negative scenarios.",
+    "server.py:928 token-reuse guard checks db.premium_users for existing owner before upserting; 409 returned if a different device_id already owns the token. Confirmed via simulator (same enforcement lives at server.py:1552 for debug path).",
+    "server.py:951-954 signed-payload cross-checks — even a valid RSA signature is rejected if the signed originalJson's purchaseToken/productId disagree with the body. Good defense against post-signing swap.",
+    "server.py:1471-1480 real /premium/rtdn writes an audit row into db.rtdn_events under the 'payload' subdocument (not a flat purchase_token field). The debug simulator writes a separate audit doc with source='debug'; no cross-contamination between real and debug audit rows.",
+    "server.py:1645 /premium/status auto-expires 'active' rows whose current_period_end is in the past — nice defensive touch (only bites subscriptions with real expiry; simulator paths don't set expiry).",
+    "server.py is 1812 lines — same file-size concern noted in iteration_3 still open. Consider extracting billing/RTDN routes into a router module; the payment flow itself is production-quality."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_payments_flow.py (new — 16 tests: pricing/fail-closed/lifecycle/lifetime/idempotency/token-collision/strict-auth/rtdn-webhook/cleanup)"
+  ],
+  "success_rate": {"backend": "100% (16/16 new + 86/86 regression = 102/102)", "frontend": "100% smoke (3/3 tiers render, currency toggle works, purchase & restore buttons present, no red screen, only shadow* deprecation warning)"},
+  "seed_data_creation": "During tests: sim-payments-alice, sim-lifetime-bob, sim-idem-carol, sim-collision-alice/bob, TEST-verify-*, TEST-strict-A/B-* rows created in premium_users/devices/focus_stats/premium_orders; rtdn-flow-test-tok row in rtdn_events. All fully cleaned up post-run — verified 0 sim-/test-/TEST- rows in all collections and 0 rtdn_events with source='debug' at end.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "test_payments_flow.py uses a module-scoped simulator_enabled fixture that flips IRONLOCK_DEBUG_TOKEN=payments-test-token, restarts backend, and reverts on teardown. TestFinalCleanup proactively restores the env inside its own test (in case a run is aborted mid-module the .env may still contain the debug token — grep IRONLOCK_DEBUG_TOKEN /app/backend/.env, set to empty, then supervisorctl restart backend). TestDeviceAuthStrict flips IRONLOCK_ALLOW_LEGACY_DEVICES=false inside a try/finally; on interruption, restore to true and restart. All simulated data uses sim-* / test- / TEST- prefixes so cleanup is deterministic (see _cleanup_sims helper).",
+  "rca_of_issue": "N/A — no functional failures found. Two test-implementation issues were self-fixed during this iteration: (1) the initial test for real /premium/rtdn audit row queried a flat purchase_token field, but server.py writes under payload.subscriptionNotification.purchaseToken — updated the assertion. (2) The env-baseline test initially depended on module-fixture teardown order (which runs AFTER all tests in the module); refactored to proactively restore the env inline before assertion, making the test correct and order-independent."
+}
