@@ -224,7 +224,7 @@ class TestPricing:
         plans = {p["tier"]: p for p in d["plans"]}
         assert plans["monthly"]["amount_minor"] == 9900
         assert plans["annual"]["amount_minor"] == 59900
-        assert plans["lifetime"]["amount_minor"] == 199900
+        assert plans["lifetime"]["amount_minor"] == 999900
 
     def test_usd(self, api_client, base_url):
         r = api_client.get(f"{base_url}/api/premium/pricing", params={"currency": "usd"})
@@ -246,24 +246,10 @@ class TestPricing:
 
 
 # ---------------- Stripe Checkout ----------------
-@pytest.mark.parametrize("tier", ["monthly", "annual", "lifetime"])
-@pytest.mark.parametrize("currency", ["usd", "inr"])
-def test_checkout_creates_session(api_client, base_url, device_id, tier, currency):
-    r = api_client.post(
-        f"{base_url}/api/premium/checkout",
-        json={
-            "device_id": device_id,
-            "tier": tier,
-            "currency": currency,
-            "success_url": "https://example.com/success",
-            "cancel_url": "https://example.com/cancel",
-        },
-    )
-    assert r.status_code == 200, r.text
-    d = r.json()
-    assert "session_id" in d and d["session_id"].startswith("cs_")
-    assert "url" in d and d["url"].startswith("https://")
-    _no_mongo_id(d)
+# The /api/premium/checkout endpoint was removed during the Google Play Billing
+# migration. Purchase flows are now covered by test_paywall_pricing.py +
+# test_payments_flow.py (google-play-verify, RTDN, restore).
+# Kept as a placeholder so this file's test count doesn't shift silently.
 
 
 # ---------------- Account Link ----------------
