@@ -156,3 +156,78 @@ export async function finishPurchase(raw: any): Promise<void> {
     }
   } catch {}
 }
+
+// Query Google Play for all previously-owned purchases on this Google account.
+// Returns them in the same shape as purchaseTier() so the caller can send each
+// one through /premium/google-play-verify (which is idempotent).
+export async function restorePurchases(): Promise<PurchaseResult[]> {
+  const iap = await loadIap();
+  if (!iap) {
+    return [{ ok: false, error: "Google Play Billing is unavailable in preview." }];
+  }
+  try {
+    // Initialize connection if not already done.
+    const conn = (iap as any).initConnection || (iap as any).connect;
+    if (typeof conn === "function") {
+      try { await conn(); } catch {}
+    }
+    const getAvail =
+      (iap as any).getAvailablePurchases ||
+      (iap as any).getAvailableItems;
+    if (typeof getAvail !== "function") {
+      return [{ ok: false, error: "restore not supported by this build." }];
+    }
+    // Ask for BOTH subscription and one-time products. Some versions of
+    // expo-iap require explicit type-args; probe both.
+    const all: any[] = [];
+    try {
+      const subs = await getAvail({ type: "subs" });
+      if (Array.isArray(subs)) all.push(...subs);
+    } catch {}
+    try {
+      const inapp = await getAvail({ type: "inapp" });
+      if (Array.isArray(inapp)) all.push(...inapp);
+    } catch {}
+    // Fallback: single call with no args returns everything.
+    if (all.length === 0) {
+      try {
+        const any = await getAvail();
+        if (Array.isArray(any)) all.push(...any);
+      } catch {}
+    }
+
+    if (all.length === 0) {
+      return [{ ok: false, error: "No prior purchases found for this Google account." }];
+    }
+
+    const KNOWN = new Set(Object.values(PRODUCT_IDS));
+    const results: PurchaseResult[] = [];
+    for (const p of all) {
+      const productId: string | undefined =
+        p.productId || (Array.isArray(p.productIds) ? p.productIds[0] : undefined);
+      if (!productId || !KNOWN.has(productId)) continue;
+      const token: string | undefined =
+        p.purchaseToken || p.purchase_token || p.transactionReceipt;
+      if (!token) continue;
+      const originalJson: string | undefined =
+        p.dataAndroid || p.originalJsonAndroid || p.originalJson || p.INAPP_PURCHASE_DATA;
+      const signature: string | undefined =
+        p.signatureAndroid || p.signature || p.INAPP_DATA_SIGNATURE;
+      results.push({
+        ok: true,
+        productId,
+        purchaseToken: token,
+        isSubscription: productId !== PRODUCT_IDS.lifetime,
+        raw: p,
+        originalJson,
+        signature,
+      });
+    }
+    if (results.length === 0) {
+      return [{ ok: false, error: "No matching IronLock purchases found." }];
+    }
+    return results;
+  } catch (e: any) {
+    return [{ ok: false, error: e?.message || "Restore failed." }];
+  }
+}

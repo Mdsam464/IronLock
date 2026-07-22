@@ -160,7 +160,7 @@ PRESET_BLOCKLIST = {
 
 PRICING = {
     "monthly": {"inr": 9900, "usd": 699, "label": "Monthly Momentum", "product_id": "ironlock_monthly"},
-    "annual": {"inr": 59900, "usd": 4999, "label": "Annual Mastery", "product_id": "ironlock_annual"},
+    "annual": {"inr": 59900, "usd": 4999, "label": "Annual Mastery", "product_id": "ironlock_annual", "trial_days": 30},
     "lifetime": {"inr": 999900, "usd": 9999, "label": "Lifetime Freedom", "product_id": "ironlock_lifetime"},
 }
 
@@ -902,7 +902,9 @@ async def get_pricing(currency: Optional[str] = None):
                     "amount_minor": PRICING["annual"][c],
                     "amount_display": _format_amount(PRICING["annual"][c], c),
                     "billing": "per year",
-                    "badge": "Save 50%",
+                    "trial_days": PRICING["annual"].get("trial_days", 0),
+                    "trial_copy": "1 month free, then " + _format_amount(PRICING["annual"][c], c) + "/year",
+                    "badge": "Save 50% · 1 month free",
                 },
                 {
                     "tier": "lifetime",

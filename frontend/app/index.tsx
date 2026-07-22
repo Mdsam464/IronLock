@@ -30,11 +30,23 @@ export default function Index() {
           }
         } catch {}
         const ob = await loadOnboarding();
-        if (ob.completed) {
-          router.replace("/(tabs)");
-        } else {
+        if (!ob.completed) {
           router.replace("/(onboarding)/welcome");
+          return;
         }
+        // Onboarding done — enforce hard paywall. Users without an active
+        // subscription/lifetime purchase cannot reach the main app.
+        let isPremium = false;
+        try {
+          const status = await api.premiumStatus(id);
+          isPremium = !!status.active;
+        } catch {
+          // If we can't verify (offline / backend down), we still route to
+          // the paywall — it will surface a helpful error state and the
+          // "Restore Purchases" flow re-fetches from Google Play directly.
+          isPremium = false;
+        }
+        router.replace(isPremium ? "/(tabs)" : "/paywall");
       } catch (e) {
         console.warn("Init error", e);
         router.replace("/(onboarding)/welcome");

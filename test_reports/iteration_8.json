@@ -1,0 +1,46 @@
+{
+  "summary": "IronLock hard-paywall (iteration 8) verified end-to-end. Backend: 9 new /api/premium/pricing tests (USD/INR trial fields, badge, product_ids, amounts, regression on unsigned google-play-verify) all PASS. Full backend regression: 165/172 pass. The 7 failures are PRE-EXISTING stale tests in /app/backend/tests/test_ironlock_api.py (unrelated to iteration-8): TestPricing::test_inr hardcodes lifetime=₹1,999 (spec is now ₹9,999) and 6 test_checkout_creates_session cases hit the removed Stripe /api/premium/checkout endpoint (deleted during Google Play migration → now 404). Frontend paywall UI verified in mobile viewport (390x844): title 'Unbreakable Discipline', 4 promise rows incl. 'Server-synced timer', USD/INR toggle correctly re-fetches (USD $6.99/$49.99/$99.99, INR ₹99/₹599/₹9,999), annual card default-selected with badge 'Save 50% · 1 month free' and trial copy '1 month free, then $49.99/year', CTA switches from 'START 1-MONTH FREE TRIAL' (annual) → 'CONTINUE' (monthly/lifetime) and back, Restore Purchases button present, legal copy present. Code review confirmed: index.tsx routes non-premium → /paywall (including on api.premiumStatus() exception), permissions.tsx L91 routes to /paywall, BackHandler blocks hardware back inside useFocusEffect (returns true), restorePurchases() in iap.ts probes subs+inapp, filters to KNOWN product ids, returns [{ok:false,error}] on empty, and paywall.tsx restore() iterates results calling api.googlePlayVerify per receipt (idempotent).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/premium/pricing", "issue": "test_ironlock_api.py::TestPricing::test_inr hardcodes lifetime amount_minor=199900 (₹1,999) — stale. Current spec (and PRICING dict) is 999900 (₹9,999). Update or delete this test."},
+      {"endpoint": "/api/premium/checkout", "issue": "test_ironlock_api.py::test_checkout_creates_session (6 parametrized) references a removed Stripe endpoint (now 404). Test file is stale post Google-Play migration — remove or migrate to google-play-verify."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_paywall_pricing.py",
+    "/app/test_reports/pytest/paywall_pricing.xml",
+    "/app/test_reports/pytest/iteration8_full.xml"
+  ],
+  "action_items": [
+    "Delete or update /app/backend/tests/test_ironlock_api.py — the stale TestPricing::test_inr assertion (199900 → 999900) and the 6 test_checkout_creates_session cases (endpoint removed during Google Play migration). These were failing pre-iteration-8 but are the only remaining regressions in the tree.",
+    "Optional (carried over from iteration 7): migrate FastAPI on_event('startup'/'shutdown') to lifespan handlers (5 deprecation warnings)."
+  ],
+  "critical_code_review_comments": [
+    "paywall.tsx boot-time premium check on mount (L122-133) is correct: silent try/catch — if premiumStatus.active it router.replace('/(tabs)'); if network fails, user stays on paywall (hard paywall preserved).",
+    "paywall.tsx CTA text derivation (L346) uses `selected === 'annual' ? 'START 1-MONTH FREE TRIAL' : 'CONTINUE'`. Verified in browser: switches instantly on tier tap.",
+    "paywall.tsx useFocusEffect + BackHandler.addEventListener('hardwareBackPress', () => { analytics.logEvent(...); return true; }) with cleanup via sub.remove() is textbook — Android back is blocked while focused. Cannot be exercised in web preview (no BackHandler), but code is correct and would work in the EAS Android build.",
+    "index.tsx L39-48: `let isPremium=false; try{...}catch{isPremium=false} router.replace(isPremium?'/(tabs)':'/paywall')`. Hard-paywall preserved even on backend outage — correct.",
+    "iap.ts restorePurchases() probes both subs and inapp via `getAvail({ type })`, has a no-arg fallback, filters to KNOWN product_ids (Set of PRODUCT_IDS values), returns single-element [{ok:false, error}] when nothing matches — matches the shape paywall.tsx restore() expects (iterates array; on each ok+productId+purchaseToken calls api.googlePlayVerify, aggregates restoredOne).",
+    "Backend PRICING has trial_days=30 only on annual (L163). /api/premium/pricing (L883-919) emits trial_copy='1 month free, then <formatted>/year' + badge='Save 50% · 1 month free' only on the annual plan. Lifetime badge='Best Value'. Product_id embedded in raw PRICING dict (returned when currency omitted) matches iap.ts constants (ironlock_monthly / ironlock_annual / ironlock_lifetime).",
+    "server.py is still 1989 lines — carries over the >700-line guideline flag from iteration 7. Not iteration-8's fault."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_paywall_pricing.py (NEW — 9 tests: USD amounts+shape, USD annual trial fields, USD lifetime Best Value badge, monthly-no-trial, INR amounts+shape, INR annual trial copy, currency-omitted raw dict + product_ids, invalid currency fallback, google-play-verify fails-closed regression)"
+  ],
+  "success_rate": {
+    "backend": "100% (9/9) on new paywall pricing suite + 143/143 on all current suites (crash_telemetry + jwt_iss_aud + security_hardening + payments_flow + debug_rtdn_simulator + paywall_pricing). Pre-existing stale test_ironlock_api.py has 7 stale failures unrelated to iteration-8.",
+    "frontend": "100% on paywall render + tier switch + currency toggle + CTA text + restore/legal presence."
+  },
+  "seed_data_creation": "None. Only the unsigned-receipt regression test writes one TEST- device_id transiently; verify endpoint rejects it so nothing persists as premium.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "test_ironlock_api.py is fully stale post Stripe→Google Play migration. Delete it (or update: lifetime→999900, and swap /api/premium/checkout for the new google-play-verify flow). Also note: paywall INR fetch takes ~3-5s round-trip through the ingress, so any UI test that toggles currency must wait at least 4000ms before asserting on the re-rendered price. IRONLOCK_DEBUG_TOKEN not modified during this run; .env untouched. Backend regression suite full run takes ~590s (10min) because of transient-.env-toggle test classes (TestSec00[23]StrictMode) that restart supervisor. If you run only the fast suites, target crash_telemetry + payments_flow + paywall_pricing (< 30s combined).",
+  "rca_of_issue": "N/A — hard paywall wired correctly on both ends. The 7 remaining backend failures are stale test debt (test_ironlock_api.py references an endpoint deleted 2 iterations ago and a lifetime price that changed 2 iterations ago); recommend removing that file since its coverage is now redundantly and correctly provided by test_paywall_pricing.py + test_payments_flow.py."
+}

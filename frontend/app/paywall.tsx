@@ -1,0 +1,463 @@
+// Hard paywall — users cannot reach the main app without a valid subscription
+// or lifetime purchase. Shown:
+//   1. After onboarding completes (permissions.tsx routes here).
+//   2. On every cold start when premium is not active (index.tsx routes here).
+//
+// UX contract:
+//   * No back-navigation to /(tabs). Android back closes the app (default).
+//   * Three tiers: Monthly, Annual (with 1-month free trial), Lifetime.
+//   * Annual is the recommended default (biggest LTV + trial anchor).
+//   * "RESTORE PURCHASES" is required by Google Play policy so users who
+//     bought on another device can reactivate here.
+//   * Screen is Stack-hosted with gesture disabled + hidden header so
+//     users can't swipe/back-nav out.
+
+import { useEffect, useState, useCallback } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  ScrollView,
+  ActivityIndicator,
+  Alert,
+  Platform,
+  BackHandler,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useRouter, Stack, useFocusEffect } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+
+import { colors, typography, space, radii } from "@/src/lib/theme";
+import { api } from "@/src/lib/api";
+import { analytics } from "@/src/lib/analytics";
+import { getOrCreateDeviceId } from "@/src/lib/device";
+import {
+  checkIAPAvailable,
+  purchaseTier,
+  restorePurchases,
+  finishPurchase,
+  type TierKey,
+} from "@/src/lib/iap";
+
+type Plan = {
+  tier: TierKey;
+  label: string;
+  amount_minor: number;
+  amount_display: string;
+  billing: string;
+  trial_days?: number;
+  trial_copy?: string;
+  badge?: string;
+};
+
+const TIER_ORDER: TierKey[] = ["annual", "monthly", "lifetime"];
+
+const PROMISES = [
+  "Block social media, adult content & any distracting app",
+  "Server-synced timer — no clock-cheating, no way out",
+  "Anti-uninstall guard active during hard-lock sessions",
+  "Integrated Safe Browser with URL-level filtering",
+];
+
+export default function PaywallScreen() {
+  const router = useRouter();
+  const [currency, setCurrency] = useState<"usd" | "inr">("usd");
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [selected, setSelected] = useState<TierKey>("annual");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [busyLabel, setBusyLabel] = useState("");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [iapReason, setIapReason] = useState<string | null>(null);
+
+  useEffect(() => {
+    analytics.logEvent("paywall_shown");
+  }, []);
+
+  // Load pricing.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setLoading(true);
+      setErrorMsg(null);
+      try {
+        const p = await api.pricing(currency);
+        if (cancelled) return;
+        const byTier = new Map(p.plans.map((pl: Plan) => [pl.tier, pl]));
+        const ordered = TIER_ORDER.map((t) => byTier.get(t)).filter(Boolean) as Plan[];
+        setPlans(ordered);
+      } catch {
+        if (!cancelled) setErrorMsg("Couldn't load pricing. Check your connection.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [currency]);
+
+  useEffect(() => {
+    (async () => {
+      const av = await checkIAPAvailable();
+      if (!av.available) setIapReason(av.reason);
+    })();
+  }, []);
+
+  // Block Android hardware back — force user to purchase, restore, or exit app.
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        analytics.logEvent("paywall_back_blocked");
+        // Return true = we handled it; system's default (go back) will not fire.
+        // The app stays on paywall. User must tap Continue with a purchase, or
+        // long-press Home / swipe up to exit — which is intentional.
+        return true;
+      });
+      return () => sub.remove();
+    }, []),
+  );
+
+  // Silent premium status check on mount — if user has an active subscription
+  // (e.g. RTDN webhook fired while they were away), skip the paywall.
+  useEffect(() => {
+    (async () => {
+      try {
+        const id = await getOrCreateDeviceId();
+        const st = await api.premiumStatus(id);
+        if (st.active) {
+          analytics.logEvent("paywall_auto_bypassed_active_premium");
+          router.replace("/(tabs)");
+        }
+      } catch { /* silent — if we can't check, user must purchase */ }
+    })();
+  }, [router]);
+
+  const buy = async () => {
+    if (busy) return;
+    setBusy(true);
+    setBusyLabel("Opening Play Store…");
+    setErrorMsg(null);
+    analytics.logEvent("paywall_purchase_started", { tier: selected });
+    try {
+      const deviceId = await getOrCreateDeviceId();
+      const result = await purchaseTier(selected);
+      if (!result.ok) {
+        setErrorMsg(result.error || "Purchase failed");
+        analytics.logEvent("paywall_purchase_failed", { tier: selected, reason: (result.error || "unknown").slice(0, 40) });
+        return;
+      }
+      setBusyLabel("Verifying…");
+      const verify = await api.googlePlayVerify({
+        device_id: deviceId,
+        product_id: result.productId!,
+        purchase_token: result.purchaseToken!,
+        is_subscription: !!result.isSubscription,
+        receipt_dump: result.raw,
+        original_json: result.originalJson,
+        signature: result.signature,
+      });
+      await finishPurchase(result.raw);
+      analytics.logEvent("paywall_purchase_verified", { tier: selected, verified: !!verify.verified });
+      Alert.alert(
+        "Welcome to IronLock",
+        selected === "annual"
+          ? "Your 1-month free trial has started. Stay disciplined."
+          : "Your premium is active. Reclaim your focus.",
+        [{ text: "Let's go", onPress: () => router.replace("/(tabs)") }],
+      );
+    } catch (e: any) {
+      const msg = e?.message || "Could not complete purchase.";
+      setErrorMsg(msg);
+      Alert.alert("Purchase Failed", msg);
+      analytics.logEvent("paywall_purchase_error", { tier: selected });
+    } finally {
+      setBusy(false);
+      setBusyLabel("");
+    }
+  };
+
+  const restore = async () => {
+    if (busy) return;
+    setBusy(true);
+    setBusyLabel("Restoring…");
+    setErrorMsg(null);
+    analytics.logEvent("paywall_restore_started");
+    try {
+      const deviceId = await getOrCreateDeviceId();
+      const results = await restorePurchases();
+      let restoredOne = false;
+      for (const r of results) {
+        if (!r.ok || !r.productId || !r.purchaseToken) continue;
+        try {
+          const v = await api.googlePlayVerify({
+            device_id: deviceId,
+            product_id: r.productId,
+            purchase_token: r.purchaseToken,
+            is_subscription: !!r.isSubscription,
+            receipt_dump: r.raw,
+            original_json: r.originalJson,
+            signature: r.signature,
+          });
+          if (v.verified || v.signature_verified) restoredOne = true;
+        } catch {}
+      }
+      if (restoredOne) {
+        analytics.logEvent("paywall_restore_success");
+        Alert.alert(
+          "Purchase Restored",
+          "Your IronLock premium is now active on this device.",
+          [{ text: "Let's go", onPress: () => router.replace("/(tabs)") }],
+        );
+      } else {
+        analytics.logEvent("paywall_restore_none");
+        const firstErr = results.find((r) => !r.ok)?.error;
+        Alert.alert(
+          "No purchases to restore",
+          firstErr ||
+            "We couldn't find an active IronLock purchase on this Google account. If you believe this is a mistake, contact support.",
+        );
+      }
+    } catch (e: any) {
+      Alert.alert("Restore failed", e?.message || "Please try again.");
+      analytics.logEvent("paywall_restore_error");
+    } finally {
+      setBusy(false);
+      setBusyLabel("");
+    }
+  };
+
+  return (
+    <>
+      <Stack.Screen
+        options={{
+          headerShown: false,
+          gestureEnabled: false,   // block iOS swipe-back
+          animation: "fade",
+        }}
+      />
+      <SafeAreaView style={styles.root} edges={["top", "bottom"]}>
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Hero */}
+          <View style={styles.hero}>
+            <View style={styles.iconWrap}>
+              <Ionicons name="lock-closed" size={32} color={colors.brand} />
+            </View>
+            <Text style={styles.title}>Unbreakable Discipline</Text>
+            <Text style={styles.subtitle}>
+              IronLock is a one-way commitment. Pick your plan.
+            </Text>
+          </View>
+
+          {/* Value promises */}
+          <View style={styles.promiseList}>
+            {PROMISES.map((p) => (
+              <View key={p} style={styles.promiseRow}>
+                <Ionicons name="checkmark-circle" size={18} color={colors.brand} />
+                <Text style={styles.promiseText}>{p}</Text>
+              </View>
+            ))}
+          </View>
+
+          {/* Currency toggle */}
+          <View style={styles.currencyRow}>
+            <Pressable
+              onPress={() => setCurrency("usd")}
+              style={[styles.currencyPill, currency === "usd" && styles.currencyPillActive]}
+              testID="paywall-currency-usd"
+            >
+              <Text style={[styles.currencyText, currency === "usd" && styles.currencyTextActive]}>USD</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setCurrency("inr")}
+              style={[styles.currencyPill, currency === "inr" && styles.currencyPillActive]}
+              testID="paywall-currency-inr"
+            >
+              <Text style={[styles.currencyText, currency === "inr" && styles.currencyTextActive]}>INR</Text>
+            </Pressable>
+          </View>
+
+          {/* Tier cards */}
+          {loading ? (
+            <ActivityIndicator color={colors.brand} style={{ marginVertical: space.xl }} />
+          ) : (
+            <View style={styles.tiers}>
+              {plans.map((pl) => {
+                const active = selected === pl.tier;
+                return (
+                  <Pressable
+                    key={pl.tier}
+                    style={[styles.tierCard, active && styles.tierCardActive]}
+                    onPress={() => setSelected(pl.tier)}
+                    testID={`paywall-tier-${pl.tier}`}
+                  >
+                    <View style={styles.tierHeader}>
+                      <Text style={[styles.tierLabel, active && styles.tierLabelActive]}>{pl.label}</Text>
+                      {!!pl.badge && (
+                        <View style={styles.badge}>
+                          <Text style={styles.badgeText}>{pl.badge}</Text>
+                        </View>
+                      )}
+                    </View>
+                    <View style={styles.tierPriceRow}>
+                      <Text style={styles.tierPrice}>{pl.amount_display}</Text>
+                      <Text style={styles.tierBilling}>{" " + pl.billing}</Text>
+                    </View>
+                    {!!pl.trial_copy && (
+                      <Text style={styles.trialCopy}>{pl.trial_copy}</Text>
+                    )}
+                    <View
+                      style={[styles.radio, active && styles.radioActive]}
+                      pointerEvents="none"
+                    >
+                      {active && <View style={styles.radioDot} />}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+
+          {!!errorMsg && (
+            <Text style={styles.error}>{errorMsg}</Text>
+          )}
+          {!!iapReason && (
+            <Text style={styles.notice}>{iapReason}</Text>
+          )}
+        </ScrollView>
+
+        {/* Sticky CTA */}
+        <View style={styles.cta}>
+          <Pressable
+            style={[styles.primaryBtn, busy && styles.primaryBtnDisabled]}
+            onPress={buy}
+            disabled={busy || loading}
+            testID="paywall-buy-button"
+          >
+            {busy ? (
+              <>
+                <ActivityIndicator color="#fff" />
+                <Text style={styles.primaryBtnText}>{busyLabel || "Working…"}</Text>
+              </>
+            ) : (
+              <Text style={styles.primaryBtnText}>
+                {selected === "annual" ? "START 1-MONTH FREE TRIAL" : "CONTINUE"}
+              </Text>
+            )}
+          </Pressable>
+          <Pressable onPress={restore} disabled={busy} style={styles.restoreBtn} testID="paywall-restore-button">
+            <Text style={styles.restoreText}>Restore Purchases</Text>
+          </Pressable>
+          <Text style={styles.legalCopy}>
+            Cancel anytime in Google Play. By continuing you accept our{" "}
+            <Text style={styles.legalLink} onPress={() => router.push("/data-deletion")}>Terms &amp; Privacy Policy</Text>.
+          </Text>
+        </View>
+      </SafeAreaView>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
+  scroll: { paddingHorizontal: space.xl, paddingBottom: space.xxl },
+  hero: { alignItems: "center", paddingTop: space.xl, paddingBottom: space.lg },
+  iconWrap: {
+    width: 64, height: 64, borderRadius: 32,
+    backgroundColor: colors.brand + "1A",
+    alignItems: "center", justifyContent: "center",
+    marginBottom: space.md,
+  },
+  title: { ...typography.h1, color: colors.textPrimary, textAlign: "center" },
+  subtitle: { ...typography.body, color: colors.textSecondary, textAlign: "center", marginTop: space.xs, paddingHorizontal: space.md },
+  promiseList: { gap: space.sm, marginTop: space.md, marginBottom: space.lg },
+  promiseRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  promiseText: { ...typography.body, color: colors.textSecondary, flex: 1 },
+  currencyRow: {
+    flexDirection: "row",
+    alignSelf: "center",
+    gap: 6,
+    padding: 4,
+    backgroundColor: colors.surface,
+    borderRadius: radii.pill,
+    marginBottom: space.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  currencyPill: { paddingHorizontal: 18, paddingVertical: 6, borderRadius: radii.pill },
+  currencyPillActive: { backgroundColor: colors.brand },
+  currencyText: { color: colors.textSecondary, fontWeight: "700", fontSize: 12, letterSpacing: 1 },
+  currencyTextActive: { color: "#fff" },
+  tiers: { gap: space.sm, marginTop: space.sm },
+  tierCard: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.lg,
+    padding: space.md,
+    backgroundColor: colors.surface,
+    position: "relative",
+    paddingRight: space.xl + 8,
+  },
+  tierCardActive: {
+    borderColor: colors.brand,
+    borderWidth: 2,
+    backgroundColor: colors.brand + "0A",
+  },
+  tierHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  tierLabel: { ...typography.h3, color: colors.textPrimary },
+  tierLabelActive: { color: colors.brand },
+  badge: {
+    backgroundColor: colors.brand,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radii.pill,
+  },
+  badgeText: { color: "#fff", fontSize: 10, fontWeight: "800", letterSpacing: 0.5 },
+  tierPriceRow: { flexDirection: "row", alignItems: "baseline", marginTop: 4 },
+  tierPrice: { ...typography.h2, color: colors.textPrimary },
+  tierBilling: { ...typography.caption, color: colors.textSecondary },
+  trialCopy: { ...typography.caption, color: colors.brand, marginTop: 4, fontWeight: "600" },
+  radio: {
+    position: "absolute",
+    right: space.md,
+    top: "50%",
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    borderColor: colors.border,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: -11,
+  },
+  radioActive: { borderColor: colors.brand },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.brand },
+  error: { color: colors.nuclear, textAlign: "center", marginTop: space.md, ...typography.caption },
+  notice: { color: colors.textTertiary, textAlign: "center", marginTop: space.sm, ...typography.caption, fontStyle: "italic" },
+  cta: {
+    paddingHorizontal: space.xl,
+    paddingTop: space.md,
+    paddingBottom: Platform.select({ ios: 0, android: space.md, default: space.md }),
+    borderTopWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bg,
+    gap: space.sm,
+  },
+  primaryBtn: {
+    backgroundColor: colors.brand,
+    paddingVertical: 16,
+    borderRadius: radii.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: 10,
+  },
+  primaryBtnDisabled: { opacity: 0.7 },
+  primaryBtnText: { color: "#fff", fontWeight: "800", letterSpacing: 1.5, fontSize: 14 },
+  restoreBtn: { alignItems: "center", paddingVertical: 8 },
+  restoreText: { color: colors.textSecondary, fontSize: 13, textDecorationLine: "underline" },
+  legalCopy: { color: colors.textTertiary, textAlign: "center", fontSize: 11, marginTop: 4, lineHeight: 16 },
+  legalLink: { color: colors.brand, textDecorationLine: "underline" },
+});
