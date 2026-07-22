@@ -88,13 +88,14 @@ class TestCrashSizeCaps:
 
 
 class TestCrashRateLimit:
-    """Rate limit is per real client IP. Since iteration_6 the backend uses
-    _real_client_ip() which reads X-Forwarded-For (first entry) → X-Real-IP →
-    socket peer. This means:
-      1. Same real client (same XFF first-value) → 15/60s cap works.
-      2. Different real clients (unique XFF values) → each has its own bucket.
-      3. Behind the k8s ingress, the real device IP shows up in XFF, so the
-         previous ingress-IP bypass is closed.
+    """Rate limit is per real client IP. SEC-103 hardened: the backend uses
+    _real_client_ip() which reads X-Real-IP → RIGHT-most X-Forwarded-For entry
+    → socket peer. Rightmost is used because the k8s ingress-nginx APPENDS to
+    XFF; anything to the left is client-supplied and untrusted.
+
+    All XFF tests target localhost:8001 directly to avoid the k8s ingress
+    appending its own IP (which would make every XFF resolve to the ingress
+    peer IP and defeat the isolation of the test).
     """
 
     def test_throttle_after_15_in_60s_via_xff(self):
@@ -104,7 +105,7 @@ class TestCrashRateLimit:
         results = []
         for i in range(20):
             r = requests.post(
-                f"{BASE_URL}/api/telemetry/crash",
+                "http://localhost:8001/api/telemetry/crash",
                 json=_valid_report(message=f"TEST rl-xff {i}"),
                 headers={"X-Forwarded-For": xff},
                 timeout=5,
@@ -122,12 +123,12 @@ class TestCrashRateLimit:
 
     def test_unique_xff_clients_not_throttled(self):
         """20 requests each with a UNIQUE X-Forwarded-For → 0 throttled."""
-        # Not required to sleep — each IP has its own bucket.
+        time.sleep(62)
         results = []
         for i in range(1, 21):
             xff = f"203.0.113.{i}"  # RFC5737 TEST-NET-3
             r = requests.post(
-                f"{BASE_URL}/api/telemetry/crash",
+                "http://localhost:8001/api/telemetry/crash",
                 json=_valid_report(message=f"TEST rl-unique {i}"),
                 headers={"X-Forwarded-For": xff},
                 timeout=5,
@@ -138,19 +139,21 @@ class TestCrashRateLimit:
         throttled = sum(1 for x in results if x.get("throttled") is True)
         assert throttled == 0, (
             f"Expected 0 throttled with unique XFF per request, got {throttled}. "
-            "Ingress-IP bypass may have regressed or XFF not being trusted."
+            "Each unique rightmost XFF should have its own bucket."
         )
 
-    def test_multi_value_xff_keys_off_first(self):
-        """XFF: 'real-client, proxy1, proxy2' should key off 'real-client'."""
+    def test_multi_value_xff_keys_off_rightmost(self):
+        """SEC-103: XFF 'attacker, proxy1, trusted-proxy' MUST key off the
+        RIGHTMOST entry ('trusted-proxy'), not the leftmost. Otherwise an
+        attacker can bypass rate-limits by cycling the leftmost value."""
         time.sleep(62)
-        # First IP is unique-ish so it has a fresh bucket for this test.
-        first_ip = "192.0.2.77"  # RFC5737 TEST-NET-1
-        xff = f"{first_ip}, 10.0.0.1, 10.0.0.2"
+        # Rightmost is the shared trusted proxy — this is what keys the RL.
+        rightmost_ip = "192.0.2.77"  # RFC5737 TEST-NET-1
         results = []
         for i in range(20):
+            xff = f"attacker-spoof-{i}, 10.0.0.1, {rightmost_ip}"
             r = requests.post(
-                f"{BASE_URL}/api/telemetry/crash",
+                "http://localhost:8001/api/telemetry/crash",
                 json=_valid_report(message=f"TEST rl-mv {i}"),
                 headers={"X-Forwarded-For": xff},
                 timeout=5,
@@ -159,8 +162,61 @@ class TestCrashRateLimit:
             results.append(r.json())
         throttled = sum(1 for x in results if x.get("throttled") is True)
         non_throttled = 20 - throttled
-        assert non_throttled <= 15, f"non_throttled={non_throttled}"
+        # Attacker MUST NOT be able to bypass: expect 15 ok + 5 throttled.
+        assert non_throttled <= 15, (
+            f"SEC-103 REGRESSION: leftmost XFF bypass detected — non_throttled={non_throttled}"
+        )
         assert throttled >= 5, f"throttled={throttled}"
+
+    def test_sec103_spoofed_leftmost_cannot_bypass(self):
+        """SEC-103 hardening: attacker cycles a fresh leftmost XFF value on
+        every request, keeping the same trusted rightmost. All 20 requests
+        MUST key off the rightmost → 15 ok + 5 throttled."""
+        time.sleep(62)
+        trusted_right = "10.0.0.42"
+        results = []
+        for i in range(20):
+            xff = f"spoofed-{i}, {trusted_right}"
+            r = requests.post(
+                "http://localhost:8001/api/telemetry/crash",
+                json=_valid_report(message=f"TEST sec103 {i}"),
+                headers={"X-Forwarded-For": xff},
+                timeout=5,
+            )
+            assert r.status_code == 200, r.text
+            results.append(r.json())
+        throttled = sum(1 for x in results if x.get("throttled") is True)
+        non_throttled = 20 - throttled
+        assert non_throttled == 15, (
+            f"SEC-103 BYPASS: attacker rotated leftmost got {non_throttled} through"
+        )
+        assert throttled == 5, f"expected 5 throttled, got {throttled}"
+        # First 15 pass, last 5 all throttled.
+        assert all(r.get("throttled") is not True for r in results[:15])
+        assert all(r.get("throttled") is True for r in results[15:])
+
+    def test_sec103_xri_takes_precedence_over_xff(self):
+        """When both X-Real-IP and X-Forwarded-For are present, X-Real-IP
+        wins. Same XRI with different XFFs should still all collide."""
+        time.sleep(62)
+        xri = "192.0.2.223"
+        results = []
+        for i in range(20):
+            r = requests.post(
+                "http://localhost:8001/api/telemetry/crash",
+                json=_valid_report(message=f"TEST xri-precedence {i}"),
+                headers={
+                    "X-Real-IP": xri,
+                    "X-Forwarded-For": f"different-{i}, other-{i}",
+                },
+                timeout=5,
+            )
+            assert r.status_code == 200, r.text
+            results.append(r.json())
+        throttled = sum(1 for x in results if x.get("throttled") is True)
+        non_throttled = 20 - throttled
+        assert non_throttled == 15, f"non_throttled={non_throttled}"
+        assert throttled == 5, f"throttled={throttled}"
 
     def test_xreal_ip_fallback_when_xff_absent(self):
         """X-Real-IP is used when XFF is absent.
@@ -212,7 +268,7 @@ class TestCrashRateLimit:
         # After previous tests consumed some buckets, wait for window reset.
         time.sleep(62)
         r = requests.post(
-            f"{BASE_URL}/api/telemetry/crash",
+            "http://localhost:8001/api/telemetry/crash",
             json=_valid_report(message="TEST rl-window-reset"),
             headers={"X-Forwarded-For": "198.51.100.200"},
             timeout=5,
@@ -272,20 +328,79 @@ class TestFrontendCapMatch:
     """Ensure client-side truncation caps match server-side validators.
 
     Backend: message max_length=1000, stack max_length=16000.
-    Client:  message.slice(0, 1000), stack.slice(0, 16000).
+    Client:  sanitize(msg).slice(0, 1000), sanitize(stack).slice(0, 16000).
     """
 
     def test_crash_reporter_caps_match_backend(self):
         with open("/app/frontend/src/lib/crash-reporter.ts", "r") as f:
             src = f.read()
-        assert "msg.slice(0, 1000)" in src, (
-            "Frontend message cap does not match backend max_length=1000. "
-            "Expected 'msg.slice(0, 1000)' in crash-reporter.ts."
+        assert "sanitize(msg).slice(0, 1000)" in src, (
+            "Frontend message cap does not match backend max_length=1000."
         )
-        assert "stack.slice(0, 16000)" in src, (
-            "Frontend stack cap does not match backend max_length=16000. "
-            "Expected 'stack.slice(0, 16000)' in crash-reporter.ts."
+        assert "sanitize(stack).slice(0, 16000)" in src, (
+            "Frontend stack cap does not match backend max_length=16000."
         )
+
+
+class TestFrontendSanitizerSEC104:
+    """SEC-104: crash-reporter.ts must sanitize UUIDs, emails, JWTs, Bearer
+    tokens, and long hex strings from breadcrumbs, top-level msg, and stack.
+    This test parses the TS source and confirms sanitize() is applied at all
+    3 sinks + validates the redaction regexes exist."""
+
+    def test_sanitize_applied_to_all_sinks(self):
+        src = open("/app/frontend/src/lib/crash-reporter.ts").read()
+        # Applied on breadcrumb push
+        assert "sanitize(label)" in src
+        # Applied on top-level msg before slicing
+        assert "sanitize(msg).slice(0, 1000)" in src
+        # Applied on stack before slicing
+        assert "sanitize(stack).slice(0, 16000)" in src
+
+    def test_sanitize_regexes_present(self):
+        src = open("/app/frontend/src/lib/crash-reporter.ts").read()
+        assert "_UUID_RE" in src and "<uuid>" in src
+        assert "_EMAIL_RE" in src and "<email>" in src
+        assert "_JWT_RE" in src and "<jwt>" in src
+        assert "_BEARER_RE" in src and "Bearer <redacted>" in src
+        assert "_LONG_HEX_RE" in src and "<hex>" in src
+
+    def test_sanitize_regexes_functional(self):
+        """Port the regex patterns to Python and validate they redact each
+        class of PII correctly."""
+        import re as _re
+        # These MUST mirror the patterns in crash-reporter.ts
+        UUID_RE = _re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
+        EMAIL_RE = _re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+        JWT_RE = _re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b")
+        LONG_HEX_RE = _re.compile(r"\b[0-9a-fA-F]{32,}\b")
+        BEARER_RE = _re.compile(r"Bearer\s+[A-Za-z0-9._-]+", _re.IGNORECASE)
+
+        def sanitize(s: str) -> str:
+            s = JWT_RE.sub("<jwt>", s)
+            s = BEARER_RE.sub("Bearer <redacted>", s)
+            s = UUID_RE.sub("<uuid>", s)
+            s = EMAIL_RE.sub("<email>", s)
+            s = LONG_HEX_RE.sub("<hex>", s)
+            return s
+
+        cases = [
+            ("device f47e5c3e-54cf-4075-9d4d-c57103ecfebf failed", "<uuid>"),
+            ("user alice@example.com clicked", "<email>"),
+            ("token eyJhbGciOiJIUzI1NiIsInR.eyJzdWIiOjEyMzQ1Njc4OTB9.SflKxwR", "<jwt>"),
+            ("Authorization: Bearer xyz.abc.def-token", "Bearer <redacted>"),
+            ("hash " + "a" * 64, "<hex>"),
+        ]
+        for src_in, expected in cases:
+            out = sanitize(src_in)
+            assert expected in out, f"missing {expected!r} in {out!r}"
+            # None of the raw sensitive tokens should remain
+            assert "f47e5c3e" not in out
+            assert "alice@example.com" not in out
+            assert "eyJhbGci" not in out
+            # Bearer token body redacted
+            if "Bearer" in src_in:
+                assert "xyz.abc.def-token" not in out
 
 
 class TestCrashOpenAPI:

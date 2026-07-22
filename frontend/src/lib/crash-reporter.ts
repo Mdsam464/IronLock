@@ -36,8 +36,27 @@ interface CrashReport {
 const _breadcrumbs: string[] = [];
 const MAX_BREADCRUMBS = 20;
 
+// Sanitizers: strip anything that could re-identify a user from a shipped crash log.
+// Applied to every breadcrumb + the top-level error message before ship().
+// See SEC-104 in the security audit.
+const _UUID_RE = /\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b/g;
+const _EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
+const _JWT_RE = /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b/g;
+const _LONG_HEX_RE = /\b[0-9a-fA-F]{32,}\b/g;      // hashes, opaque tokens
+const _BEARER_RE = /Bearer\s+[A-Za-z0-9._-]+/gi;
+
+function sanitize(input: string): string {
+  if (!input) return input;
+  return input
+    .replace(_JWT_RE, "<jwt>")
+    .replace(_BEARER_RE, "Bearer <redacted>")
+    .replace(_UUID_RE, "<uuid>")
+    .replace(_EMAIL_RE, "<email>")
+    .replace(_LONG_HEX_RE, "<hex>");
+}
+
 export function addBreadcrumb(label: string): void {
-  const stamped = `${new Date().toISOString().slice(11, 23)} ${label}`;
+  const stamped = `${new Date().toISOString().slice(11, 23)} ${sanitize(label)}`;
   _breadcrumbs.push(stamped);
   if (_breadcrumbs.length > MAX_BREADCRUMBS) _breadcrumbs.shift();
 }
@@ -102,8 +121,8 @@ export async function reportError(
       "unknown";
 
     const report: CrashReport = {
-      message: msg.slice(0, 1000),
-      stack: stack ? stack.slice(0, 16000) : null,
+      message: sanitize(msg).slice(0, 1000),
+      stack: stack ? sanitize(stack).slice(0, 16000) : null,
       fatal: !!opts.fatal,
       is_promise_rejection: !!opts.isPromiseRejection,
       platform: Platform.OS,

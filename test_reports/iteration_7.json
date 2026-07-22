@@ -1,0 +1,45 @@
+{
+  "summary": "IronLock security-audit iteration-2 fixes verified. All 4 fixes work as designed and NO regressions on the previously-passing suite. Executed 134 pytest tests across 4 files: 23 crash-telemetry (incl. new SEC-103 rightmost-XFF spoof bypass + SEC-104 sanitizer functional/source checks), 9 new JWT iss/aud (P3), and 102 regression tests (security_hardening + payments_flow + debug_rtdn_simulator). Manually confirmed startup banner flips from warning-mode to 'production-ready ✓' when the three rollout flags are set, then reverted .env exactly. Mongo cleaned up: 942 test crash_logs purged.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "startup", "issue": "FastAPI on_event('startup'/'shutdown') is deprecated in favor of lifespan handlers (5 warnings during test run). Not blocking but should be migrated."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_crash_telemetry.py",
+    "/app/backend/tests/test_jwt_iss_aud.py",
+    "/app/backend/tests/test_security_hardening.py",
+    "/app/backend/tests/test_payments_flow.py",
+    "/app/backend/tests/test_debug_rtdn_simulator.py",
+    "/app/test_reports/pytest/crash_telemetry_results.xml",
+    "/app/test_reports/pytest/jwt_iss_aud.xml",
+    "/app/test_reports/pytest/regression_results.xml"
+  ],
+  "action_items": [
+    "Optional: migrate `@app.on_event` to FastAPI lifespan handlers (non-blocking)."
+  ],
+  "critical_code_review_comments": [
+    "SEC-103: _real_client_ip uses rightmost XFF entry — correct because k8s ingress-nginx APPENDS to XFF, so rightmost is the trusted-proxy hop. X-Real-IP takes precedence, socket-peer fallback exists. Verified all three code paths.",
+    "SEC-104: sanitize() applied in exactly the 3 required sinks: addBreadcrumb (line 59), msg (line 124), stack (line 125). Regexes cover UUIDv4/any UUID, RFC-shape email, JWT 'eyJ...' 3-segment, Bearer <tok>, hex>=32. Ordering (JWT→Bearer→UUID→email→hex) prevents partial-match collisions (e.g. UUID inside a JWT).",
+    "SEC-101/102 banner: on_startup enumerates 4 rollout flags. Empty warning list → 'production-ready ✓' info log; otherwise a formatted WARNING banner with one line per violation. Idempotent, cheap, correct.",
+    "P3 JWT: _decode_bearer + get_current_user_optional both enforce audience+issuer plus `options={'require': ['exp','iat','iss','aud','sub']}`. Tokens minted before the change would fail — verified re-registration issues fresh tokens with the new claims.",
+    "server.py is 1987 lines — exceeds the 700-line guideline. Consider splitting into routers/modules (auth, lock, premium, rtdn, telemetry)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_crash_telemetry.py (XFF tests re-pointed at localhost:8001 so k8s ingress can't overwrite rightmost; added test_multi_value_xff_keys_off_rightmost, test_sec103_spoofed_leftmost_cannot_bypass, test_xri_takes_precedence_over_xff, TestFrontendSanitizerSEC104 with 3 sub-tests incl. functional regex validation; updated cap-match assertion to sanitize(msg).slice/sanitize(stack).slice.)",
+    "/app/backend/tests/test_jwt_iss_aud.py (NEW — 9 tests covering register-issued token, manually minted correct token, wrong aud, wrong iss, missing aud+iss, missing only aud, missing only iss, expired, bogus)"
+  ],
+  "success_rate": {"backend": "100% (134/134)", "frontend": "n/a"},
+  "seed_data_creation": "No persistent seed data. All test data prefixed TEST-/sim-/test- and cleaned up (942 crash_logs purged; device/lock/focus rows already cleaned by test teardowns).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "The rate-limit tests that need to isolate XFF/XRI/socket-peer paths MUST target http://localhost:8001 directly because the k8s ingress overwrites/appends XFF headers otherwise. See TestCrashRateLimit for the pattern. .env transient toggles (TestSec002StrictMode, TestSec003StrictMode) restart supervisor around the test class — if any of these fail mid-run, verify .env is restored (a `_saved_env` module fixture guards this, but a hard test-runner kill can leave .env in strict mode).",
+  "rca_of_issue": "N/A — all 4 fixes verified. Iteration-2 fixes are complete and regression-clean."
+}

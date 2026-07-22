@@ -352,6 +352,10 @@ class GoogleAuthIn(BaseModel):
     device_id: Optional[str] = None
 
 
+JWT_ISSUER = "ironlock"
+JWT_AUDIENCE = "ironlock-app"
+
+
 def _issue_session_jwt(google_sub: str, user_id: str) -> str:
     now = utcnow()
     payload = {
@@ -360,7 +364,8 @@ def _issue_session_jwt(google_sub: str, user_id: str) -> str:
         "typ": "user",
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(days=JWT_EXP_DAYS)).timestamp()),
-        "iss": "ironlock",
+        "iss": JWT_ISSUER,
+        "aud": JWT_AUDIENCE,
     }
     return _jwt.encode(payload, IRONLOCK_JWT_SECRET, algorithm=JWT_ALGO)
 
@@ -471,7 +476,14 @@ async def get_current_user_optional(
     if not IRONLOCK_JWT_SECRET or IRONLOCK_JWT_SECRET.startswith("change-me"):
         return None
     try:
-        payload = _jwt.decode(token, IRONLOCK_JWT_SECRET, algorithms=[JWT_ALGO])
+        payload = _jwt.decode(
+            token,
+            IRONLOCK_JWT_SECRET,
+            algorithms=[JWT_ALGO],
+            audience=JWT_AUDIENCE,
+            issuer=JWT_ISSUER,
+            options={"require": ["exp", "iat", "iss", "aud", "sub"]},
+        )
     except _jwt.ExpiredSignatureError:
         raise HTTPException(401, "Session expired")
     except _jwt.InvalidTokenError:
@@ -512,14 +524,15 @@ def _issue_device_jwt(device_id: str) -> str:
         "typ": "device",
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(days=DEVICE_JWT_TTL_DAYS)).timestamp()),
-        "iss": "ironlock",
+        "iss": JWT_ISSUER,
+        "aud": JWT_AUDIENCE,
     }
     return _jwt.encode(payload, IRONLOCK_JWT_SECRET, algorithm=JWT_ALGO)
 
 
 def _decode_bearer(authorization: Optional[str]) -> Optional[Dict[str, Any]]:
     """Decode a Bearer JWT (device or user typ). Returns payload or None if header
-    is missing/empty. Raises 401 on invalid/expired token."""
+    is missing/empty. Raises 401 on invalid/expired/wrong-audience token."""
     if not authorization or not authorization.lower().startswith("bearer "):
         return None
     token = authorization.split(" ", 1)[1].strip()
@@ -528,7 +541,16 @@ def _decode_bearer(authorization: Optional[str]) -> Optional[Dict[str, Any]]:
     if not IRONLOCK_JWT_SECRET:
         return None
     try:
-        return _jwt.decode(token, IRONLOCK_JWT_SECRET, algorithms=[JWT_ALGO])
+        # audience + issuer are enforced by PyJWT here — protects against a
+        # token signed for a different service on the same secret.
+        return _jwt.decode(
+            token,
+            IRONLOCK_JWT_SECRET,
+            algorithms=[JWT_ALGO],
+            audience=JWT_AUDIENCE,
+            issuer=JWT_ISSUER,
+            options={"require": ["exp", "iat", "iss", "aud", "sub"]},
+        )
     except _jwt.ExpiredSignatureError:
         raise HTTPException(401, "Session expired")
     except _jwt.InvalidTokenError:
@@ -1779,17 +1801,29 @@ _crash_rl_state: Dict[str, List[float]] = {}
 
 
 def _real_client_ip(request: Request) -> str:
-    """Resolve the actual client IP behind the k8s ingress. Trusts the first
-    entry in X-Forwarded-For; falls back to X-Real-IP; then to socket peer."""
-    xff = request.headers.get("x-forwarded-for") or request.headers.get("X-Forwarded-For")
-    if xff:
-        # XFF is a comma-separated list: "client, proxy1, proxy2". First = real client.
-        first = xff.split(",")[0].strip()
-        if first:
-            return first
+    """Resolve the client IP behind the k8s ingress.
+
+    Security note (SEC-103 hardening): the k8s ingress-nginx APPENDS to
+    X-Forwarded-For rather than replacing it — so an attacker who sets
+    `X-Forwarded-For: spoofed` gets rewritten to `spoofed, real-client`
+    by the ingress. The RIGHT-most entry is the value the trusted proxy
+    added; anything to the left is client-supplied and MUST NOT be used
+    as a security key.
+
+    Order of trust:
+      1. `X-Real-IP` — set by the ingress, single value, hardest to spoof.
+      2. Right-most `X-Forwarded-For` entry — the ingress-appended hop.
+      3. Socket peer (`request.client.host`) — the ingress pod itself.
+    """
     xri = request.headers.get("x-real-ip") or request.headers.get("X-Real-IP")
     if xri:
         return xri.strip()
+    xff = request.headers.get("x-forwarded-for") or request.headers.get("X-Forwarded-For")
+    if xff:
+        # Take the RIGHT-most entry: this is what our trusted proxy inserted.
+        parts = [p.strip() for p in xff.split(",") if p.strip()]
+        if parts:
+            return parts[-1]
     return request.client.host if request.client else "unknown"
 
 
@@ -1894,6 +1928,43 @@ logger = logging.getLogger("ironlock")
 
 @app.on_event("startup")
 async def on_startup():
+    # --- SECURITY POSTURE STARTUP CHECK (SEC-101/102 mitigation) ---
+    _security_warnings: List[str] = []
+    if ALLOW_LEGACY_DEVICES:
+        _security_warnings.append(
+            "IRONLOCK_ALLOW_LEGACY_DEVICES=true — device-scoped endpoints accept "
+            "unauthenticated calls. Safe for pre-launch rollout, MUST be false for "
+            "any production/paid deployment (see SEC-101)."
+        )
+    if not PUBSUB_VERIFY_TOKENS:
+        _security_warnings.append(
+            "PUBSUB_VERIFY_TOKENS=false — Google Play RTDN webhook accepts "
+            "unauthenticated notifications. Safe for staging, MUST be true for "
+            "any production/paid deployment (see SEC-102)."
+        )
+    if IRONLOCK_DEBUG_TOKEN:
+        _security_warnings.append(
+            "IRONLOCK_DEBUG_TOKEN is SET — /api/debug/simulate-rtdn is EXPOSED. "
+            "This should be empty in production Play Store builds."
+        )
+    if not GOOGLE_PLAY_SERVICE_ACCOUNT_JSON:
+        _security_warnings.append(
+            "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON not configured — purchases can only "
+            "be verified via client-provided RSA signatures. Configure a service "
+            "account before production launch for authoritative verification."
+        )
+    if _security_warnings:
+        banner = "\n" + "=" * 74 + "\n"
+        logger.warning(
+            banner
+            + "IRONLOCK SECURITY POSTURE — REVIEW BEFORE PRODUCTION LAUNCH\n"
+            + banner
+            + "\n".join(f"  ⚠  {w}" for w in _security_warnings)
+            + "\n" + "=" * 74
+        )
+    else:
+        logger.info("IronLock startup — security posture: production-ready ✓")
+
     # Indexes
     await db.devices.create_index("device_id", unique=True)
     await db.lock_sessions.create_index([("device_id", 1), ("status", 1)])
