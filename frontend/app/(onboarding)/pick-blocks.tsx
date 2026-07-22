@@ -13,11 +13,13 @@ export default function PickBlocks() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    loadOnboarding().then((s) => {
-      setApps(s.topApps);
-      // Pre-check the top 3
-      setSelected(new Set(s.topApps.slice(0, 3).map((a) => a.package)));
-    });
+    loadOnboarding()
+      .then((s) => {
+        setApps(s.topApps);
+        // Pre-check the top 3
+        setSelected(new Set(s.topApps.slice(0, 3).map((a) => a.package)));
+      })
+      .catch(() => {});
   }, []);
 
   const toggle = (pkg: string) => {

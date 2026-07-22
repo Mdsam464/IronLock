@@ -16,7 +16,7 @@ function hoursToHm(hours: number): string {
 export default function Potential() {
   const router = useRouter();
   const [s, setS] = useState<OnboardingState | null>(null);
-  useEffect(() => { loadOnboarding().then(setS); }, []);
+  useEffect(() => { loadOnboarding().then(setS).catch(() => {}); }, []);
   if (!s) return <OnboardingShell step={8} totalSteps={13}><View /></OnboardingShell>;
 
   const targetHours = s.realHoursPerDay * 0.2;

@@ -19,7 +19,7 @@ function hoursToHm(hours: number): string {
 export default function Report1() {
   const router = useRouter();
   const [s, setS] = useState<OnboardingState | null>(null);
-  useEffect(() => { loadOnboarding().then(setS); }, []);
+  useEffect(() => { loadOnboarding().then(setS).catch(() => {}); }, []);
   if (!s) return <OnboardingShell step={5} totalSteps={13}><View /></OnboardingShell>;
 
   const longestDayIdx = s.weeklyBars.indexOf(Math.max(...s.weeklyBars));

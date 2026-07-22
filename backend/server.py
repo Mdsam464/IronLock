@@ -1750,6 +1750,80 @@ async def web_delete_request(payload: WebDeleteRequest):
     return {"ok": True, "message": "Your deletion request has been received. We will process it within 30 days and email you a confirmation."}
 
 
+# =============================================================================
+# CRASH TELEMETRY (public — but rate-limited and size-capped)
+# =============================================================================
+# Receives JS crash reports from the mobile client (see
+# /app/frontend/src/lib/crash-reporter.ts). Stored so Play Console's opaque
+# `com.facebook.react.common.JavascriptException` signature can be resolved
+# to a real JS stack trace on our side.
+# =============================================================================
+class CrashReportIn(BaseModel):
+    message: str = Field(max_length=1000)
+    stack: Optional[str] = Field(default=None, max_length=16000)
+    fatal: bool = False
+    is_promise_rejection: bool = False
+    platform: str = Field(max_length=32)
+    platform_version: Optional[Any] = None
+    app_version: Optional[str] = Field(default=None, max_length=64)
+    device_id: Optional[str] = Field(default=None, max_length=64)
+    breadcrumbs: List[str] = Field(default_factory=list, max_length=30)
+    ts: Optional[int] = None
+
+
+# Simple in-memory rate limiter per-IP (best-effort — resets on restart).
+_CRASH_RL_WINDOW_S = 60
+_CRASH_RL_MAX_PER_WINDOW = 15
+_crash_rl_state: Dict[str, List[float]] = {}
+
+
+def _rate_limit_crash(client_ip: str) -> bool:
+    import time as _time
+    now = _time.time()
+    bucket = _crash_rl_state.setdefault(client_ip, [])
+    # trim outside window
+    bucket[:] = [t for t in bucket if now - t < _CRASH_RL_WINDOW_S]
+    if len(bucket) >= _CRASH_RL_MAX_PER_WINDOW:
+        return False
+    bucket.append(now)
+    return True
+
+
+@api_router.post("/telemetry/crash")
+async def telemetry_crash(payload: CrashReportIn, request: Request):
+    """Receive a client-side JS crash report and persist it for later review."""
+    client_ip = request.client.host if request.client else "unknown"
+    if not _rate_limit_crash(client_ip):
+        # 202 keeps client happy (fire-and-forget) but we quietly drop.
+        return {"ok": True, "throttled": True}
+
+    now = utcnow()
+    try:
+        await db.crash_logs.insert_one({
+            "id": str(uuid.uuid4()),
+            "message": payload.message,
+            "stack": payload.stack,
+            "fatal": payload.fatal,
+            "is_promise_rejection": payload.is_promise_rejection,
+            "platform": payload.platform,
+            "platform_version": payload.platform_version,
+            "app_version": payload.app_version,
+            "device_id": payload.device_id,
+            "breadcrumbs": payload.breadcrumbs[-30:],  # hard cap in DB too
+            "client_ip": client_ip,
+            "client_ts": payload.ts,
+            "received_at": now,
+        })
+    except Exception as e:
+        logger.warning(f"crash_logs insert failed: {e}")
+
+    logger.warning(
+        f"CRASH[{payload.platform}] {payload.message[:200]} "
+        f"(fatal={payload.fatal}, promise={payload.is_promise_rejection})"
+    )
+    return {"ok": True}
+
+
 @api_router.get("/assets/icon-gallery")
 async def icon_gallery():
     """List downloadable icon assets for the in-app + Play Console upload."""

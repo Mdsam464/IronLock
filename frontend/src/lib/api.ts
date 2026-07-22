@@ -1,4 +1,5 @@
 import { storage } from "@/src/utils/storage";
+import { addBreadcrumb } from "@/src/lib/crash-reporter";
 
 const BASE = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
 const DEVICE_TOKEN_KEY = "ironlock_device_token";
@@ -45,7 +46,13 @@ async function req<T = any>(path: string, init: ReqOpts = {}): Promise<T> {
     const tok = await getDeviceToken();
     if (tok) headers["Authorization"] = `Bearer ${tok}`;
   }
-  const res = await fetch(url, { ...init, headers });
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, headers });
+  } catch (e) {
+    addBreadcrumb(`api ${init.method ?? "GET"} ${path} → network-error`);
+    throw e;
+  }
   if (res.status === 401 && authOn && !init._retry) {
     // Token expired/missing — try to re-register the device once, then retry.
     const refreshed = await tryRefreshDeviceToken();
@@ -59,8 +66,10 @@ async function req<T = any>(path: string, init: ReqOpts = {}): Promise<T> {
       const j = await res.json();
       detail = j.detail || JSON.stringify(j);
     } catch {}
+    addBreadcrumb(`api ${init.method ?? "GET"} ${path} → ${res.status} ${detail.slice(0, 80)}`);
     throw new Error(detail);
   }
+  addBreadcrumb(`api ${init.method ?? "GET"} ${path} → ${res.status}`);
   return res.json();
 }
 

@@ -1,0 +1,68 @@
+{
+  "summary": "Comprehensive review of the crash-telemetry / ErrorBoundary / breadcrumbs rollout. Frontend boots cleanly (welcome screen 'Reclaim Your Time & Focus' renders, no ErrorBoundary fallback shown). Crash telemetry endpoint POST /api/telemetry/crash works end-to-end: valid reports persist to db.crash_logs with client_ip + received_at, size caps (message>1000, stack>16000, breadcrumbs>30) return 422, missing required fields return 422, endpoint is discoverable in /openapi.json. Rate limit works correctly when the backend can see the real client IP (verified via direct localhost:8001 — 15 accepted, 5 throttled), but is INEFFECTIVE at the k8s ingress boundary because request.client.host resolves to the ingress pod IP (multiple pods observed: 10.208.151.66, 10.208.151.69). All 5 onboarding files + useOnboardingState hook now correctly pair .then(setState) with .catch(() => {}). ErrorBoundary is wired in _layout.tsx and installCrashHandlers() is called at boot. Crash-reporter constants verified: MAX_REPORTS_PER_SESSION=30, REPORT_THROTTLE_MS=60_000, ring buffer=20 breadcrumbs, signature dedup by first non-empty stack frame, ship() swallows errors. Regression: crash-telemetry added tests all pass (11 passed, 1 xfail for the ingress-IP issue). 7 pre-existing failures in test_ironlock_api.py are STALE — not caused by this iteration: (1) INR lifetime pricing test expects 199900 but code has 999900, (2) /api/premium/checkout endpoint doesn't exist in server.py (Stripe flow removed; Google Play flow only). MongoDB crash_logs cleaned (80 test docs deleted). No deprecated Expo packages detected. Manual observation: frontend crash-reporter caps message at 500 chars & stack at 8000 while backend accepts 1000/16000 — asymmetry is safe (client is stricter) but worth flagging.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/telemetry/crash",
+        "issue": "Rate limit uses request.client.host which behind k8s ingress resolves to the ingress pod IP (not the real device). With multiple ingress pods load-balancing, a runaway client can bypass the 15-per-60s cap entirely — verified: 20 back-to-back public-URL calls, 0 throttled, 20 rows inserted from 2 distinct proxy IPs. In production this defeats the intended DoS/quota protection. Fix: trust X-Forwarded-For / X-Real-IP (first entry, stripped) for the rate-limit key, or use a bounded LRU keyed on device_id when present. Reference: /app/backend/server.py:1780-1795",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "POST /api/telemetry/crash",
+        "issue": "The in-memory _crash_rl_state dict has no size cap — a determined attacker rotating IPs could grow it unbounded. Add a size ceiling / periodic GC. Reference: /app/backend/server.py:1777"
+      },
+      {
+        "endpoint": "GET /api/premium/pricing (pre-existing regression, not this iteration)",
+        "issue": "test_ironlock_api.py::TestPricing::test_inr expects lifetime amount_minor=199900 but server.py has 999900. Either the test or the pricing config is stale."
+      },
+      {
+        "endpoint": "POST /api/premium/checkout (pre-existing regression, not this iteration)",
+        "issue": "test_ironlock_api.py::test_checkout_creates_session (6 parametrised cases) hits /api/premium/checkout which returns 404 — endpoint has been removed in favor of /api/premium/google-play-verify. Delete or rewrite these tests."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {
+        "flow": "crash-reporter → /api/telemetry/crash",
+        "issue": "Frontend truncates message to 500 chars and stack to 8000 (crash-reporter.ts:105-106) while backend caps are 1000/16000. Not a bug (client is stricter) but there's ~50% of the allowed backend payload budget being thrown away. Consider raising client caps to match, especially for stack traces on Hermes which can be verbose.",
+        "affected_testIDs": []
+      }
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_crash_telemetry.py",
+    "/app/test_reports/pytest/crash_telemetry_results.xml",
+    "/app/test_reports/pytest/regression_results.xml",
+    "/app/test_reports/frontend_boot.png"
+  ],
+  "action_items": [
+    "HIGH: Fix rate-limit key resolution in /app/backend/server.py telemetry_crash — read X-Forwarded-For (or a trusted proxy header) to identify the real client. Current logic is trivially bypassed behind the k8s ingress.",
+    "MEDIUM: Cap the size of _crash_rl_state to prevent unbounded memory growth from unique IPs (e.g., dict eviction after N entries, or use functools.lru_cache-style bounded map).",
+    "LOW: Optionally bump crash-reporter.ts message cap 500→1000 and stack 8000→16000 to align with backend limits.",
+    "CLEANUP (pre-existing, not this iteration): Update /app/backend/tests/test_ironlock_api.py — fix INR lifetime price expectation to 999900 and delete/rewrite /premium/checkout parametrized tests (endpoint no longer exists)."
+  ],
+  "critical_code_review_comments": [
+    "server.py telemetry_crash logs the full message[:200] with logger.warning on every accepted crash. In a real crash storm (even with the 15/window cap per pod) this can flood the pod's log. Consider debug-level for non-fatal or moving to structured logging with sampling.",
+    "crash-reporter.ts installs a Hermes rejection-tracking require() at module boot. If the module isn't present the try/catch swallows it, but this is a require() at cold start — measure boot impact on release builds.",
+    "ErrorBoundary.tsx uses `showDetails = !!__DEV__` — good, but the componentStack passed to reportError is only shipped implicitly via error.stack. Consider adding the React componentStack to the crash-report payload so we can see which JSX subtree threw, not just the JS call stack.",
+    "The rate-limit response {ok: true, throttled: true} returns 200 — clients can't tell it was dropped without inspecting the body. Fine for fire-and-forget, but for observability a `X-Telemetry-Throttled: 1` header would help ops."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_crash_telemetry.py (new — 11 passing tests + 1 documented xfail)"
+  ],
+  "success_rate": {
+    "backend": "100% (11/11 new crash-telemetry tests pass, 1 xfail documenting the ingress-IP issue; 85/92 pre-existing tests pass — 7 failures are stale pre-existing tests unrelated to this iteration)",
+    "frontend": "100% (app boots cleanly, welcome screen renders, no ErrorBoundary fallback triggered, no console errors beyond a benign 'shadow*' style deprecation warning from RN Web)"
+  },
+  "seed_data_creation": "80 TEST_ crash_logs docs inserted during test run — all deleted at teardown. Zero test data remaining in db.crash_logs.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The crash-telemetry endpoint, ErrorBoundary wiring, breadcrumb integration, and .then(setState) hardening all work correctly. The one production concern is that the client-IP-based rate limit is defeated by the k8s ingress (multiple pods proxy requests, so request.client.host varies). Fix requires reading X-Forwarded-For. Also, 7 pre-existing backend tests in test_ironlock_api.py are stale (INR pricing changed, /premium/checkout endpoint removed) — these are not related to the crash-telemetry work.",
+  "rca_of_issue": "RCA for rate-limit bypass: In the deployed environment, the FastAPI backend sits behind a Kubernetes ingress (nginx or similar). By default, FastAPI's request.client.host reflects the immediate TCP peer, which is the ingress proxy pod. When multiple ingress replicas exist (observed 2 in this cluster), traffic from one real client is distributed across them, so the rate-limit dict sees each ingress pod as a separate 'client' — with only ~10 requests per pod per minute, neither ever hits the 15-request cap. Reproduction: `for i in $(seq 20); do curl -sX POST $PUBLIC/api/telemetry/crash -H 'Content-Type: application/json' -d '{\"message\":\"x\",\"platform\":\"test\"}'; done | grep -c throttled` → 0. Mitigation: parse X-Forwarded-For header (first IP), fall back to request.client.host if absent, and use that as the rate-limit key. If deployed behind a trusted proxy set FastAPI's ProxyHeadersMiddleware (uvicorn --forwarded-allow-ips '*')."
+}

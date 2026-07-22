@@ -70,11 +70,17 @@ export async function resetOnboarding(): Promise<void> {
 export function useOnboardingState() {
   const [state, setState] = useState<OnboardingState | null>(null);
   useEffect(() => {
-    loadOnboarding().then(setState);
+    let cancelled = false;
+    loadOnboarding()
+      .then((s) => { if (!cancelled) setState(s); })
+      .catch(() => { if (!cancelled) setState({ ...defaultState }); });
+    return () => { cancelled = true; };
   }, []);
   const update = useCallback(async (patch: Partial<OnboardingState>) => {
-    await saveOnboarding(patch);
-    setState((s) => (s ? { ...s, ...patch } : s));
+    try {
+      await saveOnboarding(patch);
+      setState((s) => (s ? { ...s, ...patch } : s));
+    } catch { /* storage errors non-fatal for onboarding */ }
   }, []);
   return { state, update };
 }

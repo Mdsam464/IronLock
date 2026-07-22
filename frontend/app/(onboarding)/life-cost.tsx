@@ -16,7 +16,7 @@ export default function LifeCost() {
   const router = useRouter();
   const [hours, setHours] = useState(0);
   useEffect(() => {
-    loadOnboarding().then((s) => setHours(s.realHoursPerDay));
+    loadOnboarding().then((s) => setHours(s.realHoursPerDay)).catch(() => {});
   }, []);
 
   // Years of *waking life* lost to the phone over 30 years.

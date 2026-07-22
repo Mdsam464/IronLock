@@ -19,7 +19,7 @@ function msToHm(ms: number): string {
 export default function Report2() {
   const router = useRouter();
   const [s, setS] = useState<OnboardingState | null>(null);
-  useEffect(() => { loadOnboarding().then(setS); }, []);
+  useEffect(() => { loadOnboarding().then(setS).catch(() => {}); }, []);
   if (!s) return <OnboardingShell step={6} totalSteps={13}><View /></OnboardingShell>;
 
   const maxTime = Math.max(1, ...s.topApps.map((a) => a.totalTimeMs));
