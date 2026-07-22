@@ -15,6 +15,10 @@ import { analytics } from "@/src/lib/analytics";
 installCrashHandlers();
 addBreadcrumb("app cold-start");
 
+// SEC-005: apply persisted analytics consent (default off if not yet chosen).
+// Users opt in via Settings → Contribute anonymous usage data.
+void analytics.initFromConsent();
+
 // Keep the native splash visible from cold start until icon fonts register.
 // Required because @expo/vector-icons' componentDidMount fallback fires
 // Font.loadAsync against a broken vendor path if any <Icon> mounts before

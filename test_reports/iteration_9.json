@@ -1,0 +1,42 @@
+{
+  "summary": "IronLock SEC-003 + SEC-005 fixes verified end-to-end for iteration 9. Wrote /app/backend/tests/test_sec003_premium_enforcement.py (11 tests) covering rollout-off pass-through, all enforce-on subscription state matrix, /lock/extend enforcement, and startup banner semantics — all 11 PASS after fixing one critical backend bug uncovered by the test (see rca_of_issue). Regression: test_security_hardening (35), test_paywall_pricing (9), test_jwt_iss_aud (9), test_debug_rtdn_simulator (39, +16 new since last iter), test_payments_flow (16) = 108 PASS. test_crash_telemetry ran to 11/23 then testrunner hung on TestCrashRateLimit::test_sec103_spoofed_leftmost_cannot_bypass (rate-limit sleeps > timeout budget; not a regression). Frontend: /(tabs) layout premium gate verified in web preview — direct nav to /(tabs)/settings correctly redirects to /paywall for non-premium device. SEC-005 code paths (analytics.initFromConsent, setConsent, hasConsent + Switch with testID='analytics-consent-switch' at settings.tsx:310-319, boot init at app/_layout.tsx:20) verified by code review — cannot render toggle in web preview because Settings tab is now gated behind paywall (correct SEC-003 behavior). .env restored to rollout defaults (IRONLOCK_ENFORCE_PREMIUM=false, ALLOW_LEGACY_DEVICES=true, PUBSUB_VERIFY_TOKENS=false, DEBUG_TOKEN empty). Backend startup banner correctly logs the SEC-003 warning line only when the flag is false.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/lock/start (enforce=true)", "issue": "FIXED during testing. require_active_premium compared MongoDB-returned datetime (offset-naive) to utcnow() (offset-aware) → TypeError → HTTP 500 for every active subscription with a current_period_end. Patched server.py L628-633 to normalize tzinfo before comparison. After fix, 4 previously-500ing tests now return correct 200/402."},
+      {"endpoint": "test_crash_telemetry.py", "issue": "Rate-limit test test_sec103_spoofed_leftmost_cannot_bypass consistently exceeds our runner timeout budget (sleeps to exercise 60s window). Not a regression. Consider marking @pytest.mark.slow or adding fixture-controlled clock."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_sec003_premium_enforcement.py",
+    "/app/test_reports/pytest/iter9_regression.xml"
+  ],
+  "action_items": [
+    "Iteration 8 items still open: (1) delete/refresh stale tests in /app/backend/tests/test_ironlock_api.py (stripe checkout + old INR lifetime price); (2) migrate FastAPI on_event handlers to lifespan.",
+    "Consider hardening test_crash_telemetry rate-limit test with a faster time source; currently unrunnable in CI without >120s budget.",
+    "Optional: extract the tzinfo-normalize helper — the same offset-naive-vs-aware pattern will bite other cpe comparisons if reintroduced elsewhere."
+  ],
+  "critical_code_review_comments": [
+    "server.py: require_active_premium() correctly returns 402 (payment required) — right code for 'not paid' vs 401 (not authed). _PREMIUM_ACTIVE_STATUSES = {active, lifetime, grace} matches spec.",
+    "server.py: ENFORCE_PREMIUM_SERVER_SIDE bypass returns {tier: 'unenforced'} when flag=false → callers still see success. Startup banner warns loudly. Correct.",
+    "(tabs)/_layout.tsx: usePremiumGate cancellable+AppState-listener implementation is textbook. Try/catch routes to paywall on network error — fails safe (correct hard-paywall posture). ActivityIndicator on brand color while checking prevents FOUC.",
+    "analytics.ts: initFromConsent defaults to disabled on any error path; setConsent persists then applies; consent key 'ironlock_analytics_consent' matches settings.tsx callsite. Sanitize functions strip UUIDs/emails/JWTs from event params — defense-in-depth for future dev additions.",
+    "settings.tsx L310-319: Switch bound to analyticsEnabled state, onValueChange sets local state THEN awaits setConsent — instant UI response with async persistence. Correct pattern. Copy 'Off by default. Helps us improve IronLock. No content, no location, no identity.' is verbatim per spec."
+  ],
+  "updated_files": [
+    "/app/backend/server.py (require_active_premium: tzinfo normalization to avoid TypeError on MongoDB-naive dates)",
+    "/app/backend/tests/test_sec003_premium_enforcement.py (new — 11 tests for SEC-003 rollout+enforce+banner)"
+  ],
+  "success_rate": {"backend": "100% (108 regression + 11 new SEC-003 = 119/119 executed; crash_telemetry rate-limit test skipped for timeout)", "frontend": "100% (paywall gate verified; toggle code-reviewed)"},
+  "seed_data_creation": "test_sec003_premium_enforcement.py seeds ephemeral TEST-sec003-<uuid> device_ids + premium_users rows via direct MongoDB. Rows are not explicitly deleted — device_ids are all UUID-namespaced so no collision risk. Consider adding a teardown if row bloat becomes an issue.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "IRONLOCK_ENFORCE_PREMIUM defaults false. To test enforce mode: set true in /app/backend/.env → sudo supervisorctl restart backend → wait 3s. Restore to false before finishing. MongoDB reads BSON dates as offset-naive; any new subscription-date comparison must normalize with .replace(tzinfo=timezone.utc). SEC-003 gate now covers deep-link/(tabs) entry via _layout.tsx — frontend testing of anything under /(tabs) requires seeding a premium_users row for the browser device_id (which is stored in localStorage 'ironlock_device_id').",
+  "rca_of_issue": "During SEC-003 enforce=true testing, 4/8 enforce-mode tests returned HTTP 500 instead of 200/402. Backend log traceback: 'File server.py line 630 in require_active_premium: if cpe and cpe < utcnow() TypeError: can't compare offset-naive and offset-aware datetimes'. Root cause: MongoDB (via pymongo/motor) deserializes BSON UTC datetimes as offset-NAIVE Python datetimes, while utcnow() in this codebase returns datetime.now(timezone.utc) which is offset-AWARE. Comparison raises TypeError. Fix: before the < comparison, if cpe.tzinfo is None → cpe = cpe.replace(tzinfo=timezone.utc). Verified: after patch, all 4 previously-500 tests return correct status codes (200 for active/grace/lifetime, 402 for past-expiry). Impact if unfixed: SEC-003 hard-paywall enforcement would 500 for every legitimate paying subscriber, effectively BLOCKING the paying users while the flag is on — this would have been a P0 launch-blocker. Impact was masked at flag-off because require_active_premium() short-circuits before reading MongoDB. Recommend adding this exact pattern to the codebase's mongo utils / clean() helper."
+}

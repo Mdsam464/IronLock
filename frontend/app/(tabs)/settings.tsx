@@ -1,11 +1,12 @@
-import { useCallback, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, Pressable, TextInput, Alert, Image, Platform } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { View, Text, StyleSheet, ScrollView, Pressable, TextInput, Alert, Image, Platform, Switch } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
 import { colors, typography, space, radii } from "@/src/lib/theme";
 import { api, clearDeviceToken } from "@/src/lib/api";
+import { analytics } from "@/src/lib/analytics";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { storage } from "@/src/utils/storage";
 import { signInWithGoogle, signOut, getSession, type Session } from "@/src/lib/auth";
@@ -18,6 +19,10 @@ export default function SettingsScreen() {
   const [email, setEmail] = useState("");
   const [linkedEmail, setLinkedEmail] = useState<string | null>(null);
   const [session, setSession] = useState<Session | null>(null);
+  const [analyticsEnabled, setAnalyticsEnabled] = useState(false);
+  useEffect(() => {
+    analytics.hasConsent().then(setAnalyticsEnabled).catch(() => {});
+  }, []);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -294,6 +299,26 @@ export default function SettingsScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>PRIVACY</Text>
           <View style={styles.card}>
+            <View style={styles.toggleRow}>
+              <Ionicons name="stats-chart" size={18} color={colors.textSecondary} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowLabel}>Contribute anonymous usage data</Text>
+                <Text style={styles.rowSub}>
+                  Off by default. Helps us improve IronLock. No content, no location, no identity.
+                </Text>
+              </View>
+              <Switch
+                value={analyticsEnabled}
+                onValueChange={async (v) => {
+                  setAnalyticsEnabled(v);
+                  await analytics.setConsent(v);
+                }}
+                trackColor={{ false: colors.border, true: colors.brand }}
+                thumbColor="#fff"
+                testID="analytics-consent-switch"
+              />
+            </View>
+            <View style={styles.divider} />
             <Pressable
               style={styles.dangerRow}
               onPress={requestDelete}
@@ -428,4 +453,6 @@ const styles = StyleSheet.create({
   legacyRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 },
   legacyText: { color: colors.textTertiary, fontSize: 11 },
   supportSub: { color: colors.textTertiary, fontSize: 11, marginTop: 2, fontFamily: "monospace" },
+  toggleRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 4 },
+  rowSub: { color: colors.textTertiary, fontSize: 11, marginTop: 2, lineHeight: 15 },
 });

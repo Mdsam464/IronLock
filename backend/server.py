@@ -516,6 +516,14 @@ async def get_current_user(
 DEVICE_JWT_TTL_DAYS = int(os.environ.get("DEVICE_JWT_TTL_DAYS", "365"))
 ALLOW_LEGACY_DEVICES = os.environ.get("IRONLOCK_ALLOW_LEGACY_DEVICES", "false").lower() == "true"
 
+# --- Server-side hard-paywall enforcement (SEC-003) ---
+# When true, /lock/start and /lock/extend require an active premium
+# subscription/lifetime purchase. Blocks deep-link + modified-client bypasses.
+# Currently defaults to false for rollout compatibility with pre-hardening
+# clients + existing test suites. MUST flip to true before Play Store launch;
+# the startup banner will warn while this remains false.
+ENFORCE_PREMIUM_SERVER_SIDE = os.environ.get("IRONLOCK_ENFORCE_PREMIUM", "false").lower() == "true"
+
 
 def _issue_device_jwt(device_id: str) -> str:
     now = utcnow()
@@ -596,6 +604,39 @@ async def require_device_owner(
     raise HTTPException(401, "Authentication required for this device")
 
 
+# Status values that grant access to premium-gated features.
+_PREMIUM_ACTIVE_STATUSES = {"active", "lifetime", "grace"}
+
+
+async def require_active_premium(device_id: str) -> Dict[str, Any]:
+    """SEC-003 defense-in-depth: verify server-side that a device has an
+    active subscription or lifetime purchase before allowing premium-gated
+    actions (starting/extending a hard lock, etc.). Rejects with 402 so the
+    client can distinguish "not paid" from "not authenticated"."""
+    if not ENFORCE_PREMIUM_SERVER_SIDE:
+        return {"tier": "unenforced", "status": "bypass"}
+    doc = await db.premium_users.find_one(
+        {"device_id": device_id},
+        {"_id": 0, "tier": 1, "status": 1, "current_period_end": 1},
+    )
+    if not doc:
+        raise HTTPException(402, "Premium subscription required")
+    status_val = doc.get("status")
+    if status_val not in _PREMIUM_ACTIVE_STATUSES:
+        raise HTTPException(402, "Premium subscription is not active")
+    # Time-based check for subscriptions (lifetime has no end date)
+    if doc.get("tier") != "lifetime":
+        cpe = doc.get("current_period_end")
+        if cpe:
+            # PyMongo returns BSON dates as offset-naive UTC. Normalize before
+            # comparing to our offset-aware utcnow() to avoid TypeError.
+            if isinstance(cpe, datetime) and cpe.tzinfo is None:
+                cpe = cpe.replace(tzinfo=timezone.utc)
+            if cpe < utcnow():
+                raise HTTPException(402, "Premium subscription has expired")
+    return doc
+
+
 @api_router.get("/auth/me")
 async def auth_me(user: Dict[str, Any] = Depends(get_current_user)):
     """Returns the current signed-in user."""
@@ -659,6 +700,7 @@ async def lock_start(
     authorization: Optional[str] = Header(default=None),
 ):
     await require_device_owner(payload.device_id, authorization)
+    await require_active_premium(payload.device_id)
     if payload.confirmation.strip().upper() != "I AGREE":
         raise HTTPException(status_code=400, detail="Confirmation phrase mismatch")
 
@@ -758,6 +800,7 @@ async def lock_extend(
 ):
     """Add time to an active lock. CANNOT reduce — Nuclear."""
     await require_device_owner(device_id, authorization)
+    await require_active_premium(device_id)
     if extra_seconds <= 0:
         raise HTTPException(status_code=400, detail="Can only extend, never reduce")
     session = await db.lock_sessions.find_one(
@@ -1954,6 +1997,12 @@ async def on_startup():
             "GOOGLE_PLAY_SERVICE_ACCOUNT_JSON not configured — purchases can only "
             "be verified via client-provided RSA signatures. Configure a service "
             "account before production launch for authoritative verification."
+        )
+    if not ENFORCE_PREMIUM_SERVER_SIDE:
+        _security_warnings.append(
+            "IRONLOCK_ENFORCE_PREMIUM=false — premium enforcement is DISABLED "
+            "server-side. /lock/start and /lock/extend will grant access without "
+            "checking subscription status (SEC-003)."
         )
     if _security_warnings:
         banner = "\n" + "=" * 74 + "\n"

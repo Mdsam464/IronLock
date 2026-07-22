@@ -16,6 +16,9 @@
 // See app/_layout.tsx for the automatic expo-router screen tracker.
 
 import { Platform } from "react-native";
+import { storage } from "@/src/utils/storage";
+
+const CONSENT_KEY = "ironlock_analytics_consent";
 
 // Lazily require so a missing native module (Expo Go / web) fails gracefully.
 let _mod: any = null;
@@ -64,7 +67,45 @@ function sanitizeParams(p?: EventParams): EventParams | undefined {
 }
 
 export const analytics = {
-  /** Log a custom event. No-ops in Expo Go / web preview. */
+  /**
+   * SEC-005 consent gate — call this at app boot BEFORE any logEvent.
+   * Reads the persisted user choice; if the user has not opted in,
+   * disables Firebase collection (including AD_ID). GDPR/CCPA compliant.
+   */
+  async initFromConsent(): Promise<void> {
+    const mod = getModule();
+    if (!mod) return;
+    try {
+      const raw = await storage.getItem(CONSENT_KEY, "");
+      const enabled = raw === "true";
+      mod().setAnalyticsCollectionEnabled(enabled);
+    } catch {
+      // On any error, default OFF (privacy-safe default)
+      try { mod().setAnalyticsCollectionEnabled(false); } catch {}
+    }
+  },
+
+  /**
+   * Update the user's analytics consent + persist it. Applies immediately.
+   * Wire this to a toggle in Settings.
+   */
+  async setConsent(enabled: boolean): Promise<void> {
+    try {
+      await storage.setItem(CONSENT_KEY, enabled ? "true" : "false");
+    } catch {}
+    const mod = getModule();
+    if (!mod) return;
+    try { mod().setAnalyticsCollectionEnabled(enabled); } catch {}
+  },
+
+  /** Read current persisted consent flag (default false = not consented). */
+  async hasConsent(): Promise<boolean> {
+    try {
+      return (await storage.getItem(CONSENT_KEY, "")) === "true";
+    } catch { return false; }
+  },
+
+  /** Log a custom event. No-ops in Expo Go / web preview OR without consent. */
   logEvent(name: string, params?: EventParams): void {
     const mod = getModule();
     if (!mod) return;
