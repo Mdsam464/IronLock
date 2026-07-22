@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1007819390325",
+    "project_id": "ironlock-76b4d",
+    "storage_bucket": "ironlock-76b4d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1007819390325:android:816ec1d8a27a581460e73c",
+        "android_client_info": {
+          "package_name": "com.ironlock.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAVt8g7Nzi0LLBc9ThxRTt7m3RPTILD83k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
