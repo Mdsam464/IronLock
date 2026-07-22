@@ -14,6 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { colors, typography, space, radii } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
+import { analytics } from "@/src/lib/analytics";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import {
   checkIAPAvailable,
@@ -100,6 +101,11 @@ export default function PremiumScreen() {
         signature: result.signature,
       });
       await finishPurchase(result.raw);
+      analytics.logEvent("premium_purchase_verified", {
+        tier: selected,
+        verified: !!verify.verified,
+        signature_verified: !!verify.signature_verified,
+      });
       Alert.alert(
         "Welcome to IronLock Pro",
         verify.verified

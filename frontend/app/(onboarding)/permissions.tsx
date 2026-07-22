@@ -7,6 +7,7 @@ import { OnboardingShell } from "@/src/components/onboarding/OnboardingShell";
 import { colors, radii, space, typography } from "@/src/lib/theme";
 import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 import { markCompleted } from "@/src/lib/onboarding-store";
+import { analytics } from "@/src/lib/analytics";
 
 interface PermItem {
   key: "accessibility" | "admin" | "battery";
@@ -82,6 +83,8 @@ export default function Permissions() {
 
   const finish = async () => {
     await markCompleted();
+    const granted = PERMS.filter((p) => status[p.key]).length;
+    analytics.logEvent("onboarding_complete", { permissions_granted: granted, permissions_total: PERMS.length });
     router.replace("/(tabs)");
   };
 

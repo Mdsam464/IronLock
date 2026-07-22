@@ -58,7 +58,9 @@
         {
           "iosUrlScheme": "com.googleusercontent.apps.227562147839-fmlnjb5fl18unole5ao6r23nce9394fh"
         }
-      ]
+      ],
+      "@react-native-firebase/app",
+      "@react-native-firebase/analytics"
     ],
     "experiments": {
       "typedRoutes": true

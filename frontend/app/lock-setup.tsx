@@ -16,6 +16,7 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { colors, typography, space, radii } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
+import { analytics } from "@/src/lib/analytics";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { formatDuration } from "@/src/lib/time";
 import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
@@ -120,6 +121,12 @@ export default function LockSetup() {
         custom_block_packages: [],
         whitelist_packages: whitelist,
         confirmation: "I AGREE",
+      });
+
+      analytics.logEvent("lock_started", {
+        duration_seconds: seconds,
+        categories_count: categories.length,
+        whitelist_count: whitelist.length,
       });
 
       // -------------------------------------------------------------
