@@ -242,6 +242,17 @@ class DebugSimulateRTDN(BaseModel):
     seed_purchase: bool = True            # auto-create premium_users row on first call
 
 
+class DebugGrantPremium(BaseModel):
+    """Payload for POST /api/debug/grant-premium (dev/QA — grants an entitlement
+    to any device_id so testers can walk past the hard paywall).
+    Does NOT go through Google Play — the resulting row is flagged simulated=true
+    + dev_grant=true so it can be audited/purged before launch."""
+    device_id: str
+    tier: str = "lifetime"          # "monthly" | "annual" | "lifetime"
+    duration_days: int = 30         # ignored for lifetime
+    confirm: str = ""               # must be "GRANT" — belt-and-braces
+
+
 # -------- Utility --------
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
@@ -1706,6 +1717,116 @@ async def simulate_rtdn(
         "audit_id": audit_id,
         "handler_response": handler_response,
         "premium_state_after": state_after,
+    }
+
+
+# =============================================================================
+# DEBUG PREMIUM GRANT (dev/QA — walk past the hard paywall while testing)
+# =============================================================================
+# Purpose:
+#   During pre-launch QA the hard paywall blocks internal testers from
+#   reaching /(tabs). Rather than exposing an EAS build with a real Play
+#   purchase every time, this endpoint lets an authorized dev grant
+#   premium to any device_id. The resulting `premium_users` row is
+#   flagged `simulated: true, dev_grant: true` so it's auditable and
+#   trivially purgeable before Play Store release.
+#
+# Safety model (same as /debug/simulate-rtdn):
+#   1. Endpoint returns 404 when IRONLOCK_DEBUG_TOKEN is empty — no
+#      attack surface unless explicitly opted-in.
+#   2. Bearer token match uses constant-time compare.
+#   3. Body must include confirm="GRANT" so a stray curl can't do this.
+#   4. Every grant logs an event in db.rtdn_events with source="debug-grant"
+#      so ops can see it.
+#
+# Difference vs /debug/simulate-rtdn:
+#   Simulate-rtdn requires device_id to start with sim-/test- (hard security
+#   firewall). This endpoint deliberately drops that restriction so QA can
+#   grant to their real device — which is the whole point.
+# =============================================================================
+@api_router.post("/debug/grant-premium")
+async def debug_grant_premium(
+    payload: DebugGrantPremium,
+    authorization: Optional[str] = Header(default=None),
+):
+    if not IRONLOCK_DEBUG_TOKEN:
+        raise HTTPException(status_code=404, detail="Not found")
+
+    import secrets as _secrets
+    header_tok = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        header_tok = authorization.split(" ", 1)[1].strip()
+    if not header_tok or not _secrets.compare_digest(header_tok, IRONLOCK_DEBUG_TOKEN):
+        raise HTTPException(status_code=401, detail="Invalid debug token")
+
+    if payload.confirm.strip().upper() != "GRANT":
+        raise HTTPException(status_code=400, detail="confirm must be 'GRANT'")
+
+    tier = payload.tier.strip().lower()
+    if tier not in ("monthly", "annual", "lifetime"):
+        raise HTTPException(status_code=400, detail="tier must be monthly | annual | lifetime")
+
+    now = utcnow()
+    if tier == "lifetime":
+        status_val = "lifetime"
+        cpe = None
+    else:
+        status_val = "active"
+        days = max(1, min(int(payload.duration_days or 30), 365 * 10))
+        cpe = now + timedelta(days=days)
+
+    # Upsert the premium_users row. Marked simulated + dev_grant for audit.
+    await db.premium_users.update_one(
+        {"device_id": payload.device_id},
+        {
+            "$set": {
+                "device_id": payload.device_id,
+                "tier": tier,
+                "status": status_val,
+                "current_period_end": cpe,
+                "verified": True,
+                "simulated": True,
+                "dev_grant": True,
+                "updated_at": now,
+            },
+            "$setOnInsert": {"created_at": now},
+        },
+        upsert=True,
+    )
+
+    audit_id = str(uuid.uuid4())
+    try:
+        await db.rtdn_events.insert_one({
+            "id": audit_id,
+            "source": "debug-grant",
+            "message_id": f"grant-{audit_id[:8]}",
+            "publish_time": iso(now),
+            "envelope_subscription": None,
+            "payload": {
+                "device_id": payload.device_id,
+                "tier": tier,
+                "status": status_val,
+                "current_period_end": iso(cpe) if cpe else None,
+            },
+            "received_at": now,
+        })
+    except Exception as e:
+        logger.warning(f"debug-grant audit insert failed (continuing): {e}")
+
+    logger.warning(
+        "DEBUG GRANT: device=%s tier=%s status=%s expires=%s — remember to purge before launch",
+        payload.device_id[:12], tier, status_val, iso(cpe) if cpe else "never",
+    )
+
+    return {
+        "ok": True,
+        "audit_id": audit_id,
+        "device_id": payload.device_id,
+        "tier": tier,
+        "status": status_val,
+        "current_period_end": iso(cpe) if cpe else None,
+        "simulated": True,
+        "dev_grant": True,
     }
 
 

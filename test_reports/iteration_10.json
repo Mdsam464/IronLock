@@ -1,0 +1,40 @@
+{
+  "summary": "Backend-only verification of POST /api/debug/grant-premium (new dev/QA paywall-escape endpoint). Wrote /app/backend/tests/test_debug_grant_premium.py with 32 focused tests spanning: gating-off 404, bearer auth (missing/wrong/empty/whitespace/constant-time-uniformity), confirm-phrase validation (missing/empty/wrong/case-insensitive-trimmed), tier validation (invalid/default lifetime/case-insensitive), lifetime grant response + DB shape + /premium/status roundtrip, subscription grants (monthly 14d, annual default 30d, duration 0 not-in-past, duration 999999 clamped ≤365*10), idempotency (upsert single row + tier flip updates same row), audit trail (rtdn_events source='debug-grant'), arbitrary device_id acceptance (real UUID + unicode), regression assertion that /debug/simulate-rtdn STILL enforces sim-/test- prefix (guardrails not weakened), full SEC-003 end-to-end (grant lifetime → /lock/start moves from 402 to 200 with IRONLOCK_ENFORCE_PREMIUM=true), and post-cleanup verification (env restored + endpoint back to 404 + dev_grant rows purged). All 32 PASS. Regression: test_security_hardening (47), test_paywall_pricing (9), test_jwt_iss_aud (9), test_payments_flow (16), test_sec003_premium_enforcement (11) = 92 PASS; test_debug_rtdn_simulator (39) = 39 PASS. Combined 163/163 backend tests passing. .env fully restored to defaults (IRONLOCK_DEBUG_TOKEN empty, IRONLOCK_ENFORCE_PREMIUM=false). Zero dev_grant premium_users rows and zero source='debug-grant' rtdn_events remaining in MongoDB after cleanup.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/debug/grant-premium", "issue": "duration_days=0 is coerced to 30 (default) rather than 1 as spec suggested — because server.py:1775 uses `int(payload.duration_days or 30)` where Python truthiness maps 0 → 30. Behaviorally safe (cpe is future, not past), but subtly differs from the spec sentence 'coerced to min 1'. Consider `max(1, min(int(payload.duration_days), 365*10))` without the `or` short-circuit if a literal 1-day floor is desired. Test asserts cpe > now (behavior-safe interpretation) and passes."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_debug_grant_premium.py",
+    "/app/test_reports/pytest/debug_grant_premium.xml",
+    "/app/test_reports/pytest/iter10_regression.xml",
+    "/app/test_reports/pytest/iter10_simulator.xml"
+  ],
+  "action_items": [
+    "Optional cosmetic: server.py L1775 — replace `int(payload.duration_days or 30)` with an explicit None-check so duration_days=0 becomes 1 day instead of 30 (matches PRD wording; behavior stays safe either way).",
+    "Iteration 8/9 carry-over: (1) refresh stale tests in tests/test_ironlock_api.py (stripe checkout + old INR lifetime price); (2) migrate FastAPI on_event → lifespan; (3) speed up test_crash_telemetry rate-limit test (uses real sleeps > runner budget)."
+  ],
+  "critical_code_review_comments": [
+    "server.py L1747-1830: /debug/grant-premium mirrors the /debug/simulate-rtdn safety envelope exactly — 404 when token empty, constant-time bearer compare with secrets.compare_digest, mandatory confirm='GRANT' (case-insensitive + trimmed via .strip().upper()), tier whitelist enum, duration clamp to [1, 3650] days, upsert-not-insert so idempotency is guaranteed. Correct.",
+    "server.py L1798-1812: audit row inserted in rtdn_events with source='debug-grant' + payload{device_id,tier,status,current_period_end} and structured logger.warning at L1816. Ops can grep 'DEBUG GRANT' or query source='debug-grant' to purge. Correct.",
+    "server.py L1770-1776: lifetime → status='lifetime' + cpe=None (matches _PREMIUM_ACTIVE_STATUSES contract in require_active_premium); subscription tiers → status='active' + cpe=now+Δ. Both consistent with the RTDN webhook's state model — no divergent code paths.",
+    "server.py L1783-1794: $set writes device_id/tier/status/cpe/verified/simulated/dev_grant/updated_at; $setOnInsert only writes created_at. Upsert semantics correct — subsequent grants update the same row (verified by TestIdempotency).",
+    "Deliberately drops sim-/test- prefix requirement (documented at L1742-1745). This is the whole point of the endpoint and is what makes it useful for QA on real devices — the risk is contained by keeping IRONLOCK_DEBUG_TOKEN empty in prod."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_debug_grant_premium.py (new — 32 tests)"
+  ],
+  "success_rate": {"backend": "100% (163/163: 32 new + 92 regression + 39 simulator)", "frontend": "N/A (backend-only per request)"},
+  "seed_data_creation": "TestGrantEnabled/TestSec003EndToEnd fixtures create ephemeral premium_users rows for device_ids: qa-lifetime-*, qa-monthly-*, qa-annual-*, qa-dur-*, qa-idempotent, qa-audit-*, qa-conf-*, qa-tier-*, qa-auth-*, qa-ct, qa-sec003-<uuid>, f47e5c3e-...-cfebf, and qa-üñïçødé-🔒. All rows have dev_grant=true. TestPostCleanup.test_purge_dev_grant_artifacts deletes them at end (verified: 0 rows remain). Also cleans /api/devices/register entries for the two devices that needed a JWT (qa-lifetime-2 and the SEC-003 device).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "IRONLOCK_DEBUG_TOKEN and IRONLOCK_ENFORCE_PREMIUM are both left at production defaults (empty, false). If future tests need either enabled, follow the class-fixture pattern in test_debug_grant_premium.py (_set_env_key + _restart_backend, revert on teardown). Note: the endpoint's response `current_period_end` uses server.iso() which appends '+00:00' (not Z) — tests must .replace('Z','+00:00') defensively before datetime.fromisoformat when parsing. Also note: `duration_days=0` maps to 30 days (default) not 1 due to Python truthiness on `x or 30`; behaviorally safe but worth remembering when writing assertions."
+}
