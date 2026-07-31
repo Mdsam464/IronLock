@@ -27,6 +27,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, Stack, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import * as Localization from "expo-localization";
 
 import { colors, typography, space, radii } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
@@ -55,6 +56,31 @@ type Plan = {
 
 const TIER_ORDER: TierKey[] = ["annual", "monthly", "lifetime"];
 
+// Auto-detect the user's currency from device locale/region. Indian users
+// see INR, everyone else sees USD. This is a display-only default — the
+// actual charge amount always comes from Play Store's live localized price
+// (see fetchLivePrices in iap.ts).
+function detectCurrency(): "inr" | "usd" {
+  try {
+    const locales = Localization.getLocales?.() ?? [];
+    const regionCode: string | undefined =
+      locales[0]?.regionCode ||
+      (Localization as any).region ||
+      undefined;
+    const currencyCode: string | undefined =
+      locales[0]?.currencyCode ||
+      (Localization as any).currency ||
+      undefined;
+    if (
+      (regionCode && regionCode.toUpperCase() === "IN") ||
+      (currencyCode && currencyCode.toUpperCase() === "INR")
+    ) {
+      return "inr";
+    }
+  } catch { /* fall through to default */ }
+  return "usd";
+}
+
 // Play Store product IDs must match the backend PRICING dict / iap.ts.
 // Duplicated here (small) so we can look up live prices per tier without an
 // extra import cycle.
@@ -73,7 +99,9 @@ const PROMISES = [
 
 export default function PaywallScreen() {
   const router = useRouter();
-  const [currency, setCurrency] = useState<"usd" | "inr">("usd");
+  // Auto-detected once on mount from device locale. No user toggle — the UI
+  // shows exactly one currency based on where the device is registered.
+  const [currency] = useState<"usd" | "inr">(() => detectCurrency());
   const [plans, setPlans] = useState<Plan[]>([]);
   const [selected, setSelected] = useState<TierKey>("annual");
   const [loading, setLoading] = useState(true);
@@ -290,23 +318,10 @@ export default function PaywallScreen() {
             ))}
           </View>
 
-          {/* Currency toggle */}
-          <View style={styles.currencyRow}>
-            <Pressable
-              onPress={() => setCurrency("usd")}
-              style={[styles.currencyPill, currency === "usd" && styles.currencyPillActive]}
-              testID="paywall-currency-usd"
-            >
-              <Text style={[styles.currencyText, currency === "usd" && styles.currencyTextActive]}>USD</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => setCurrency("inr")}
-              style={[styles.currencyPill, currency === "inr" && styles.currencyPillActive]}
-              testID="paywall-currency-inr"
-            >
-              <Text style={[styles.currencyText, currency === "inr" && styles.currencyTextActive]}>INR</Text>
-            </Pressable>
-          </View>
+          {/* Currency toggle removed — auto-detected from device locale.
+              Indian users see INR, everyone else sees USD. On real devices
+              the live Play Store price (already in local currency) further
+              overrides the display, so this is a fallback-only default. */}
 
           {/* Tier cards */}
           {loading ? (
