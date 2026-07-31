@@ -37,6 +37,8 @@ import {
   purchaseTier,
   restorePurchases,
   finishPurchase,
+  fetchLivePrices,
+  type LivePrice,
   type TierKey,
 } from "@/src/lib/iap";
 
@@ -52,6 +54,15 @@ type Plan = {
 };
 
 const TIER_ORDER: TierKey[] = ["annual", "monthly", "lifetime"];
+
+// Play Store product IDs must match the backend PRICING dict / iap.ts.
+// Duplicated here (small) so we can look up live prices per tier without an
+// extra import cycle.
+const TIER_TO_PRODUCT_ID: Record<TierKey, string> = {
+  monthly: "ironlock_monthly",
+  annual: "ironlock_annual",
+  lifetime: "ironlock_lifetime",
+};
 
 const PROMISES = [
   "Block social media, adult content & any distracting app",
@@ -70,6 +81,10 @@ export default function PaywallScreen() {
   const [busyLabel, setBusyLabel] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [iapReason, setIapReason] = useState<string | null>(null);
+  // Live prices fetched straight from Google Play. When present, these
+  // override the backend PRICING display so the paywall always mirrors the
+  // Play checkout sheet (single source of truth = Play Console).
+  const [livePrices, setLivePrices] = useState<Record<string, LivePrice>>({});
 
   useEffect(() => {
     analytics.logEvent("paywall_shown");
@@ -101,6 +116,20 @@ export default function PaywallScreen() {
       const av = await checkIAPAvailable();
       if (!av.available) setIapReason(av.reason);
     })();
+  }, []);
+
+  // Live Play Store prices (best-effort). If Play returns a price, it wins
+  // over the backend PRICING dict. Falls back silently on iOS / preview /
+  // non-Play devices where fetchLivePrices() returns {}.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const live = await fetchLivePrices();
+        if (!cancelled) setLivePrices(live);
+      } catch { /* keep backend fallback */ }
+    })();
+    return () => { cancelled = true; };
   }, []);
 
   // Block Android hardware back — force user to purchase, restore, or exit app.
@@ -286,6 +315,18 @@ export default function PaywallScreen() {
             <View style={styles.tiers}>
               {plans.map((pl) => {
                 const active = selected === pl.tier;
+                // Prefer Google Play's live formatted price when we have it —
+                // that's the number the user will actually see on the Play
+                // checkout sheet. Falls back to the backend-provided display
+                // (used in Expo Go / iOS / when Play SKU cache is cold).
+                const live = livePrices[TIER_TO_PRODUCT_ID[pl.tier]];
+                const priceDisplay = live?.display || pl.amount_display;
+                // Rebuild trial copy from live price when possible so the "1
+                // month free, then ₹999/year" string never drifts from Play.
+                const trialCopy =
+                  pl.tier === "annual" && live?.display
+                    ? `1 month free, then ${live.display}/year`
+                    : pl.trial_copy;
                 return (
                   <Pressable
                     key={pl.tier}
@@ -302,11 +343,11 @@ export default function PaywallScreen() {
                       )}
                     </View>
                     <View style={styles.tierPriceRow}>
-                      <Text style={styles.tierPrice}>{pl.amount_display}</Text>
+                      <Text style={styles.tierPrice}>{priceDisplay}</Text>
                       <Text style={styles.tierBilling}>{" " + pl.billing}</Text>
                     </View>
-                    {!!pl.trial_copy && (
-                      <Text style={styles.trialCopy}>{pl.trial_copy}</Text>
+                    {!!trialCopy && (
+                      <Text style={styles.trialCopy}>{trialCopy}</Text>
                     )}
                     <View
                       style={[styles.radio, active && styles.radioActive]}

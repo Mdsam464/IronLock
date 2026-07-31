@@ -62,6 +62,153 @@ export async function fetchProducts(productIds: string[]): Promise<any[]> {
   }
 }
 
+/**
+ * Live-price entry pulled straight from Google Play for the current device.
+ * `display` is the locale-formatted string (e.g. "₹999.00" or "$49.99")
+ * — this is the source of truth we render on the paywall so what the user
+ * sees matches the Play checkout sheet exactly.
+ *
+ * `trialDays` is parsed for subscriptions when Play returns an intro/free
+ * pricing phase (billingPeriod ISO-8601 like "P30D" or "P1M").
+ */
+export type LivePrice = {
+  productId: string;
+  display: string;
+  amountMicros?: number;
+  currency?: string;
+  trialDays?: number;
+  isSubscription: boolean;
+};
+
+function parseIsoDurationToDays(iso?: string): number | undefined {
+  if (!iso || typeof iso !== "string") return undefined;
+  // Accepts P30D, P1M, P1Y, P1W. Anything else → undefined.
+  const m = iso.match(/^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)W)?(?:(\d+)D)?$/);
+  if (!m) return undefined;
+  const y = parseInt(m[1] || "0", 10);
+  const mo = parseInt(m[2] || "0", 10);
+  const w = parseInt(m[3] || "0", 10);
+  const d = parseInt(m[4] || "0", 10);
+  return y * 365 + mo * 30 + w * 7 + d;
+}
+
+function extractLivePrice(product: any): LivePrice | null {
+  if (!product) return null;
+  const productId: string | undefined = product.productId || product.id;
+  if (!productId) return null;
+
+  // ----- Subscription (Play Billing v5) -----
+  // product.subscriptionOfferDetails: [{ basePlanId, offerId, pricingPhases: { pricingPhaseList: [...] } }]
+  const offers = product.subscriptionOfferDetails || product.subscriptionOfferDetailsAndroid;
+  if (Array.isArray(offers) && offers.length > 0) {
+    // Prefer an offer that includes a free-trial phase (priceAmountMicros=0),
+    // otherwise take the first offer (base plan).
+    let chosen = offers[0];
+    let trialDays: number | undefined = undefined;
+    for (const off of offers) {
+      const phases = off?.pricingPhases?.pricingPhaseList || off?.pricingPhases || [];
+      if (!Array.isArray(phases)) continue;
+      const freePhase = phases.find((p: any) => Number(p?.priceAmountMicros ?? p?.formattedPrice ?? -1) === 0);
+      if (freePhase) {
+        chosen = off;
+        trialDays = parseIsoDurationToDays(freePhase.billingPeriod || freePhase.billingPeriodAndroid);
+        break;
+      }
+    }
+    const phases = chosen?.pricingPhases?.pricingPhaseList || chosen?.pricingPhases || [];
+    const paidPhase = Array.isArray(phases)
+      ? phases.find((p: any) => Number(p?.priceAmountMicros ?? -1) > 0)
+      : undefined;
+    const displayPhase = paidPhase || (Array.isArray(phases) ? phases[phases.length - 1] : undefined);
+    const display: string | undefined = displayPhase?.formattedPrice;
+    if (!display) return null;
+    return {
+      productId,
+      display,
+      amountMicros: Number(displayPhase?.priceAmountMicros) || undefined,
+      currency: displayPhase?.priceCurrencyCode,
+      trialDays,
+      isSubscription: true,
+    };
+  }
+
+  // ----- One-time in-app (lifetime) -----
+  const oneTime = product.oneTimePurchaseOfferDetails || product.oneTimePurchaseOfferDetailsAndroid;
+  if (oneTime) {
+    return {
+      productId,
+      display: oneTime.formattedPrice,
+      amountMicros: Number(oneTime.priceAmountMicros) || undefined,
+      currency: oneTime.priceCurrencyCode,
+      isSubscription: false,
+    };
+  }
+
+  // ----- Fallback fields (older expo-iap shapes) -----
+  const display: string | undefined =
+    product.localizedPrice || product.price_string || product.formattedPrice || product.price;
+  if (display) {
+    return {
+      productId,
+      display,
+      currency: product.currency || product.priceCurrencyCode,
+      isSubscription: false,
+    };
+  }
+  return null;
+}
+
+/**
+ * Fetch the CURRENT Play Store prices for our three SKUs. Returns a map
+ * keyed by product_id → LivePrice. Returns {} if IAP unavailable (preview,
+ * iOS, sideload without Play, etc.), in which case callers should fall
+ * back to the backend PRICING dict.
+ */
+export async function fetchLivePrices(): Promise<Record<string, LivePrice>> {
+  const iap = await loadIap();
+  if (!iap) return {};
+  try {
+    // Some expo-iap versions require connection init first.
+    const conn = (iap as any).initConnection;
+    if (typeof conn === "function") {
+      try { await conn(); } catch {}
+    }
+  } catch {}
+  const subsIds = [PRODUCT_IDS.monthly, PRODUCT_IDS.annual];
+  const inappIds = [PRODUCT_IDS.lifetime];
+  const collected: any[] = [];
+  const iapAny = (await loadIap()) as any;
+  // Try typed fetches first (v4 API).
+  try {
+    if (typeof iapAny.fetchProducts === "function") {
+      const s = await iapAny.fetchProducts({ skus: subsIds, type: "subs" });
+      if (Array.isArray(s)) collected.push(...s);
+      const i = await iapAny.fetchProducts({ skus: inappIds, type: "inapp" });
+      if (Array.isArray(i)) collected.push(...i);
+    }
+  } catch {}
+  // Legacy fallback: unified getProducts / getSubscriptions.
+  if (collected.length === 0) {
+    try {
+      if (typeof iapAny.getSubscriptions === "function") {
+        const s = await iapAny.getSubscriptions(subsIds);
+        if (Array.isArray(s)) collected.push(...s);
+      }
+      if (typeof iapAny.getProducts === "function") {
+        const i = await iapAny.getProducts(inappIds);
+        if (Array.isArray(i)) collected.push(...i);
+      }
+    } catch {}
+  }
+
+  const out: Record<string, LivePrice> = {};
+  for (const p of collected) {
+    const lp = extractLivePrice(p);
+    if (lp) out[lp.productId] = lp;
+  }
+  return out;
+}
+
 export type PurchaseResult = {
   ok: boolean;
   productId?: string;

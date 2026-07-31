@@ -77,8 +77,8 @@ class TestPricingINR:
         assert m["amount_display"] == "₹99"
 
         a = _find(plans, "annual")
-        assert a["amount_minor"] == 59900
-        assert a["amount_display"] == "₹599"
+        assert a["amount_minor"] == 99900
+        assert a["amount_display"] == "₹999"
 
         l = _find(plans, "lifetime")
         assert l["amount_minor"] == 999900
@@ -87,7 +87,7 @@ class TestPricingINR:
     def test_annual_trial_copy_inr(self):
         a = _find(_get("inr")["plans"], "annual")
         assert a.get("trial_days") == 30
-        assert a.get("trial_copy") == "1 month free, then ₹599/year"
+        assert a.get("trial_copy") == "1 month free, then ₹999/year"
         assert a.get("badge") == "Save 50% · 1 month free"
 
 
