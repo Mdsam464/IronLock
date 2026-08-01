@@ -160,18 +160,49 @@ export default function PaywallScreen() {
     return () => { cancelled = true; };
   }, []);
 
-  // Block Android hardware back — force user to purchase, restore, or exit app.
+  // Google Play Subscriptions Policy requires a clearly visible dismiss
+  // option on paywalls that hard-gate the app. The X button in the header
+  // and the hardware back button both trigger this same confirmation flow:
+  // acknowledge that a subscription is required, then either stay on the
+  // paywall or exit the app. Never a silent block — that gets flagged as
+  // "Unclear or invisible dismiss button" during Play review.
+  const confirmDismiss = useCallback(() => {
+    analytics.logEvent("paywall_dismiss_prompted");
+    Alert.alert(
+      "Subscription required",
+      "IronLock needs an active subscription to work. You can choose a plan above, or close the app.",
+      [
+        {
+          text: "Close app",
+          style: "destructive",
+          onPress: () => {
+            analytics.logEvent("paywall_dismissed_exit");
+            if (Platform.OS === "android") {
+              try { BackHandler.exitApp(); } catch { /* noop */ }
+            }
+          },
+        },
+        {
+          text: "See plans",
+          style: "cancel",
+          onPress: () => analytics.logEvent("paywall_dismissed_stay"),
+        },
+      ],
+      { cancelable: true },
+    );
+  }, []);
+
+  // Android hardware back — surface the same dismiss dialog rather than
+  // silently trapping the user (Play policy compliance).
   useFocusEffect(
     useCallback(() => {
       const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-        analytics.logEvent("paywall_back_blocked");
-        // Return true = we handled it; system's default (go back) will not fire.
-        // The app stays on paywall. User must tap Continue with a purchase, or
-        // long-press Home / swipe up to exit — which is intentional.
-        return true;
+        analytics.logEvent("paywall_back_pressed");
+        confirmDismiss();
+        return true; // we handled it — the dialog is now on screen
       });
       return () => sub.remove();
-    }, []),
+    }, [confirmDismiss]),
   );
 
   // Silent premium status check on mount — if user has an active subscription
@@ -293,10 +324,37 @@ export default function PaywallScreen() {
         }}
       />
       <SafeAreaView style={styles.root} edges={["top", "bottom"]}>
+        {/* Close button — Play Store Subscriptions policy requires a
+            clearly visible dismiss control. Tapping it opens a confirmation
+            dialog that lets the user either stay on the paywall or exit the
+            app. Positioned in the top-right corner with a generous hitSlop
+            so it's easy to tap on any screen size. */}
+        <Pressable
+          onPress={confirmDismiss}
+          hitSlop={20}
+          style={styles.closeBtn}
+          accessibilityLabel="Close paywall"
+          accessibilityRole="button"
+          testID="paywall-close-button"
+        >
+          <Ionicons name="close" size={26} color={colors.textPrimary} />
+        </Pressable>
+
         <ScrollView
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
         >
+          {/* Subscription-required banner — makes it unambiguous that this
+              app can only be used with an active subscription. Play policy
+              requires "clear indication to the user that a subscription is
+              required" when the app is fully paywalled. */}
+          <View style={styles.reqBanner} testID="paywall-subscription-required-banner">
+            <Ionicons name="information-circle" size={16} color={colors.brand} />
+            <Text style={styles.reqBannerText}>
+              A subscription is required to use IronLock
+            </Text>
+          </View>
+
           {/* Hero */}
           <View style={styles.hero}>
             <View style={styles.iconWrap}>
@@ -418,6 +476,44 @@ export default function PaywallScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
+  // Dismiss (X) button — absolute so it floats above the ScrollView but stays
+  // inside the SafeAreaView. 44px hit target satisfies iOS/Android a11y.
+  closeBtn: {
+    position: "absolute",
+    top: Platform.select({ ios: 8, android: 12, default: 12 }),
+    right: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 10,
+  },
+  // "Subscription required" banner — sits at the very top of the scroll,
+  // uses brand-tinted background so it reads as informational, not error.
+  reqBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    alignSelf: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    backgroundColor: colors.brand + "14",
+    borderWidth: 1,
+    borderColor: colors.brand + "33",
+    marginTop: space.md,
+    marginBottom: space.sm,
+  },
+  reqBannerText: {
+    ...typography.caption,
+    color: colors.brand,
+    fontWeight: "700",
+    letterSpacing: 0.3,
+  },
   scroll: { paddingHorizontal: space.xl, paddingBottom: space.xxl },
   hero: { alignItems: "center", paddingTop: space.xl, paddingBottom: space.lg },
   iconWrap: {
