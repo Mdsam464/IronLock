@@ -2,7 +2,7 @@
 import { Alert, Linking, Platform } from "react-native";
 import Constants from "expo-constants";
 
-export const SUPPORT_EMAIL = "touchstonelabs1@gmail.com";
+export const SUPPORT_EMAIL = "contactus@touchstonelabs.ai";
 
 interface OpenSupportOpts {
   subject?: string;
