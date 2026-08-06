@@ -150,26 +150,40 @@ function withIronLockManifest(config) {
     upsertMeta("firebase_analytics_collection_deactivated", "false", false);
 
     //   c) Firebase Messaging meta-data collisions. `expo-notifications`
-    //      injects these entries (channel_id + notification color) but
-    //      `@react-native-firebase/messaging`'s manifest also declares them
-    //      with different values. Force `tools:replace` on whatever
-    //      attribute they use so ours (from expo-notifications) wins.
-    const fcmMetaAttrs = {
-      // meta-data name -> attribute that carries the value
-      "com.google.firebase.messaging.default_notification_channel_id": "android:value",
-      "com.google.firebase.messaging.default_notification_color": "android:resource",
-      "com.google.firebase.messaging.default_notification_icon": "android:resource",
-    };
-    for (const [metaName, attrName] of Object.entries(fcmMetaAttrs)) {
+    //      writes default_notification_channel_id + default_notification_color
+    //      but `@react-native-firebase/messaging`'s AAR ships different values.
+    //      Expo's config-plugins run LIFO — we cannot guarantee expo-notifications
+    //      has run before us. So write the entries ourselves with tools:replace
+    //      baked in. If expo-notifications runs after us and finds one already
+    //      present it typically merges/updates the value but our tools:replace
+    //      attribute is preserved. Otherwise we win outright.
+    const upsertMetaWithReplace = (name, attrKey, attrValue) => {
+      const attrs = {
+        "android:name": name,
+        [attrKey]: attrValue,
+        "tools:replace": attrKey,
+      };
       const existing = mainApp["meta-data"].find(
-        (m) => m.$ && m.$["android:name"] === metaName,
+        (m) => m.$ && m.$["android:name"] === name,
       );
       if (existing) {
-        // Only tag with tools:replace — do NOT clobber the value
-        // that expo-notifications carefully set.
-        existing.$["tools:replace"] = attrName;
+        delete existing.$["android:value"];
+        delete existing.$["android:resource"];
+        Object.assign(existing.$, attrs);
+      } else {
+        mainApp["meta-data"].push({ $: attrs });
       }
-    }
+    };
+    upsertMetaWithReplace(
+      "com.google.firebase.messaging.default_notification_channel_id",
+      "android:value",
+      "default",
+    );
+    upsertMetaWithReplace(
+      "com.google.firebase.messaging.default_notification_color",
+      "android:resource",
+      "@color/notification_icon_color",
+    );
 
     // 4. Overlay activity
     mainApp.activity = mainApp.activity || [];
@@ -332,5 +346,69 @@ module.exports = function withIronLockNative(config) {
   config = withIronLockStrings(config);
   config = withIronLockMainApplication(config);
   config = withIronLockSources(config);
+  config = withIronLockManifestPostPatch(config);
   return config;
 };
+
+/**
+ * Belt-and-suspenders: after ALL withAndroidManifest mods (including
+ * expo-notifications) have already serialized to android/app/src/main/AndroidManifest.xml,
+ * open the file and text-patch it to guarantee:
+ *   1. xmlns:tools namespace on <manifest>
+ *   2. tools:replace on the two Firebase Messaging meta-data entries
+ *      that collide with @react-native-firebase/messaging's AAR.
+ *
+ * This runs as a withDangerousMod which fires after the manifest-writer,
+ * so no matter which plugin (us or expo-notifications) wrote the entry
+ * last, we always end up with the correct tools:replace attribute.
+ */
+function withIronLockManifestPostPatch(config) {
+  return withDangerousMod(config, [
+    "android",
+    (cfg) => {
+      const manifestPath = path.join(
+        cfg.modRequest.platformProjectRoot,
+        "app", "src", "main", "AndroidManifest.xml",
+      );
+      if (!fs.existsSync(manifestPath)) return cfg;
+
+      let xml = fs.readFileSync(manifestPath, "utf8");
+
+      // 1) Ensure xmlns:tools declared on <manifest ...>
+      if (!/xmlns:tools=/.test(xml)) {
+        xml = xml.replace(
+          /<manifest\s/,
+          '<manifest xmlns:tools="http://schemas.android.com/tools" ',
+        );
+      }
+
+      // 2) For each colliding Firebase Messaging meta-data, add
+      //    tools:replace on the correct attribute if missing.
+      const patches = [
+        {
+          name: "com.google.firebase.messaging.default_notification_channel_id",
+          attr: "android:value",
+        },
+        {
+          name: "com.google.firebase.messaging.default_notification_color",
+          attr: "android:resource",
+        },
+      ];
+      for (const { name, attr } of patches) {
+        // Match a <meta-data ...android:name="NAME".../> tag.
+        // Use non-greedy [^>]*? so we don't accidentally swallow the "/" of "/>".
+        const re = new RegExp(
+          `(<meta-data\\b[^>]*?android:name="${name.replace(/\./g, "\\.")}"[^>]*?)(\\s*/?>)`,
+          "g",
+        );
+        xml = xml.replace(re, (_m, open, close) => {
+          if (/tools:replace=/.test(open)) return open + close; // already patched
+          return open + ` tools:replace="${attr}"` + close;
+        });
+      }
+
+      fs.writeFileSync(manifestPath, xml, "utf8");
+      return cfg;
+    },
+  ]);
+}
