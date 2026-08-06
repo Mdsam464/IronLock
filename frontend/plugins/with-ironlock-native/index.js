@@ -126,17 +126,28 @@ function withIronLockManifest(config) {
         $: { "android:name": adIdPerm, "tools:node": "remove" },
       });
     }
-    //   b) Add meta-data flags to disable AAID + ad personalization signals
+    //   b) Add meta-data flags to disable AAID + ad personalization signals.
+    //      Firebase Analytics's own manifest sets these to "true" — we must
+    //      use tools:replace to win the manifest merger.
     mainApp["meta-data"] = mainApp["meta-data"] || [];
-    const addMeta = (name, value) => {
-      if (!mainApp["meta-data"].find((m) => m.$ && m.$["android:name"] === name)) {
-        mainApp["meta-data"].push({ $: { "android:name": name, "android:value": value } });
+    const upsertMeta = (name, value, replaceValue = true) => {
+      const existing = mainApp["meta-data"].find(
+        (m) => m.$ && m.$["android:name"] === name,
+      );
+      const attrs = { "android:name": name, "android:value": value };
+      if (replaceValue) attrs["tools:replace"] = "android:value";
+      if (existing) {
+        Object.assign(existing.$, attrs);
+      } else {
+        mainApp["meta-data"].push({ $: attrs });
       }
     };
-    addMeta("google_analytics_adid_collection_enabled", "false");
-    addMeta("google_analytics_default_allow_ad_personalization_signals", "false");
-    addMeta("google_analytics_default_allow_ad_user_data", "false");
-    addMeta("firebase_analytics_collection_deactivated", "false");
+    upsertMeta("google_analytics_adid_collection_enabled", "false");
+    upsertMeta("google_analytics_default_allow_ad_personalization_signals", "false");
+    upsertMeta("google_analytics_default_allow_ad_user_data", "false");
+    // firebase_analytics_collection_deactivated defaults to false; only
+    // present as an explicit signal to reviewers. No merge collision.
+    upsertMeta("firebase_analytics_collection_deactivated", "false", false);
 
     // 4. Overlay activity
     mainApp.activity = mainApp.activity || [];
