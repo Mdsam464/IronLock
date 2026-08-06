@@ -89,4 +89,10 @@ credentials.json
 
 # Firebase secrets (must never be committed)
 backend/firebase-admin.json
+# Any Firebase / Google service-account JSON should never be committed —
+# use FIREBASE_ADMIN_CREDENTIALS_B64 (base64 of the JSON) as a secret env var.
+backend/firebase-admin*.json
+backend/**/service-account*.json
+backend/**/*-service-account.json
+backend/**/gcp-*.json
 frontend/google-services.json

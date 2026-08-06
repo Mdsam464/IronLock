@@ -30,6 +30,8 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import logging
 import os
 from pathlib import Path
@@ -51,19 +53,51 @@ _available: bool = False
 _project_id: Optional[str] = None
 
 
-def _resolve_credentials_path() -> Optional[Path]:
-    """Locate the Firebase Admin service-account JSON.
+def _load_credentials() -> Optional[credentials.Certificate]:
+    """Load the Firebase Admin service-account credential.
 
-    We accept either an absolute path (production) or a path relative to the
-    backend/ directory (dev). Returns None if not configured or file missing.
+    Resolution order (highest priority first):
+      1. FIREBASE_ADMIN_CREDENTIALS_B64  — base64-encoded JSON (preferred for
+         production; secrets managers / K8s / Emergent deploy expect single-line
+         env vars).
+      2. FIREBASE_ADMIN_CREDENTIALS_JSON — raw JSON string (works but multi-line
+         env vars can be finicky).
+      3. FIREBASE_ADMIN_CREDENTIALS      — filesystem path (dev-only fallback,
+         relative to backend/ if not absolute). Never commit this file.
+
+    Returns a Certificate or None if not configured / malformed.
     """
-    raw = os.environ.get("FIREBASE_ADMIN_CREDENTIALS")
-    if not raw:
-        return None
-    p = Path(raw)
-    if not p.is_absolute():
-        p = Path(__file__).resolve().parent.parent / raw
-    return p if p.exists() else None
+    # (1) base64-encoded JSON — production secret pattern
+    b64 = os.environ.get("FIREBASE_ADMIN_CREDENTIALS_B64")
+    if b64:
+        try:
+            data = json.loads(base64.b64decode(b64).decode("utf-8"))
+            return credentials.Certificate(data)
+        except Exception as e:  # pragma: no cover
+            log.exception("FIREBASE_ADMIN_CREDENTIALS_B64 decode failed: %s", e)
+            return None
+
+    # (2) raw JSON string in env
+    raw_json = os.environ.get("FIREBASE_ADMIN_CREDENTIALS_JSON")
+    if raw_json:
+        try:
+            data = json.loads(raw_json)
+            return credentials.Certificate(data)
+        except Exception as e:  # pragma: no cover
+            log.exception("FIREBASE_ADMIN_CREDENTIALS_JSON parse failed: %s", e)
+            return None
+
+    # (3) filesystem path fallback (dev)
+    raw_path = os.environ.get("FIREBASE_ADMIN_CREDENTIALS")
+    if raw_path:
+        p = Path(raw_path)
+        if not p.is_absolute():
+            p = Path(__file__).resolve().parent.parent / raw_path
+        if p.exists():
+            return credentials.Certificate(str(p))
+        log.warning("FIREBASE_ADMIN_CREDENTIALS points to missing file: %s", p)
+
+    return None
 
 
 def _init_once() -> None:
@@ -71,10 +105,11 @@ def _init_once() -> None:
     global _available, _project_id
     if _available:
         return
-    creds_path = _resolve_credentials_path()
-    if creds_path is None:
+    cred = _load_credentials()
+    if cred is None:
         log.warning(
-            "FIREBASE_ADMIN_CREDENTIALS not set or file missing — FCM sends disabled."
+            "Firebase Admin credentials not configured "
+            "(FIREBASE_ADMIN_CREDENTIALS_B64 / _JSON / path all empty) — FCM sends disabled."
         )
         return
     try:
@@ -82,7 +117,6 @@ def _init_once() -> None:
         try:
             firebase_admin.get_app()
         except ValueError:
-            cred = credentials.Certificate(str(creds_path))
             firebase_admin.initialize_app(cred)
         _project_id = os.environ.get("FIREBASE_PROJECT_ID")
         _available = True
