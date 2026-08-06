@@ -52,7 +52,6 @@
       ],
       "expo-font",
       "expo-web-browser",
-      "./plugins/with-ironlock-native",
       "expo-iap",
       [
         "@react-native-google-signin/google-signin",
@@ -70,7 +69,8 @@
           "color": "#2E7CF6",
           "defaultChannel": "default"
         }
-      ]
+      ],
+      "./plugins/with-ironlock-native"
     ],
     "experiments": {
       "typedRoutes": true

@@ -149,6 +149,28 @@ function withIronLockManifest(config) {
     // present as an explicit signal to reviewers. No merge collision.
     upsertMeta("firebase_analytics_collection_deactivated", "false", false);
 
+    //   c) Firebase Messaging meta-data collisions. `expo-notifications`
+    //      injects these entries (channel_id + notification color) but
+    //      `@react-native-firebase/messaging`'s manifest also declares them
+    //      with different values. Force `tools:replace` on whatever
+    //      attribute they use so ours (from expo-notifications) wins.
+    const fcmMetaAttrs = {
+      // meta-data name -> attribute that carries the value
+      "com.google.firebase.messaging.default_notification_channel_id": "android:value",
+      "com.google.firebase.messaging.default_notification_color": "android:resource",
+      "com.google.firebase.messaging.default_notification_icon": "android:resource",
+    };
+    for (const [metaName, attrName] of Object.entries(fcmMetaAttrs)) {
+      const existing = mainApp["meta-data"].find(
+        (m) => m.$ && m.$["android:name"] === metaName,
+      );
+      if (existing) {
+        // Only tag with tools:replace — do NOT clobber the value
+        // that expo-notifications carefully set.
+        existing.$["tools:replace"] = attrName;
+      }
+    }
+
     // 4. Overlay activity
     mainApp.activity = mainApp.activity || [];
     const activityExists = mainApp.activity.some(
