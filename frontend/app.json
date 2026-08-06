@@ -30,7 +30,8 @@
         "QUERY_ALL_PACKAGES",
         "BIND_DEVICE_ADMIN",
         "RECEIVE_BOOT_COMPLETED",
-        "PACKAGE_USAGE_STATS"
+        "PACKAGE_USAGE_STATS",
+        "POST_NOTIFICATIONS"
       ]
     },
     "web": {
@@ -61,7 +62,15 @@
       ],
       "@react-native-firebase/app",
       "@react-native-firebase/analytics",
-      "expo-localization"
+      "expo-localization",
+      "@react-native-firebase/messaging",
+      [
+        "expo-notifications",
+        {
+          "color": "#2E7CF6",
+          "defaultChannel": "default"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

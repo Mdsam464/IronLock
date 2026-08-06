@@ -220,4 +220,32 @@ export const api = {
       body: JSON.stringify(body),
       auth: false,
     }),
+
+  // ---- Push notifications ----
+  pushHealth: () =>
+    req<{ fcm_available: boolean }>("/push/health", { auth: false }),
+  pushRegister: (body: { device_id: string; fcm_token: string; platform?: string; topics?: string[] }) =>
+    req<{ registered: boolean; topics_subscribed: string[]; push_settings: PushSettings }>(
+      "/push/register",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  pushTopic: (body: { device_id: string; topic: string; subscribe: boolean }) =>
+    req<{ topic: string; subscribed: boolean; success_count: number; failure_count: number }>(
+      "/push/topic",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  pushSettingsGet: (device_id: string) =>
+    req<{ push_settings: PushSettings }>(`/push/settings?device_id=${encodeURIComponent(device_id)}`),
+  pushSettingsUpdate: (device_id: string, patch: Partial<PushSettings>) =>
+    req<{ push_settings: PushSettings }>("/push/settings", {
+      method: "POST",
+      body: JSON.stringify({ device_id, ...patch }),
+    }),
+};
+
+export type PushSettings = {
+  lock_reminders: boolean;
+  streak_nudges: boolean;
+  trial_reminders: boolean;
+  promotional: boolean;
 };

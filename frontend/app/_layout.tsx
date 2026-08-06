@@ -1,6 +1,7 @@
-import { Stack, usePathname } from "expo-router";
+import { Stack, usePathname, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
+import { Platform } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
@@ -8,6 +9,12 @@ import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { ErrorBoundary } from "@/src/components/ErrorBoundary";
 import { installCrashHandlers, addBreadcrumb } from "@/src/lib/crash-reporter";
 import { analytics } from "@/src/lib/analytics";
+import {
+  registerPush,
+  subscribeTokenRefresh,
+  subscribeForegroundMessages,
+  maybeShowDeniedNudge,
+} from "@/src/lib/push";
 
 // Install global JS error handlers before ANY other JS runs. This catches
 // uncaught rejections + errors that would otherwise surface in Play Console
@@ -19,6 +26,40 @@ addBreadcrumb("app cold-start");
 // Users opt in via Settings → Contribute anonymous usage data.
 void analytics.initFromConsent();
 
+// --- Expo Notifications module-scope config -------------------------
+// Per Google FCM + expo-notifications best practices, the foreground handler
+// and default Android channel MUST be set at module scope BEFORE any
+// component mounts. Otherwise a push arriving before the channel is created
+// silently plays no sound / has default (Medium) importance.
+//
+// Both calls are safely no-op'd on web where expo-notifications is not
+// available.
+if (Platform.OS !== "web") {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const N = require("expo-notifications");
+    N.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowAlert: true,
+        shouldShowBanner: true,     // SDK 51+: replaces shouldShowAlert on iOS 15+
+        shouldShowList: true,       // SDK 51+: notification-center inclusion
+        shouldPlaySound: true,
+        shouldSetBadge: false,
+      }),
+    });
+    if (Platform.OS === "android") {
+      // MAX importance so notifications heads-up + play sound + wake screen.
+      N.setNotificationChannelAsync("default", {
+        name: "General",
+        importance: N.AndroidImportance?.MAX ?? 5,
+        sound: "default",
+        vibrationPattern: [0, 250, 250, 250],
+        lightColor: "#2E7CF6",
+      }).catch(() => {});
+    }
+  } catch { /* module missing in web preview — ignore */ }
+}
+
 // Keep the native splash visible from cold start until icon fonts register.
 // Required because @expo/vector-icons' componentDidMount fallback fires
 // Font.loadAsync against a broken vendor path if any <Icon> mounts before
@@ -28,6 +69,7 @@ SplashScreen.preventAutoHideAsync();
 export default function RootLayout() {
   const [loaded, error] = useIconFonts();
   const pathname = usePathname();
+  const router = useRouter();
 
   useEffect(() => {
     if (loaded || error) {
@@ -44,6 +86,62 @@ export default function RootLayout() {
     analytics.logScreenView(clean);
     addBreadcrumb(`nav ${pathname}`);
   }, [pathname]);
+
+  // --- Push notification bootstrap -------------------------------
+  // Runs once on mount. Requests permission with contextual primer, fetches
+  // the FCM token, registers with the backend, sets up token-refresh and
+  // foreground message handlers, and wires deep-link routing on tap.
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    let unsubTokenRefresh = () => {};
+    let unsubForeground = () => {};
+    let unsubTap: { remove: () => void } | null = null;
+
+    (async () => {
+      try {
+        // Fire and forget — primer + registration. Never blocks app boot.
+        await registerPush();
+        unsubTokenRefresh = subscribeTokenRefresh();
+        unsubForeground = subscribeForegroundMessages();
+        // Weekly nudge if permission is permanently denied.
+        await maybeShowDeniedNudge();
+      } catch (e) {
+        addBreadcrumb(`push bootstrap failed: ${String(e).slice(0, 60)}`);
+      }
+
+      // --- Tap handling ---------------------------------------------
+      // When the user taps a notification (foreground / background / cold
+      // start), expo-notifications delivers the payload. We look for a
+      // `deeplink` key in data.* and router.push() it.
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const N = require("expo-notifications");
+        unsubTap = N.addNotificationResponseReceivedListener((response: any) => {
+          const data = response?.notification?.request?.content?.data || {};
+          const url: string | undefined = data.deeplink || data.action_url;
+          if (!url) return;
+          try {
+            if (url.startsWith("/")) router.push(url as any);
+          } catch { /* invalid path — ignore */ }
+        });
+        // Cold-start check: user tapped notification while app was killed.
+        N.getLastNotificationResponseAsync?.().then((response: any) => {
+          if (!response) return;
+          const data = response?.notification?.request?.content?.data || {};
+          const url: string | undefined = data.deeplink || data.action_url;
+          if (url && url.startsWith("/")) {
+            try { router.push(url as any); } catch { /* noop */ }
+          }
+        });
+      } catch { /* expo-notifications missing on web */ }
+    })();
+
+    return () => {
+      try { unsubTokenRefresh(); } catch { /* noop */ }
+      try { unsubForeground(); } catch { /* noop */ }
+      try { unsubTap?.remove(); } catch { /* noop */ }
+    };
+  }, [router]);
 
   // If the CDN is unreachable we fall through on error rather than wedging
   // the app — icons will tofu, but the app still boots.

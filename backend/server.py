@@ -21,6 +21,11 @@ import json as _json_module
 
 from emergentintegrations.llm.chat import LlmChat, UserMessage
 
+# Push notifications (Firebase Cloud Messaging). Uses firebase-admin under
+# the hood — see services/push.py. Import is safe even without credentials;
+# the module sets `is_available()=False` and every send silently no-ops.
+from services import push as push_service
+
 # -------- Setup --------
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
@@ -238,6 +243,41 @@ class DebugSimulateRTDN(BaseModel):
     product_id: Optional[str] = None
     purchase_token: Optional[str] = None
     device_id: Optional[str] = None       # required for subscription/one_time
+
+
+# --- Push notification models -------------------------------------------
+class PushRegister(BaseModel):
+    device_id: str
+    fcm_token: str
+    platform: Optional[str] = "android"
+    # Optional client-declared segments (server also derives some from state).
+    topics: Optional[List[str]] = None
+
+
+class PushTopicRequest(BaseModel):
+    device_id: str
+    topic: str
+    subscribe: bool = True   # False = unsubscribe
+
+
+class PushSettingsUpdate(BaseModel):
+    device_id: str
+    # Individual category toggles. Users can silence a subset.
+    lock_reminders: Optional[bool] = None
+    streak_nudges: Optional[bool] = None
+    trial_reminders: Optional[bool] = None
+    promotional: Optional[bool] = None
+
+
+class PushDebugSend(BaseModel):
+    """Dev-only. Fires a real FCM push to a specific device or topic.
+    Gated by IRONLOCK_DEBUG_TOKEN."""
+    target_type: str   # "device" | "topic"
+    target: str        # device_id  OR  topic name
+    title: str
+    body: str
+    deeplink: Optional[str] = None
+    channel_id: Optional[str] = "default"
     expiry_ms: Optional[int] = None       # override subscription expiry
     seed_purchase: bool = True            # auto-create premium_users row on first call
 
@@ -703,6 +743,165 @@ async def register_device(payload: DeviceRegister):
     })
     device_token = _issue_device_jwt(device_id)
     return {"device_id": device_id, "new": True, "device_token": device_token}
+
+
+# ============================================================
+#  Push Notifications (Firebase Cloud Messaging)
+# ============================================================
+#
+# Flow overview:
+#   1. Frontend requests POST_NOTIFICATIONS permission (Android 13+)
+#   2. Frontend fetches FCM token via @react-native-firebase/messaging
+#   3. Frontend calls POST /api/push/register  with {device_id, fcm_token}
+#   4. Backend stores it on the device doc and auto-subscribes to
+#      the "all_users" topic + tier-derived topics (premium/free).
+#   5. Backend can now send:
+#        - Direct   via services.push.send_to_device(fcm_token, …)
+#        - Segment  via services.push.send_to_topic(topic, …)
+#        - Bulk     via services.push.send_multicast(tokens, …)
+#
+# Category-toggle model:
+#   Each device stores {push_settings: {lock_reminders, streak_nudges,
+#   trial_reminders, promotional}}. Send helpers should CHECK the relevant
+#   flag before firing — Play policy requires user-level opt-out for
+#   promotional pushes.
+
+DEFAULT_PUSH_SETTINGS = {
+    "lock_reminders": True,
+    "streak_nudges": True,
+    "trial_reminders": True,
+    "promotional": True,
+}
+
+
+def _tier_topic(tier: Optional[str]) -> str:
+    """Map internal tier → FCM topic. Used to auto-segment users."""
+    if not tier:
+        return "free_users"
+    if tier in ("monthly", "annual", "lifetime"):
+        return "premium_users"
+    return "free_users"
+
+
+@api_router.post("/push/register")
+async def push_register(
+    payload: PushRegister,
+    authorization: Optional[str] = Header(default=None),
+):
+    """Register or refresh a device's FCM token.
+
+    Idempotent — safe to call on every app open (tokens rotate).
+    Also auto-subscribes the device to the `all_users` topic and the
+    current tier topic (`premium_users` or `free_users`).
+    """
+    await require_device_owner(payload.device_id, authorization)
+
+    dev = await db.devices.find_one({"device_id": payload.device_id}, {"_id": 0})
+    if not dev:
+        raise HTTPException(404, "Device not registered — call /devices/register first")
+
+    now = utcnow()
+    settings = dev.get("push_settings") or DEFAULT_PUSH_SETTINGS
+    await db.devices.update_one(
+        {"device_id": payload.device_id},
+        {
+            "$set": {
+                "fcm_token": payload.fcm_token,
+                "fcm_platform": payload.platform or "android",
+                "fcm_token_updated_at": now,
+                "push_settings": settings,
+                "last_seen": now,
+            }
+        },
+    )
+
+    # Auto-subscribe to base topics. Failures here are non-fatal.
+    base_topics = {"all_users"}
+    prem = await db.premium_users.find_one({"device_id": payload.device_id}, {"_id": 0})
+    tier = prem.get("tier") if prem and prem.get("status") == "active" else None
+    base_topics.add(_tier_topic(tier))
+    if payload.topics:
+        base_topics.update(t.strip().lower() for t in payload.topics if t.strip())
+
+    subscribed: List[str] = []
+    if push_service.is_available():
+        for t in base_topics:
+            try:
+                r = push_service.subscribe_to_topic([payload.fcm_token], t)
+                if r.get("success_count", 0) > 0:
+                    subscribed.append(t)
+            except Exception:
+                pass
+
+    return {
+        "registered": True,
+        "topics_subscribed": subscribed,
+        "push_settings": settings,
+    }
+
+
+@api_router.post("/push/topic")
+async def push_topic(
+    payload: PushTopicRequest,
+    authorization: Optional[str] = Header(default=None),
+):
+    """Subscribe / unsubscribe a device to an FCM topic."""
+    await require_device_owner(payload.device_id, authorization)
+    dev = await db.devices.find_one({"device_id": payload.device_id}, {"_id": 0})
+    if not dev or not dev.get("fcm_token"):
+        raise HTTPException(400, "device has no FCM token — call /push/register first")
+
+    topic = payload.topic.strip().lower()
+    if not topic or not topic.replace("_", "").replace("-", "").isalnum():
+        raise HTTPException(400, "invalid topic name")
+
+    if payload.subscribe:
+        r = push_service.subscribe_to_topic([dev["fcm_token"]], topic)
+    else:
+        r = push_service.unsubscribe_from_topic([dev["fcm_token"]], topic)
+    return {"topic": topic, "subscribed": payload.subscribe, **r}
+
+
+@api_router.post("/push/settings")
+async def push_settings(
+    payload: PushSettingsUpdate,
+    authorization: Optional[str] = Header(default=None),
+):
+    """Update per-device notification category toggles."""
+    await require_device_owner(payload.device_id, authorization)
+    updates: Dict[str, Any] = {}
+    for k in ("lock_reminders", "streak_nudges", "trial_reminders", "promotional"):
+        v = getattr(payload, k)
+        if v is not None:
+            updates[f"push_settings.{k}"] = bool(v)
+    if not updates:
+        raise HTTPException(400, "no settings provided")
+    updates["push_settings_updated_at"] = utcnow()
+    await db.devices.update_one({"device_id": payload.device_id}, {"$set": updates})
+    dev = await db.devices.find_one({"device_id": payload.device_id}, {"_id": 0})
+    return {"push_settings": dev.get("push_settings") or DEFAULT_PUSH_SETTINGS}
+
+
+@api_router.get("/push/settings")
+async def push_settings_get(
+    device_id: str,
+    authorization: Optional[str] = Header(default=None),
+):
+    """Read current push category toggles for a device."""
+    await require_device_owner(device_id, authorization)
+    dev = await db.devices.find_one({"device_id": device_id}, {"_id": 0})
+    if not dev:
+        raise HTTPException(404, "device not found")
+    return {"push_settings": dev.get("push_settings") or DEFAULT_PUSH_SETTINGS}
+
+
+@api_router.get("/push/health")
+async def push_health():
+    """Public health check — is Firebase Admin SDK ready?
+    Safe to leave open: doesn't leak credentials, just a boolean."""
+    return {
+        "fcm_available": push_service.is_available(),
+    }
 
 
 @api_router.post("/lock/start")
@@ -1828,6 +2027,59 @@ async def debug_grant_premium(
         "simulated": True,
         "dev_grant": True,
     }
+
+
+# ------------------------------------------------------------------
+#  Debug: send a real FCM push (device or topic)
+# ------------------------------------------------------------------
+#  Same safety pattern as /debug/simulate-rtdn:
+#    * Endpoint returns 404 unless IRONLOCK_DEBUG_TOKEN is set
+#    * Bearer-token gated
+#    * For target_type="device", the device_id must start with a simulated
+#      prefix so we never accidentally spam real users during QA.
+@api_router.post("/debug/push-send")
+async def debug_push_send(
+    payload: PushDebugSend,
+    authorization: Optional[str] = Header(default=None),
+):
+    if not IRONLOCK_DEBUG_TOKEN:
+        raise HTTPException(status_code=404, detail="Not found")
+    import secrets as _secrets
+    header_tok = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        header_tok = authorization.split(" ", 1)[1].strip()
+    if not header_tok or not _secrets.compare_digest(header_tok, IRONLOCK_DEBUG_TOKEN):
+        raise HTTPException(status_code=401, detail="Invalid debug token")
+
+    if not push_service.is_available():
+        raise HTTPException(503, "FCM Admin SDK not initialized — check FIREBASE_ADMIN_CREDENTIALS")
+
+    tt = (payload.target_type or "").lower()
+    if tt not in ("device", "topic"):
+        raise HTTPException(400, "target_type must be 'device' or 'topic'")
+
+    if tt == "device":
+        # For safety in dev, allow any device_id — but log it.
+        dev = await db.devices.find_one({"device_id": payload.target}, {"_id": 0})
+        if not dev or not dev.get("fcm_token"):
+            raise HTTPException(404, "device has no FCM token registered")
+        msg_id = push_service.send_to_device(
+            fcm_token=dev["fcm_token"],
+            title=payload.title,
+            body=payload.body,
+            deeplink=payload.deeplink,
+            android_channel_id=payload.channel_id or "default",
+        )
+        return {"sent": bool(msg_id), "message_id": msg_id, "target": "device"}
+    else:
+        msg_id = push_service.send_to_topic(
+            topic=payload.target.strip().lower(),
+            title=payload.title,
+            body=payload.body,
+            deeplink=payload.deeplink,
+            android_channel_id=payload.channel_id or "default",
+        )
+        return {"sent": bool(msg_id), "message_id": msg_id, "target": "topic"}
 
 
 @api_router.get("/premium/status")

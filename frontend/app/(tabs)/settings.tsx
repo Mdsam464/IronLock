@@ -11,6 +11,8 @@ import { getOrCreateDeviceId } from "@/src/lib/device";
 import { storage } from "@/src/utils/storage";
 import { signInWithGoogle, signOut, getSession, type Session } from "@/src/lib/auth";
 import { openSupportEmail, SUPPORT_EMAIL } from "@/src/lib/support";
+import { registerPush, getPermissionState, type PermissionState } from "@/src/lib/push";
+import type { PushSettings } from "@/src/lib/api";
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -23,6 +25,21 @@ export default function SettingsScreen() {
   useEffect(() => {
     analytics.hasConsent().then(setAnalyticsEnabled).catch(() => {});
   }, []);
+
+  // --- Push notification state ---
+  const [pushPerm, setPushPerm] = useState<PermissionState>("undetermined");
+  const [pushSettings, setPushSettings] = useState<PushSettings | null>(null);
+  const refreshPushState = useCallback(async () => {
+    try {
+      setPushPerm(await getPermissionState());
+    } catch {}
+    try {
+      const did = await getOrCreateDeviceId();
+      const r = await api.pushSettingsGet(did);
+      setPushSettings(r.push_settings);
+    } catch { /* no server settings yet */ }
+  }, []);
+  useEffect(() => { refreshPushState(); }, [refreshPushState]);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -297,6 +314,95 @@ export default function SettingsScreen() {
         </View>
 
         <View style={styles.section}>
+          <Text style={styles.sectionLabel}>NOTIFICATIONS</Text>
+          <View style={styles.card}>
+            {pushPerm !== "granted" ? (
+              <Pressable
+                style={styles.row}
+                onPress={async () => {
+                  const r = await registerPush();
+                  await refreshPushState();
+                  if (!r.ok && r.reason === "unavailable_in_preview") {
+                    Alert.alert(
+                      "Not available in preview",
+                      "Push notifications only work on a real Android device after publishing.",
+                    );
+                  }
+                }}
+                testID="enable-notifications-button"
+              >
+                <Ionicons name="notifications" size={18} color={colors.brand} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rowLabel}>Enable notifications</Text>
+                  <Text style={styles.rowSub}>
+                    Get lock reminders, streak milestones, and trial alerts.
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+              </Pressable>
+            ) : (
+              <>
+                <ToggleRow
+                  icon="alarm"
+                  label="Lock reminders"
+                  sub="Nudges before / after a scheduled lock."
+                  value={pushSettings?.lock_reminders ?? true}
+                  onChange={async (v) => {
+                    setPushSettings((s) => ({ ...(s ?? {} as PushSettings), lock_reminders: v }));
+                    try {
+                      const did = await getOrCreateDeviceId();
+                      await api.pushSettingsUpdate(did, { lock_reminders: v });
+                    } catch { refreshPushState(); }
+                  }}
+                />
+                <View style={styles.divider} />
+                <ToggleRow
+                  icon="flame"
+                  label="Streak & habit nudges"
+                  sub="Milestones like 7-day streaks."
+                  value={pushSettings?.streak_nudges ?? true}
+                  onChange={async (v) => {
+                    setPushSettings((s) => ({ ...(s ?? {} as PushSettings), streak_nudges: v }));
+                    try {
+                      const did = await getOrCreateDeviceId();
+                      await api.pushSettingsUpdate(did, { streak_nudges: v });
+                    } catch { refreshPushState(); }
+                  }}
+                />
+                <View style={styles.divider} />
+                <ToggleRow
+                  icon="card"
+                  label="Trial & billing"
+                  sub="Trial ending soon, renewal reminders."
+                  value={pushSettings?.trial_reminders ?? true}
+                  onChange={async (v) => {
+                    setPushSettings((s) => ({ ...(s ?? {} as PushSettings), trial_reminders: v }));
+                    try {
+                      const did = await getOrCreateDeviceId();
+                      await api.pushSettingsUpdate(did, { trial_reminders: v });
+                    } catch { refreshPushState(); }
+                  }}
+                />
+                <View style={styles.divider} />
+                <ToggleRow
+                  icon="megaphone"
+                  label="News & updates"
+                  sub="Feature drops, tips, occasional offers."
+                  value={pushSettings?.promotional ?? true}
+                  onChange={async (v) => {
+                    setPushSettings((s) => ({ ...(s ?? {} as PushSettings), promotional: v }));
+                    try {
+                      const did = await getOrCreateDeviceId();
+                      await api.pushSettingsUpdate(did, { promotional: v });
+                    } catch { refreshPushState(); }
+                  }}
+                />
+              </>
+            )}
+          </View>
+        </View>
+
+        <View style={styles.section}>
           <Text style={styles.sectionLabel}>PRIVACY</Text>
           <View style={styles.card}>
             <View style={styles.toggleRow}>
@@ -380,6 +486,39 @@ export default function SettingsScreen() {
         <Text style={styles.footer}>IronLock · v1.0 · Stay the course.</Text>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+// Small internal Switch row. Kept as a plain component so any parent that
+// wants a labeled toggle in Settings can drop it in — no need to duplicate
+// icon + label + Switch styling for every new preference.
+function ToggleRow({
+  icon,
+  label,
+  sub,
+  value,
+  onChange,
+}: {
+  icon: React.ComponentProps<typeof Ionicons>["name"];
+  label: string;
+  sub?: string;
+  value: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <View style={styles.toggleRow}>
+      <Ionicons name={icon} size={18} color={colors.textSecondary} />
+      <View style={{ flex: 1 }}>
+        <Text style={styles.rowLabel}>{label}</Text>
+        {!!sub && <Text style={styles.rowSub}>{sub}</Text>}
+      </View>
+      <Switch
+        value={value}
+        onValueChange={onChange}
+        trackColor={{ false: colors.border, true: colors.brand }}
+        thumbColor="#fff"
+      />
+    </View>
   );
 }
 
