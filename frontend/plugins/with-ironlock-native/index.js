@@ -106,6 +106,38 @@ function withIronLockManifest(config) {
       });
     }
 
+    // 3.5 AD_ID / Advertising ID compliance — disable Firebase/Analytics
+    //     Advertising ID (AAID) collection. This keeps our Play Data Safety
+    //     declaration honest (we do NOT collect AD_ID).
+    //   a) Remove the AD_ID permission that Play Services auto-merges
+    manifest.manifest.$ = manifest.manifest.$ || {};
+    if (!manifest.manifest.$["xmlns:tools"]) {
+      manifest.manifest.$["xmlns:tools"] = "http://schemas.android.com/tools";
+    }
+    const adIdPerm = "com.google.android.gms.permission.AD_ID";
+    if (!manifest.manifest["uses-permission"].find(
+      (u) => u.$["android:name"] === adIdPerm && u.$["tools:node"] === "remove",
+    )) {
+      // strip any existing add of AD_ID first
+      manifest.manifest["uses-permission"] = manifest.manifest["uses-permission"].filter(
+        (u) => u.$["android:name"] !== adIdPerm,
+      );
+      manifest.manifest["uses-permission"].push({
+        $: { "android:name": adIdPerm, "tools:node": "remove" },
+      });
+    }
+    //   b) Add meta-data flags to disable AAID + ad personalization signals
+    mainApp["meta-data"] = mainApp["meta-data"] || [];
+    const addMeta = (name, value) => {
+      if (!mainApp["meta-data"].find((m) => m.$ && m.$["android:name"] === name)) {
+        mainApp["meta-data"].push({ $: { "android:name": name, "android:value": value } });
+      }
+    };
+    addMeta("google_analytics_adid_collection_enabled", "false");
+    addMeta("google_analytics_default_allow_ad_personalization_signals", "false");
+    addMeta("google_analytics_default_allow_ad_user_data", "false");
+    addMeta("firebase_analytics_collection_deactivated", "false");
+
     // 4. Overlay activity
     mainApp.activity = mainApp.activity || [];
     const activityExists = mainApp.activity.some(
