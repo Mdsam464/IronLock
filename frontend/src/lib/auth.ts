@@ -80,6 +80,19 @@ export async function signInWithGoogle(): Promise<Session> {
   const json = await res.json();
   const session: Session = { access_token: json.access_token, user: json.user };
   await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(session));
+
+  // Analytics — alias the anonymous device_id to the Google sub so the
+  // user's history persists across devices / re-installs.
+  try {
+    // Dynamic import to avoid boot-order coupling.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { mixpanel } = require("@/src/lib/mixpanel");
+    if (session.user?.google_sub) {
+      await mixpanel.aliasToGoogle(session.user.google_sub);
+      mixpanel.track("auth_google_linked", { has_email: !!session.user.email });
+      mixpanel.peopleSet({ google_linked: true });
+    }
+  } catch { /* noop */ }
   return session;
 }
 
@@ -113,6 +126,14 @@ export async function signOut(): Promise<void> {
     } catch {}
   }
   await SecureStore.deleteItemAsync(SESSION_KEY);
+
+  // Analytics — reset Mixpanel identity so a new anonymous session starts.
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { mixpanel } = require("@/src/lib/mixpanel");
+    mixpanel.track("auth_signed_out");
+    mixpanel.reset();
+  } catch { /* noop */ }
 }
 
 /** Authorized fetch helper — prepends Bearer token when logged in. */

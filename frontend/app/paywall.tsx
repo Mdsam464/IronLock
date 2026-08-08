@@ -32,6 +32,7 @@ import * as Localization from "expo-localization";
 import { colors, typography, space, radii } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
 import { analytics } from "@/src/lib/analytics";
+import { mixpanel } from "@/src/lib/mixpanel";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import {
   checkIAPAvailable,
@@ -246,6 +247,45 @@ export default function PaywallScreen() {
       });
       await finishPurchase(result.raw);
       analytics.logEvent("paywall_purchase_verified", { tier: selected, verified: !!verify.verified });
+
+      // Mixpanel Revenue Reports — fire $transaction (People.trackCharge)
+      // with the amount in major units. Prefer Play's live price (source of
+      // truth for the actual charge, in micros), fall back to the backend
+      // plan's amount_minor (cents).
+      try {
+        const live = livePrices[TIER_TO_PRODUCT_ID[selected]];
+        const plan = plans.find((p) => p.tier === selected);
+        let amountMajor = 0;
+        let currencyCode = (currency === "inr" ? "INR" : "USD");
+        if (live?.amountMicros && live.amountMicros > 0) {
+          amountMajor = live.amountMicros / 1_000_000;
+          if (live.currency) currencyCode = live.currency.toUpperCase();
+        } else if (plan?.amount_minor && plan.amount_minor > 0) {
+          amountMajor = plan.amount_minor / 100;
+        }
+        if (amountMajor > 0) {
+          mixpanel.charge(amountMajor, {
+            tier: selected,
+            product_id: result.productId!,
+            currency: currencyCode,
+            verified: !!verify.verified,
+          });
+        }
+        // Also fire a normal event so we can build funnels on it (charges
+        // do not surface in Insights the same way as regular events).
+        mixpanel.track("paywall_purchase_completed", {
+          tier: selected,
+          product_id: result.productId!,
+          amount: amountMajor,
+          currency: currencyCode,
+          verified: !!verify.verified,
+        });
+        // Persist tier as a People property for cohort analysis.
+        mixpanel.peopleSet({
+          premium_tier: selected,
+          premium_verified: !!verify.verified,
+        });
+      } catch { /* revenue reporting is best-effort */ }
       Alert.alert(
         "Welcome to IronLock",
         selected === "annual"
@@ -404,7 +444,16 @@ export default function PaywallScreen() {
                   <Pressable
                     key={pl.tier}
                     style={[styles.tierCard, active && styles.tierCardActive]}
-                    onPress={() => setSelected(pl.tier)}
+                    onPress={() => {
+                      setSelected(pl.tier);
+                      // Drop-off signal: track WHICH plan the user last
+                      // considered before quitting the paywall.
+                      mixpanel.track("paywall_plan_selected", {
+                        tier: pl.tier,
+                        price_display: priceDisplay,
+                        currency: currency,
+                      });
+                    }}
                     testID={`paywall-tier-${pl.tier}`}
                   >
                     <View style={styles.tierHeader}>

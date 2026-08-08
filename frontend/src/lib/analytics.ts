@@ -17,6 +17,7 @@
 
 import { Platform } from "react-native";
 import { storage } from "@/src/utils/storage";
+import { mixpanel } from "@/src/lib/mixpanel";
 
 const CONSENT_KEY = "ironlock_analytics_consent";
 
@@ -94,8 +95,10 @@ export const analytics = {
       await storage.setItem(CONSENT_KEY, enabled ? "true" : "false");
     } catch {}
     const mod = getModule();
-    if (!mod) return;
-    try { mod().setAnalyticsCollectionEnabled(enabled); } catch {}
+    if (mod) {
+      try { mod().setAnalyticsCollectionEnabled(enabled); } catch {}
+    }
+    try { mixpanel.setConsent(enabled); } catch {}
   },
 
   /** Read current persisted consent flag (default false = not consented). */
@@ -107,6 +110,8 @@ export const analytics = {
 
   /** Log a custom event. No-ops in Expo Go / web preview OR without consent. */
   logEvent(name: string, params?: EventParams): void {
+    // Mirror to Mixpanel (own consent + init gating inside).
+    try { mixpanel.track(name, params); } catch { /* noop */ }
     const mod = getModule();
     if (!mod) return;
     try {
@@ -116,6 +121,8 @@ export const analytics = {
 
   /** Track a screen view — called from _layout.tsx's route-change effect. */
   logScreenView(screenName: string, screenClass?: string): void {
+    // Mirror to Mixpanel as a generic "screen_view" event with the screen name.
+    try { mixpanel.track("screen_view", { screen: screenName, class: screenClass ?? screenName }); } catch { /* noop */ }
     const mod = getModule();
     if (!mod) return;
     try {
@@ -128,6 +135,10 @@ export const analytics = {
 
   /** User property (avoid PII — Firebase limits: 25 properties, 24-char name, 36-char value). */
   setUserProperty(key: string, value: string | null): void {
+    // Also send to Mixpanel super-properties (People.set for durable ones).
+    try {
+      if (value != null) mixpanel.peopleSet({ [key]: value });
+    } catch { /* noop */ }
     const mod = getModule();
     if (!mod) return;
     try {

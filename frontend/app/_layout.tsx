@@ -1,7 +1,7 @@
 import { Stack, usePathname, useRouter } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect } from "react";
-import { Platform } from "react-native";
+import { useEffect, useRef } from "react";
+import { AppState, Platform } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
@@ -9,6 +9,8 @@ import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { ErrorBoundary } from "@/src/components/ErrorBoundary";
 import { installCrashHandlers, addBreadcrumb } from "@/src/lib/crash-reporter";
 import { analytics } from "@/src/lib/analytics";
+import { mixpanel } from "@/src/lib/mixpanel";
+import { getOrCreateDeviceId } from "@/src/lib/device";
 import {
   registerPush,
   subscribeTokenRefresh,
@@ -25,6 +27,20 @@ addBreadcrumb("app cold-start");
 // SEC-005: apply persisted analytics consent (default off if not yet chosen).
 // Users opt in via Settings → Contribute anonymous usage data.
 void analytics.initFromConsent();
+
+// Boot Mixpanel with the anonymous device_id as distinct_id. Idempotent —
+// runs once per cold-start. Consent is applied inside (opts out if not
+// granted). We do this at module scope so events fired during app boot
+// (e.g., first screen_view) still find an initialized SDK.
+(async () => {
+  try {
+    const deviceId = await getOrCreateDeviceId();
+    const consent = await analytics.hasConsent();
+    await mixpanel.boot(deviceId, consent);
+    // Fire an explicit app_open event so we can compute session_start funnels.
+    mixpanel.track("app_open", { cold_start: true });
+  } catch { /* analytics must never crash boot */ }
+})();
 
 // --- Expo Notifications module-scope config -------------------------
 // Per Google FCM + expo-notifications best practices, the foreground handler
@@ -70,6 +86,10 @@ export default function RootLayout() {
   const [loaded, error] = useIconFonts();
   const pathname = usePathname();
   const router = useRouter();
+  // Track dwell time on the currently-visible screen so we can compute
+  // where in the funnel users drop off. On every route change we fire a
+  // screen_exit with the elapsed ms on the *previous* screen.
+  const prevScreenRef = useRef<{ name: string; enteredAt: number } | null>(null);
 
   useEffect(() => {
     if (loaded || error) {
@@ -83,9 +103,52 @@ export default function RootLayout() {
     if (!pathname) return;
     // Normalize `/blocklist` → `blocklist`, `/(tabs)/settings` → `tabs_settings`.
     const clean = pathname.replace(/^\/+/, "").replace(/[()/]+/g, "_") || "root";
+
+    // ----- Mixpanel drop-off tracking -----
+    // Fire a screen_exit for the previous screen (with dwell time) BEFORE
+    // logging the new screen_enter. That way funnels can slice by dwell.
+    const now = Date.now();
+    const prev = prevScreenRef.current;
+    if (prev && prev.name !== clean) {
+      mixpanel.track("screen_exit", {
+        screen: prev.name,
+        dwell_ms: now - prev.enteredAt,
+        next_screen: clean,
+      });
+    }
+    prevScreenRef.current = { name: clean, enteredAt: now };
+    mixpanel.track("screen_enter", { screen: clean });
+
     analytics.logScreenView(clean);
     addBreadcrumb(`nav ${pathname}`);
   }, [pathname]);
+
+  // AppState — when the user backgrounds the app while on a screen, fire
+  // an abandonment event that includes the current pathname + dwell time.
+  // This is our primary signal for "user quit onboarding at screen X" or
+  // "user quit paywall at plan Y".
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      const prev = prevScreenRef.current;
+      if (!prev) return;
+      if (state === "background" || state === "inactive") {
+        mixpanel.track("app_backgrounded", {
+          screen: prev.name,
+          dwell_ms: Date.now() - prev.enteredAt,
+          is_onboarding: prev.name.includes("onboarding"),
+          is_paywall: prev.name.includes("paywall"),
+        });
+        // Flush queued events before the OS pauses us — otherwise events
+        // might be lost if the process is killed while backgrounded.
+        mixpanel.flush();
+      } else if (state === "active") {
+        // Reset the enteredAt so dwell time only counts foreground time.
+        prev.enteredAt = Date.now();
+        mixpanel.track("app_foregrounded", { screen: prev.name });
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   // --- Push notification bootstrap -------------------------------
   // Runs once on mount. Requests permission with contextual primer, fetches

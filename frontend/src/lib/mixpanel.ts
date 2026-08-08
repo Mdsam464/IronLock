@@ -1,0 +1,226 @@
+// Thin, safe wrapper around Mixpanel React Native SDK for IronLock.
+//
+// Why the wrapper:
+//   * mixpanel-react-native requires the native module — in Expo Go / web
+//     preview it is not linked. All calls no-op there.
+//   * All events sanitized through the same PII scrubber as analytics.ts.
+//   * Central place to enforce identify(device_id), People properties,
+//     revenue tracking, and consent gating.
+//   * Never throws — analytics must never crash the app.
+//
+// Boot order (called from app/_layout.tsx):
+//   1. bootMixpanel()  — awaits SDK init + identify(device_id)
+//   2. events start firing everywhere
+//
+// Consent: this wrapper obeys the *same* consent flag as Firebase Analytics
+// (`ironlock_analytics_consent` in secure storage). If the user has not
+// opted in, Mixpanel is opted-out via mixpanel.optOutTracking().
+
+import { Platform } from "react-native";
+import Constants from "expo-constants";
+
+const TOKEN =
+  process.env.EXPO_PUBLIC_MIXPANEL_TOKEN ||
+  (Constants.expoConfig?.extra as any)?.mixpanelToken ||
+  "1e2e6084918faa15f92503c650365452";
+
+type EventProps = Record<string, string | number | boolean | null | undefined>;
+
+// Lazy-loaded singleton — avoids requiring the native module in web preview /
+// Expo Go where it would throw at import time.
+let _mp: any = null;
+let _bootPromise: Promise<any> | null = null;
+let _initialized = false;
+let _deviceId: string | null = null;
+
+function loadModule(): any | null {
+  if (Platform.OS === "web") return null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { Mixpanel } = require("mixpanel-react-native");
+    return Mixpanel;
+  } catch {
+    return null;
+  }
+}
+
+// Same PII scrubbers as analytics.ts — keep in sync.
+const _UUID = /\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b/g;
+const _EMAIL = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
+const _JWT = /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b/g;
+
+function scrub(v: string): string {
+  return v.replace(_JWT, "<jwt>").replace(_UUID, "<uuid>").replace(_EMAIL, "<email>").slice(0, 200);
+}
+
+function sanitize(p?: EventProps): EventProps | undefined {
+  if (!p) return undefined;
+  const out: EventProps = {};
+  for (const [k, v] of Object.entries(p)) {
+    const key = k.slice(0, 60);
+    if (typeof v === "string") out[key] = scrub(v);
+    else if (typeof v === "number" || typeof v === "boolean") out[key] = v;
+    else if (v == null) continue;
+    else out[key] = String(v).slice(0, 200);
+  }
+  return out;
+}
+
+/**
+ * Initialize Mixpanel with the given device_id as distinct_id.
+ * Idempotent — safe to call multiple times.
+ * Never rejects; on error we simply run in no-op mode.
+ */
+export async function bootMixpanel(deviceId: string, consentGranted: boolean): Promise<void> {
+  _deviceId = deviceId;
+  if (_initialized) {
+    // Consent may have changed on subsequent calls — apply immediately.
+    try {
+      if (_mp && typeof _mp.optInTracking === "function") {
+        if (consentGranted) _mp.optInTracking();
+        else _mp.optOutTracking();
+      }
+    } catch { /* noop */ }
+    return;
+  }
+  if (_bootPromise) { await _bootPromise; return; }
+
+  _bootPromise = (async () => {
+    const Mixpanel = loadModule();
+    if (!Mixpanel || !TOKEN) return;
+    try {
+      // trackAutomaticEvents = false — we own the schema, no App Open noise.
+      const mp = new Mixpanel(TOKEN, false);
+      await mp.init();
+      _mp = mp;
+
+      // Distinct ID = anonymous device_id. When user signs in with Google,
+      // call identifyGoogle(sub) to alias the two identities server-side.
+      if (deviceId) {
+        try { mp.identify(deviceId); } catch { /* noop */ }
+      }
+
+      // Baseline super properties present on every event.
+      try {
+        mp.registerSuperProperties({
+          platform: Platform.OS,
+          app_version: Constants.expoConfig?.version || "unknown",
+        });
+      } catch { /* noop */ }
+
+      // Apply persisted consent immediately.
+      try {
+        if (consentGranted) mp.optInTracking();
+        else mp.optOutTracking();
+      } catch { /* noop */ }
+
+      _initialized = true;
+      if (__DEV__) {
+        console.log("[mixpanel] initialized", { distinct_id: deviceId, consent: consentGranted });
+      }
+    } catch (e) {
+      if (__DEV__) {
+        console.warn("[mixpanel] init failed", e);
+      }
+    }
+  })();
+  await _bootPromise;
+}
+
+export function isMixpanelReady(): boolean {
+  return _initialized && !!_mp;
+}
+
+/** Update consent at runtime (from Settings toggle). */
+export function setMixpanelConsent(granted: boolean): void {
+  try {
+    if (!_mp) return;
+    if (granted) _mp.optInTracking();
+    else _mp.optOutTracking();
+  } catch { /* noop */ }
+}
+
+/** Track a custom event. No-ops before init or without consent. */
+export function mpTrack(event: string, props?: EventProps): void {
+  if (__DEV__) {
+    // Dev console echo — helps you verify events without opening Live View.
+    console.log(`[mp] ${event}`, props || {});
+  }
+  if (!_mp) return;
+  try {
+    _mp.track(event.slice(0, 100), sanitize(props) || {});
+  } catch { /* noop */ }
+}
+
+/** Set a superproperty that ships with EVERY subsequent event. */
+export function mpRegisterSuper(props: EventProps): void {
+  if (!_mp) return;
+  try {
+    _mp.registerSuperProperties(sanitize(props) || {});
+  } catch { /* noop */ }
+}
+
+/** Set People profile properties. */
+export function mpPeopleSet(props: EventProps): void {
+  if (!_mp) return;
+  try {
+    const people = _mp.getPeople?.();
+    if (people?.set) people.set(sanitize(props) || {});
+  } catch { /* noop */ }
+}
+
+/**
+ * Track a revenue event (Mixpanel Revenue Reports).
+ * amount is in the currency's major unit (e.g., 4.99 USD, not 499 cents).
+ */
+export function mpTrackCharge(amount: number, props?: EventProps): void {
+  if (__DEV__) {
+    console.log(`[mp] $charge`, amount, props || {});
+  }
+  if (!_mp || !Number.isFinite(amount) || amount <= 0) return;
+  try {
+    const people = _mp.getPeople?.();
+    if (people?.trackCharge) people.trackCharge(amount, sanitize(props) || {});
+  } catch { /* noop */ }
+}
+
+/**
+ * When the anonymous user signs in with Google, alias the two identities so
+ * their event history persists across devices / re-installs.
+ */
+export async function mpAliasToGoogle(googleSub: string): Promise<void> {
+  if (!_mp || !googleSub || !_deviceId) return;
+  try {
+    // Mixpanel v3 uses .alias(newId, existingId). We pass the current
+    // deviceId as the existingId so history stays with the new sub.
+    if (typeof _mp.alias === "function") _mp.alias(googleSub, _deviceId);
+    _mp.identify(googleSub);
+    _deviceId = googleSub;
+  } catch { /* noop */ }
+}
+
+/** Force-flush queued events to Mixpanel — useful before app backgrounding. */
+export function mpFlush(): void {
+  if (!_mp) return;
+  try { _mp.flush?.(); } catch { /* noop */ }
+}
+
+/** Reset user state (e.g., on sign-out). */
+export function mpReset(): void {
+  if (!_mp) return;
+  try { _mp.reset?.(); } catch { /* noop */ }
+}
+
+// Public re-export so callers importing from one place get the whole API.
+export const mixpanel = {
+  boot: bootMixpanel,
+  ready: isMixpanelReady,
+  setConsent: setMixpanelConsent,
+  track: mpTrack,
+  super: mpRegisterSuper,
+  peopleSet: mpPeopleSet,
+  charge: mpTrackCharge,
+  aliasToGoogle: mpAliasToGoogle,
+  flush: mpFlush,
+  reset: mpReset,
+};
