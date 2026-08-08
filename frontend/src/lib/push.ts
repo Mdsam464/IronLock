@@ -380,3 +380,37 @@ export async function cancelLocal(id: string): Promise<void> {
     await N.cancelScheduledNotificationAsync(id);
   } catch { /* noop */ }
 }
+
+// --- Diagnostics ------------------------------------------------------
+export type PushDiagnostics = {
+  available: boolean;              // RNFirebase messaging module present?
+  isPhysicalDevice: boolean;       // real device (not emulator)?
+  permission: PermissionState;
+  token: string | null;            // FCM device token, or null
+  tokenError?: string;             // if getToken failed, the error
+};
+
+/**
+ * Snapshot the current push state for debug / support UI. Never throws.
+ * Does NOT prompt for permission — read-only.
+ */
+export async function getDiagnostics(): Promise<PushDiagnostics> {
+  const M = loadMessaging();
+  const available = !!M;
+  const isPhysicalDevice = !!Device.isDevice;
+  const permission = await getPermissionState();
+
+  let token: string | null = null;
+  let tokenError: string | undefined;
+
+  if (available && isPhysicalDevice && permission === "granted") {
+    try {
+      await M().registerDeviceForRemoteMessages?.();
+      token = (await M().getToken()) || null;
+    } catch (e: any) {
+      tokenError = e?.message ?? String(e);
+    }
+  }
+
+  return { available, isPhysicalDevice, permission, token, tokenError };
+}

@@ -11,7 +11,8 @@ import { getOrCreateDeviceId } from "@/src/lib/device";
 import { storage } from "@/src/utils/storage";
 import { signInWithGoogle, signOut, getSession, type Session } from "@/src/lib/auth";
 import { openSupportEmail, SUPPORT_EMAIL } from "@/src/lib/support";
-import { registerPush, getPermissionState, type PermissionState } from "@/src/lib/push";
+import { registerPush, getPermissionState, getDiagnostics, type PermissionState, type PushDiagnostics } from "@/src/lib/push";
+import * as Clipboard from "expo-clipboard";
 import type { PushSettings } from "@/src/lib/api";
 
 export default function SettingsScreen() {
@@ -29,6 +30,20 @@ export default function SettingsScreen() {
   // --- Push notification state ---
   const [pushPerm, setPushPerm] = useState<PermissionState>("undetermined");
   const [pushSettings, setPushSettings] = useState<PushSettings | null>(null);
+  const [diag, setDiag] = useState<PushDiagnostics | null>(null);
+  const [diagBusy, setDiagBusy] = useState(false);
+  const runDiagnostics = useCallback(async () => {
+    setDiagBusy(true);
+    try { setDiag(await getDiagnostics()); }
+    catch (e: any) { setDiag({ available: false, isPhysicalDevice: false, permission: "denied", token: null, tokenError: String(e?.message ?? e) }); }
+    finally { setDiagBusy(false); }
+  }, []);
+  const copyToken = useCallback(async (t: string) => {
+    try {
+      await Clipboard.setStringAsync(t);
+      Alert.alert("Copied", "FCM token copied to clipboard.");
+    } catch { Alert.alert("Copy failed"); }
+  }, []);
   const refreshPushState = useCallback(async () => {
     try {
       setPushPerm(await getPermissionState());
@@ -439,6 +454,60 @@ export default function SettingsScreen() {
               </View>
               <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
             </Pressable>
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>PUSH DEBUG</Text>
+          <View style={styles.card}>
+            <Pressable
+              style={styles.row}
+              onPress={runDiagnostics}
+              disabled={diagBusy}
+              testID="push-diag-run"
+            >
+              <Ionicons name="bug" size={18} color={colors.textSecondary} />
+              <Text style={styles.rowLabel}>{diagBusy ? "Checking…" : "Check FCM registration"}</Text>
+              <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+            </Pressable>
+            {diag && (
+              <>
+                <View style={styles.divider} />
+                <View style={{ paddingVertical: space.sm, gap: 4 }}>
+                  <Text style={styles.rowSub}>Module available: <Text style={{ fontWeight: "600" }}>{String(diag.available)}</Text></Text>
+                  <Text style={styles.rowSub}>Physical device: <Text style={{ fontWeight: "600" }}>{String(diag.isPhysicalDevice)}</Text></Text>
+                  <Text style={styles.rowSub}>Permission: <Text style={{ fontWeight: "600" }}>{diag.permission}</Text></Text>
+                  {diag.tokenError && (
+                    <Text style={[styles.rowSub, { color: colors.nuclear }]}>Error: {diag.tokenError}</Text>
+                  )}
+                </View>
+                {diag.token ? (
+                  <>
+                    <View style={styles.divider} />
+                    <Pressable
+                      style={styles.row}
+                      onPress={() => copyToken(diag.token!)}
+                      onLongPress={() => copyToken(diag.token!)}
+                      testID="push-diag-copy-token"
+                    >
+                      <Ionicons name="copy" size={18} color={colors.brand} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.rowLabel}>Copy FCM token</Text>
+                        <Text style={styles.rowSub} numberOfLines={2} ellipsizeMode="middle">
+                          {diag.token}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  </>
+                ) : (
+                  <View style={{ paddingVertical: space.xs }}>
+                    <Text style={[styles.rowSub, { color: colors.nuclear }]}>
+                      No FCM token yet. Grant notification permission and reopen the app.
+                    </Text>
+                  </View>
+                )}
+              </>
+            )}
           </View>
         </View>
 
