@@ -12,6 +12,7 @@ import { storage } from "@/src/utils/storage";
 import { signInWithGoogle, signOut, getSession, type Session } from "@/src/lib/auth";
 import { openSupportEmail, SUPPORT_EMAIL } from "@/src/lib/support";
 import { registerPush, getPermissionState, getDiagnostics, type PermissionState, type PushDiagnostics } from "@/src/lib/push";
+import { rateFromSettings } from "@/src/lib/rating";
 import * as Clipboard from "expo-clipboard";
 import type { PushSettings } from "@/src/lib/api";
 
@@ -514,6 +515,19 @@ export default function SettingsScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>SUPPORT</Text>
           <View style={styles.card}>
+            <Pressable
+              style={styles.row}
+              onPress={() => { void rateFromSettings(); }}
+              testID="rate-app-button"
+            >
+              <Ionicons name="star" size={18} color={colors.brand} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowLabel}>Rate IronLock</Text>
+                <Text style={styles.supportSub}>Enjoying the app? Leave us a review.</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+            </Pressable>
+            <View style={styles.divider} />
             <Pressable
               style={styles.row}
               onPress={() =>

@@ -9,6 +9,8 @@ import { api, LockStatus } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { formatCountdown } from "@/src/lib/time";
 import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
+import { mixpanel } from "@/src/lib/mixpanel";
+import { maybeRequestRating } from "@/src/lib/rating";
 
 export default function LockActive() {
   const router = useRouter();
@@ -29,6 +31,30 @@ export default function LockActive() {
             await native.setLockActive(false, 0);
           } catch {}
         }
+
+        // ---- Win moment: lock session completed ----
+        // Fetch fresh stats and consider firing the rating soft-prompt.
+        // Trigger points: 1st completed session, 3rd, and every 7-day streak.
+        // Runs BEFORE navigation so the prompt renders on the dashboard.
+        try {
+          const stats = await api.stats(id);
+          const done = stats?.sessions_completed ?? 0;
+          const streak = (stats as any)?.current_streak_days ?? 0;
+          mixpanel.track("lock_completed", {
+            sessions_completed: done,
+            streak_days: streak,
+          });
+          let trigger: string | null = null;
+          if (done === 3) trigger = "lock_completed_3rd";
+          else if (done === 1) trigger = "lock_completed_1st";
+          else if (streak > 0 && streak % 7 === 0) trigger = `streak_${streak}d`;
+          if (trigger) {
+            // Delay so the natural /(tabs) navigation renders first;
+            // the Alert then appears on top of the celebratory dashboard.
+            setTimeout(() => { void maybeRequestRating(trigger!); }, 900);
+          }
+        } catch { /* stats unavailable — skip rating */ }
+
         router.replace("/(tabs)");
       }
     } catch {}

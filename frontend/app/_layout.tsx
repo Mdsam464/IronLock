@@ -11,6 +11,7 @@ import { installCrashHandlers, addBreadcrumb } from "@/src/lib/crash-reporter";
 import { analytics } from "@/src/lib/analytics";
 import { mixpanel } from "@/src/lib/mixpanel";
 import { getOrCreateDeviceId } from "@/src/lib/device";
+import { initRatingClock } from "@/src/lib/rating";
 import {
   registerPush,
   subscribeTokenRefresh,
@@ -39,6 +40,8 @@ void analytics.initFromConsent();
     await mixpanel.boot(deviceId, consent);
     // Fire an explicit app_open event so we can compute session_start funnels.
     mixpanel.track("app_open", { cold_start: true });
+    // Start the rating "install age" clock on true first launch (no-op after).
+    await initRatingClock();
   } catch { /* analytics must never crash boot */ }
 })();
 
