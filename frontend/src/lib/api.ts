@@ -179,6 +179,44 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  adminBusinessMetrics: (currency: "usd" | "inr" | "eur" | "gbp" = "usd") =>
+    adminReq<{
+      generated_at: string;
+      currency: string;
+      totals: {
+        premium_users: number;
+        trials_active: number;
+        trials_expiring_7d: number;
+        active_paid: number;
+        canceled_active: number;
+        grace: number;
+        on_hold: number;
+        paused: number;
+        expired: number;
+        revoked: number;
+        lifetime: number;
+      };
+      revenue: {
+        mrr_minor: number;
+        mrr_display: string;
+        arr_minor: number;
+        arr_display: string;
+        note: string;
+      };
+      conversion: {
+        trial_to_paid_30d_pct: number | null;
+        trials_started_30d: number;
+        trials_converted_30d: number;
+      };
+      churn: {
+        churn_30d_pct: number | null;
+        churned_30d: number;
+        active_30d_ago: number;
+      };
+      by_tier: Record<string, number>;
+      by_tier_state: Record<string, Record<string, number>>;
+    }>(`/admin/business-metrics?currency=${currency}`),
+
   registerDevice: async (device_id?: string) => {
     // /devices/register is the ONE endpoint that doesn't require a token —
     // it issues one. We persist the token immediately so subsequent calls work.

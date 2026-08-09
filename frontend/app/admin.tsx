@@ -63,6 +63,11 @@ export default function AdminScreen() {
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
   const [config, setConfig] = useState<FullConfig>(EMPTY_CONFIG);
+  // Business metrics (Option B — subscription analytics)
+  type Metrics = Awaited<ReturnType<typeof api.adminBusinessMetrics>>;
+  const [metrics, setMetrics] = useState<Metrics | null>(null);
+  const [metricsBusy, setMetricsBusy] = useState(false);
+  const [metricsCurrency, setMetricsCurrency] = useState<"usd" | "inr">("usd");
 
   // ---- Load current config + verify admin -------------------------------
   const load = useCallback(async () => {
@@ -72,17 +77,34 @@ export default function AdminScreen() {
       setAuthorized(who.is_admin);
       setAdminEmail(who.email);
       if (!who.is_admin) return;
-      const cfg = await api.adminGetVersionGate();
+      const [cfg, m] = await Promise.all([
+        api.adminGetVersionGate(),
+        api.adminBusinessMetrics(metricsCurrency).catch(() => null),
+      ]);
       setConfig(cfg);
+      setMetrics(m);
     } catch (e: any) {
       setAuthorized(false);
       Alert.alert("Not authorized", e?.message || "Only admins can access this screen.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [metricsCurrency]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Refresh just the metrics without re-loading the whole screen.
+  const refreshMetrics = useCallback(async () => {
+    setMetricsBusy(true);
+    try {
+      const m = await api.adminBusinessMetrics(metricsCurrency);
+      setMetrics(m);
+    } catch (e: any) {
+      Alert.alert("Couldn't refresh metrics", e?.message || "Please try again.");
+    } finally {
+      setMetricsBusy(false);
+    }
+  }, [metricsCurrency]);
 
   // ---- Field updater helpers -------------------------------------------
   const updateField = (
@@ -233,6 +255,129 @@ export default function AdminScreen() {
             </Text>
           )}
 
+          {/* ==== BUSINESS METRICS (Option B) ==== */}
+          <View style={styles.metricsHeader}>
+            <Text style={styles.sectionLabel}>BUSINESS METRICS</Text>
+            <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+              <Pressable
+                onPress={() => setMetricsCurrency("usd")}
+                style={[styles.currencyPill, metricsCurrency === "usd" && styles.currencyPillActive]}
+              >
+                <Text style={[styles.currencyPillText, metricsCurrency === "usd" && styles.currencyPillTextActive]}>USD</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setMetricsCurrency("inr")}
+                style={[styles.currencyPill, metricsCurrency === "inr" && styles.currencyPillActive]}
+              >
+                <Text style={[styles.currencyPillText, metricsCurrency === "inr" && styles.currencyPillTextActive]}>INR</Text>
+              </Pressable>
+              <Pressable
+                onPress={refreshMetrics}
+                disabled={metricsBusy}
+                testID="admin-metrics-refresh"
+              >
+                <Ionicons
+                  name="refresh"
+                  size={20}
+                  color={metricsBusy ? colors.textTertiary : colors.brand}
+                />
+              </Pressable>
+            </View>
+          </View>
+
+          {metrics ? (
+            <View style={styles.card}>
+              {/* Top row — the 4 numbers you look at daily */}
+              <View style={styles.metricsGrid}>
+                <MetricBox
+                  label="Trials active"
+                  value={String(metrics.totals.trials_active)}
+                  accent={colors.brand}
+                  icon="hourglass"
+                />
+                <MetricBox
+                  label="Trials ending in 7 days"
+                  value={String(metrics.totals.trials_expiring_7d)}
+                  accent={colors.warn}
+                  icon="alert-circle"
+                />
+                <MetricBox
+                  label="Active paid"
+                  value={String(metrics.totals.active_paid)}
+                  accent={colors.safe}
+                  icon="checkmark-circle"
+                />
+                <MetricBox
+                  label="Lifetime"
+                  value={String(metrics.totals.lifetime)}
+                  accent={colors.gold}
+                  icon="infinite"
+                />
+              </View>
+
+              <View style={styles.divider} />
+
+              {/* Revenue */}
+              <View style={styles.metricRow}>
+                <Text style={styles.metricRowLabel}>MRR (est.)</Text>
+                <Text style={styles.metricRowValue}>{metrics.revenue.mrr_display}</Text>
+              </View>
+              <View style={styles.metricRow}>
+                <Text style={styles.metricRowLabel}>ARR (est.)</Text>
+                <Text style={styles.metricRowValue}>{metrics.revenue.arr_display}</Text>
+              </View>
+
+              <View style={styles.divider} />
+
+              {/* Conversion + churn */}
+              <View style={styles.metricRow}>
+                <Text style={styles.metricRowLabel}>Trial → paid (30d)</Text>
+                <Text style={styles.metricRowValue}>
+                  {metrics.conversion.trial_to_paid_30d_pct == null
+                    ? "—"
+                    : `${metrics.conversion.trial_to_paid_30d_pct}% (${metrics.conversion.trials_converted_30d}/${metrics.conversion.trials_started_30d})`}
+                </Text>
+              </View>
+              <View style={styles.metricRow}>
+                <Text style={styles.metricRowLabel}>Churn (30d)</Text>
+                <Text style={styles.metricRowValue}>
+                  {metrics.churn.churn_30d_pct == null
+                    ? "—"
+                    : `${metrics.churn.churn_30d_pct}%`}
+                </Text>
+              </View>
+
+              <View style={styles.divider} />
+
+              {/* Sub-state breakdown */}
+              <Text style={styles.subheader}>Sub-state breakdown</Text>
+              <View style={styles.stateGrid}>
+                <StatePill label="Grace" v={metrics.totals.grace} c={colors.warn} />
+                <StatePill label="On hold" v={metrics.totals.on_hold} c={colors.nuclear} />
+                <StatePill label="Paused" v={metrics.totals.paused} c={colors.textSecondary} />
+                <StatePill label="Canceled·active" v={metrics.totals.canceled_active} c={colors.textSecondary} />
+                <StatePill label="Expired" v={metrics.totals.expired} c={colors.textTertiary} />
+                <StatePill label="Revoked" v={metrics.totals.revoked} c={colors.nuclear} />
+              </View>
+
+              <Text style={styles.footerNote}>
+                {metrics.revenue.note}
+              </Text>
+              <Text style={styles.footerNote}>
+                As of {new Date(metrics.generated_at).toLocaleString()} · {metrics.totals.premium_users} total premium docs
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.card}>
+              <Text style={styles.footerNote}>
+                {metricsBusy ? "Loading metrics…" : "No metrics available yet."}
+              </Text>
+            </View>
+          )}
+
+          {/* ==== FORCE UPDATE (existing) ==== */}
+          <Text style={styles.sectionLabel}>FORCE UPDATE</Text>
+
           <PlatformBlock
             title="Android"
             icon="logo-android"
@@ -283,6 +428,37 @@ export default function AdminScreen() {
     </SafeAreaView>
   );
 }
+
+
+// ---- Small building blocks for the metrics card ------------------------
+function MetricBox({
+  label, value, accent, icon,
+}: {
+  label: string;
+  value: string;
+  accent: string;
+  icon: React.ComponentProps<typeof Ionicons>["name"];
+}) {
+  return (
+    <View style={styles.metricBox}>
+      <View style={[styles.metricBoxIcon, { backgroundColor: accent + "22" }]}>
+        <Ionicons name={icon} size={16} color={accent} />
+      </View>
+      <Text style={styles.metricBoxValue}>{value}</Text>
+      <Text style={styles.metricBoxLabel} numberOfLines={2}>{label}</Text>
+    </View>
+  );
+}
+
+function StatePill({ label, v, c }: { label: string; v: number; c: string }) {
+  return (
+    <View style={[styles.statePill, { borderColor: c + "55" }]}>
+      <Text style={[styles.statePillNum, { color: c }]}>{v}</Text>
+      <Text style={styles.statePillLabel}>{label}</Text>
+    </View>
+  );
+}
+
 
 // ---- One platform block (Android / iOS) --------------------------------
 function PlatformBlock({
@@ -477,4 +653,115 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   backBtnText: { color: colors.textPrimary, fontSize: 14, fontWeight: "600" },
+
+  // ---- Business metrics card ----
+  metricsHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: space.md,
+    marginBottom: space.sm,
+  },
+  currencyPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  currencyPillActive: {
+    backgroundColor: colors.brand,
+    borderColor: colors.brand,
+  },
+  currencyPillText: { color: colors.textSecondary, fontSize: 11, fontWeight: "700" },
+  currencyPillTextActive: { color: "#fff" },
+
+  metricsGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: space.sm,
+    marginBottom: space.md,
+  },
+  metricBox: {
+    flexBasis: "47%",
+    flexGrow: 1,
+    padding: space.md,
+    borderRadius: radii.md,
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  metricBoxIcon: {
+    width: 28, height: 28, borderRadius: 14,
+    alignItems: "center", justifyContent: "center",
+    marginBottom: 8,
+  },
+  metricBoxValue: {
+    fontSize: 24,
+    fontWeight: "800",
+    color: colors.textPrimary,
+    letterSpacing: -0.5,
+  },
+  metricBoxLabel: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    marginTop: 4,
+    lineHeight: 15,
+  },
+
+  divider: {
+    height: 1,
+    backgroundColor: colors.border,
+    marginVertical: space.md,
+  },
+
+  metricRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 6,
+  },
+  metricRowLabel: { color: colors.textSecondary, fontSize: 13 },
+  metricRowValue: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: "700",
+    fontFamily: "monospace",
+  },
+
+  subheader: {
+    ...typography.label,
+    color: colors.textSecondary,
+    marginBottom: space.sm,
+  },
+  stateGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  statePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  statePillNum: {
+    fontSize: 13,
+    fontWeight: "800",
+    fontFamily: "monospace",
+  },
+  statePillLabel: {
+    fontSize: 11,
+    color: colors.textSecondary,
+  },
+
+  footerNote: {
+    color: colors.textTertiary,
+    fontSize: 11,
+    lineHeight: 15,
+    marginTop: space.sm,
+  },
 });

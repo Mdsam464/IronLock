@@ -940,6 +940,167 @@ async def admin_set_version_gate(
     return {"ok": True, "config": merged, "updated_by": admin.get("email")}
 
 
+# =============================================================================
+# ADMIN — BUSINESS METRICS DASHBOARD
+# =============================================================================
+# Live subscription analytics computed from `premium_users`. All heavy work
+# is done via MongoDB aggregation pipelines — no per-user Play API calls.
+# Assumes the RTDN handler + purchase-verify have populated the new fields
+# (`subscription_state`, `is_trial`, `trial_end`, `payment_state`, etc.).
+#
+# For docs missing the new fields (pre-Option-B rows), we back-compute
+# `subscription_state` on the fly from legacy `status` + `tier`.
+
+def _fallback_monthly_price_minor(tier: Optional[str], currency: str = "usd") -> int:
+    """Best-effort monthly-price fallback (in currency minor units) used when
+    Play API access isn't configured yet. Zero for lifetime / unknown tiers."""
+    if not tier:
+        return 0
+    return _FALLBACK_MONTHLY_PRICE_MINOR.get(tier, {}).get(currency, 0)
+
+
+async def _compute_business_metrics(now: datetime, currency: str = "usd") -> Dict[str, Any]:
+    """Aggregate premium_users into the metrics the admin dashboard displays."""
+    total = await db.premium_users.count_documents({})
+
+    # Bucket every user into a subscription_state — on-the-fly derivation
+    # so legacy rows (pre-Option-B) are still counted correctly.
+    state_counts: Dict[str, int] = {s: 0 for s in _ALL_SUB_STATES}
+    tier_counts: Dict[str, int] = {}
+    tier_state_counts: Dict[str, Dict[str, int]] = {}
+    mrr_minor = 0
+    trial_end_soon = 0
+    seven_days_out = now + timedelta(days=7)
+
+    async for doc in db.premium_users.find({}, {"_id": 0}):
+        # Prefer stored subscription_state; fall back to derived on legacy rows.
+        state = doc.get("subscription_state")
+        if state not in _ALL_SUB_STATES:
+            state = _derive_subscription_state(doc, now)
+        state_counts[state] = state_counts.get(state, 0) + 1
+
+        tier = doc.get("tier") or "unknown"
+        tier_counts[tier] = tier_counts.get(tier, 0) + 1
+        tier_state_counts.setdefault(tier, {})[state] = tier_state_counts.setdefault(tier, {}).get(state, 0) + 1
+
+        # MRR contribution: paying users only (exclude trials, expired, revoked, lifetime).
+        if state in (SUB_STATE_ACTIVE_PAID, SUB_STATE_GRACE, SUB_STATE_CANCELED_ACTIVE):
+            # Prefer the Play-reported price when we have it.
+            play_micros = doc.get("price_amount_micros")
+            if play_micros and isinstance(play_micros, (int, float)) and play_micros > 0:
+                # Play returns TOTAL price for the billing period. Convert
+                # annual → monthly by dividing by 12; monthly stays as-is.
+                monthly_micros = play_micros // 12 if tier == "annual" else play_micros
+                mrr_minor += monthly_micros // 10_000  # micros → minor (÷ 10 000)
+            else:
+                # Fallback approximation from our own pricing table.
+                mrr_minor += _fallback_monthly_price_minor(tier, currency)
+
+        # Trials expiring in next 7 days
+        if state == SUB_STATE_TRIAL:
+            trial_end = doc.get("trial_end") or doc.get("current_period_end")
+            if trial_end is not None:
+                # Legacy rows may be tz-naive; coerce to UTC for compare.
+                if trial_end.tzinfo is None:
+                    trial_end = trial_end.replace(tzinfo=timezone.utc)
+                if now < trial_end <= seven_days_out:
+                    trial_end_soon += 1
+
+    # --- Conversion rate: trials → paid over last 30 days -------------
+    thirty_days_ago = now - timedelta(days=30)
+    # Trials that STARTED >30 days ago (their trial-end window has passed by now).
+    trials_started_30d = await db.premium_users.count_documents({
+        "$or": [
+            {"is_trial": True, "created_at": {"$gte": thirty_days_ago}},
+            # Also count docs where trial has since ended but was a trial.
+            {"payment_state": 2, "created_at": {"$gte": thirty_days_ago}},
+        ]
+    })
+    # Of trials created in that window, how many became ACTIVE_PAID today?
+    trials_converted_30d = await db.premium_users.count_documents({
+        "created_at": {"$gte": thirty_days_ago},
+        "$or": [
+            {"payment_state": 2, "subscription_state": SUB_STATE_ACTIVE_PAID},
+            {"payment_state": 2, "is_trial": False, "status": "active"},
+        ],
+    })
+    conversion_pct = (
+        round(100.0 * trials_converted_30d / trials_started_30d, 1)
+        if trials_started_30d else None
+    )
+
+    # --- Churn: canceled/revoked/expired in last 30 days ---------------
+    churned_30d = await db.premium_users.count_documents({
+        "status": {"$in": ["canceled", "expired", "revoked"]},
+        "updated_at": {"$gte": thirty_days_ago},
+    })
+    # Users who were active 30 days ago (rough denominator).
+    active_30d_ago = await db.premium_users.count_documents({
+        "created_at": {"$lt": thirty_days_ago},
+    })
+    churn_pct = (
+        round(100.0 * churned_30d / active_30d_ago, 1) if active_30d_ago else None
+    )
+
+    return {
+        "generated_at": iso(now),
+        "currency": currency.upper(),
+        "totals": {
+            "premium_users": total,
+            "trials_active": state_counts.get(SUB_STATE_TRIAL, 0),
+            "trials_expiring_7d": trial_end_soon,
+            "active_paid": state_counts.get(SUB_STATE_ACTIVE_PAID, 0),
+            "canceled_active": state_counts.get(SUB_STATE_CANCELED_ACTIVE, 0),
+            "grace": state_counts.get(SUB_STATE_GRACE, 0),
+            "on_hold": state_counts.get(SUB_STATE_ON_HOLD, 0),
+            "paused": state_counts.get(SUB_STATE_PAUSED, 0),
+            "expired": state_counts.get(SUB_STATE_EXPIRED, 0),
+            "revoked": state_counts.get(SUB_STATE_REVOKED, 0),
+            "lifetime": state_counts.get(SUB_STATE_LIFETIME, 0),
+        },
+        "revenue": {
+            "mrr_minor": mrr_minor,
+            "mrr_display": _format_minor(mrr_minor, currency),
+            "arr_minor": mrr_minor * 12,
+            "arr_display": _format_minor(mrr_minor * 12, currency),
+            "note": (
+                "Estimate. Uses Play-reported prices when available, else falls "
+                "back to the app's PRICING table."
+            ),
+        },
+        "conversion": {
+            "trial_to_paid_30d_pct": conversion_pct,
+            "trials_started_30d": trials_started_30d,
+            "trials_converted_30d": trials_converted_30d,
+        },
+        "churn": {
+            "churn_30d_pct": churn_pct,
+            "churned_30d": churned_30d,
+            "active_30d_ago": active_30d_ago,
+        },
+        "by_tier": tier_counts,
+        "by_tier_state": tier_state_counts,
+    }
+
+
+def _format_minor(amount_minor: int, currency: str) -> str:
+    """Format a minor-unit amount into a display string like '$4.99' or '₹399'."""
+    sym = {"usd": "$", "inr": "₹", "eur": "€", "gbp": "£"}.get(currency.lower(), "")
+    major = amount_minor / 100
+    return f"{sym}{major:,.2f}" if sym else f"{major:,.2f} {currency.upper()}"
+
+
+@api_router.get("/admin/business-metrics")
+async def admin_business_metrics(
+    currency: str = "usd",
+    _: Dict[str, Any] = Depends(require_admin),
+):
+    """Live subscription analytics (Option B business dashboard)."""
+    if currency.lower() not in ("usd", "inr", "eur", "gbp"):
+        currency = "usd"
+    return await _compute_business_metrics(utcnow(), currency=currency)
+
+
 @api_router.post("/devices/register")
 async def register_device(payload: DeviceRegister):
     device_id = payload.device_id or str(uuid.uuid4())
@@ -1509,7 +1670,26 @@ async def google_play_verify(
         datetime.fromtimestamp(expiry_ms / 1000, tz=timezone.utc) if expiry_ms else None
     )
 
+    # Extract trial + billing metadata for analytics (Option B — business dashboard).
+    meta = _extract_subscription_metadata(play_resp if payload.is_subscription else {})
+
     status_value = "lifetime" if tier == "lifetime" else "active"
+
+    # Build the doc we'll upsert so we can also compute subscription_state
+    # on the freshly-normalized values.
+    fresh_doc = {
+        "device_id": payload.device_id,
+        "tier": tier,
+        "status": status_value,
+        "current_period_end": current_period_end,
+        "is_trial": bool(meta["is_trial"]),
+        "trial_end": current_period_end if meta["is_trial"] else None,
+        "payment_state": meta["payment_state"],
+        "auto_renewing": meta["auto_renewing"],
+        "price_amount_micros": meta["price_amount_micros"],
+        "price_currency_code": meta["price_currency_code"],
+    }
+    fresh_doc["subscription_state"] = _derive_subscription_state(fresh_doc, now)
 
     await db.premium_users.update_one(
         {"device_id": payload.device_id},
@@ -1523,6 +1703,14 @@ async def google_play_verify(
                 "current_period_end": current_period_end,
                 "verified": verified,
                 "updated_at": now,
+                # --- new subscription analytics fields (Option B) ---
+                "is_trial": fresh_doc["is_trial"],
+                "trial_end": fresh_doc["trial_end"],
+                "payment_state": fresh_doc["payment_state"],
+                "auto_renewing": fresh_doc["auto_renewing"],
+                "price_amount_micros": fresh_doc["price_amount_micros"],
+                "price_currency_code": fresh_doc["price_currency_code"],
+                "subscription_state": fresh_doc["subscription_state"],
             },
             "$setOnInsert": {"created_at": now},
         },
@@ -1660,6 +1848,151 @@ async def _verify_google_play(
         return (purchased and ack, None, resp)
 
 
+# ---- Subscription-state derivation & billing metadata extraction -----
+# These helpers extract normalized fields from a Play API subscription
+# response so the rest of our code doesn't need to know Play's schema.
+def _extract_subscription_metadata(play_resp: Dict[str, Any]) -> Dict[str, Any]:
+    """Pull normalized billing/trial fields from a Play API subscription doc.
+    Safe on empty dicts (returns all-None) so it can be called even when we
+    have no Play API access."""
+    if not play_resp:
+        return {
+            "payment_state": None,
+            "is_trial": False,
+            "auto_renewing": None,
+            "price_amount_micros": None,
+            "price_currency_code": None,
+            "cancel_reason": None,
+            "user_cancellation_time": None,
+        }
+    ps = play_resp.get("paymentState")
+    try:
+        ps_int = int(ps) if ps is not None else None
+    except (ValueError, TypeError):
+        ps_int = None
+    # paymentState == 2 means the subscription is in the free trial period.
+    is_trial = ps_int == 2
+
+    # priceAmountMicros is a string in Play's response — cast safely.
+    micros_raw = play_resp.get("priceAmountMicros")
+    try:
+        price_micros = int(micros_raw) if micros_raw is not None else None
+    except (ValueError, TypeError):
+        price_micros = None
+
+    # userCancellationTimeMillis is present when the user has cancelled.
+    ucm = play_resp.get("userCancellationTimeMillis")
+    try:
+        ucm_dt = datetime.fromtimestamp(int(ucm) / 1000, tz=timezone.utc) if ucm else None
+    except (ValueError, TypeError):
+        ucm_dt = None
+
+    return {
+        "payment_state": ps_int,
+        "is_trial": is_trial,
+        "auto_renewing": bool(play_resp.get("autoRenewing")) if "autoRenewing" in play_resp else None,
+        "price_amount_micros": price_micros,
+        "price_currency_code": play_resp.get("priceCurrencyCode"),
+        "cancel_reason": play_resp.get("cancelReason"),
+        "user_cancellation_time": ucm_dt,
+    }
+
+
+# Our normalized subscription-state enum. This is what we surface to the
+# admin dashboard so business logic never has to grok Google's raw states.
+SUB_STATE_TRIAL = "TRIAL"
+SUB_STATE_ACTIVE_PAID = "ACTIVE_PAID"
+SUB_STATE_GRACE = "GRACE"                    # payment failed, still access
+SUB_STATE_ON_HOLD = "ON_HOLD"                # payment failed, no access
+SUB_STATE_PAUSED = "PAUSED"                  # user paused
+SUB_STATE_CANCELED_ACTIVE = "CANCELED_ACTIVE"  # canceled but period still valid
+SUB_STATE_EXPIRED = "EXPIRED"
+SUB_STATE_REVOKED = "REVOKED"                # refunded
+SUB_STATE_LIFETIME = "LIFETIME"              # one-time purchase, no expiry
+
+_ALL_SUB_STATES = {
+    SUB_STATE_TRIAL, SUB_STATE_ACTIVE_PAID, SUB_STATE_GRACE, SUB_STATE_ON_HOLD,
+    SUB_STATE_PAUSED, SUB_STATE_CANCELED_ACTIVE, SUB_STATE_EXPIRED,
+    SUB_STATE_REVOKED, SUB_STATE_LIFETIME,
+}
+
+
+def _derive_subscription_state(user_doc: Dict[str, Any], now: datetime) -> str:
+    """Compute a subscription_state enum value from the fields we persist.
+    Order matters — return the FIRST applicable state (most specific wins).
+    Safe against naive vs aware datetimes from legacy Mongo rows."""
+    def _lt(a: Optional[datetime], b: datetime) -> bool:
+        # Legacy rows may have tz-naive datetimes; coerce to UTC before compare.
+        if a is None:
+            return False
+        if a.tzinfo is None:
+            a = a.replace(tzinfo=timezone.utc)
+        return a < b
+
+    def _gt(a: Optional[datetime], b: datetime) -> bool:
+        if a is None:
+            return False
+        if a.tzinfo is None:
+            a = a.replace(tzinfo=timezone.utc)
+        return a > b
+
+    tier = user_doc.get("tier")
+    status = (user_doc.get("status") or "").lower()
+    is_trial = bool(user_doc.get("is_trial"))
+    auto_renewing = user_doc.get("auto_renewing")
+    period_end = user_doc.get("current_period_end")
+
+    # Lifetime is terminal & unambiguous
+    if tier == "lifetime" or status == "lifetime":
+        return SUB_STATE_LIFETIME
+
+    # Explicit terminal states first
+    if status == "revoked":
+        return SUB_STATE_REVOKED
+    if status in ("expired",):
+        return SUB_STATE_EXPIRED
+    if status == "on_hold":
+        return SUB_STATE_ON_HOLD
+    if status == "paused":
+        return SUB_STATE_PAUSED
+    if status == "grace":
+        return SUB_STATE_GRACE
+
+    # If period ended already, treat as expired regardless of stale status
+    if _lt(period_end, now):
+        return SUB_STATE_EXPIRED
+
+    # Trial trumps everything else while active
+    if is_trial and (period_end is None or _gt(period_end, now)):
+        return SUB_STATE_TRIAL
+
+    # Canceled but still within the paid period they already bought
+    if status == "canceled" and _gt(period_end, now):
+        return SUB_STATE_CANCELED_ACTIVE
+    if status == "canceled":
+        return SUB_STATE_EXPIRED  # canceled AND past period end
+
+    # Also treat auto_renewing=False as canceled-active if still within period
+    if auto_renewing is False and _gt(period_end, now):
+        return SUB_STATE_CANCELED_ACTIVE
+
+    # Default happy path
+    if status == "active":
+        return SUB_STATE_ACTIVE_PAID
+    return SUB_STATE_EXPIRED
+
+
+# Approximate monthly-price mapping when Play API access isn't configured
+# yet. Used only as a fallback for MRR estimates on pre-launch environments.
+# Values are in the currency's minor unit (paisa / cents).
+# Keep in sync with the PRICING dict elsewhere in this file.
+_FALLBACK_MONTHLY_PRICE_MINOR = {
+    "monthly": {"usd": 499, "inr": 39900},        # ~$4.99 / ₹399
+    "annual":  {"usd": 4999 // 12, "inr": 249900 // 12},  # ~ $49.99/yr → per month
+    "lifetime": {"usd": 0, "inr": 0},              # not recurring
+}
+
+
 # =============================================================================
 # GOOGLE PLAY REAL-TIME DEVELOPER NOTIFICATIONS (RTDN)
 # =============================================================================
@@ -1784,6 +2117,18 @@ async def _process_rtdn_notification(
         if n_type == 3:  new_status = "canceled"
 
         if user:
+            # Extract fresh trial/billing metadata from the re-verified Play resp.
+            meta = _extract_subscription_metadata(play_resp)
+
+            merged_for_state = {
+                **user,
+                "status": new_status,
+                "current_period_end": current_period_end,
+                "is_trial": bool(meta["is_trial"]) if meta["payment_state"] is not None else bool(user.get("is_trial")),
+                "auto_renewing": meta["auto_renewing"] if meta["auto_renewing"] is not None else user.get("auto_renewing"),
+            }
+            sub_state = _derive_subscription_state(merged_for_state, now)
+
             update_set = {
                 "status": new_status,
                 "verified": verified,
@@ -1791,7 +2136,19 @@ async def _process_rtdn_notification(
                 "last_rtdn_type": n_name,
                 "last_rtdn_at": now,
                 "updated_at": now,
+                "subscription_state": sub_state,
             }
+            # Only overwrite trial/billing fields when Play gave us fresh values.
+            if meta["payment_state"] is not None:
+                update_set["is_trial"] = bool(meta["is_trial"])
+                update_set["payment_state"] = meta["payment_state"]
+                update_set["trial_end"] = current_period_end if meta["is_trial"] else None
+            if meta["auto_renewing"] is not None:
+                update_set["auto_renewing"] = meta["auto_renewing"]
+            if meta["price_amount_micros"] is not None:
+                update_set["price_amount_micros"] = meta["price_amount_micros"]
+                update_set["price_currency_code"] = meta["price_currency_code"]
+
             if source == "debug":
                 update_set["simulated"] = True
             await db.premium_users.update_one(
