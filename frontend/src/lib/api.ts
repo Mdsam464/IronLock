@@ -113,6 +113,19 @@ export const api = {
   serverTime: () =>
     req<{ server_time: string; epoch_ms: number }>("/server-time", { auth: false }),
 
+  appVersionGate: (platform: string, version: string) =>
+    req<{
+      status: "current" | "outdated" | "blocked";
+      min_version: string;
+      latest_version: string;
+      update_url: string | null;
+      message: string | null;
+      current_version: string;
+    }>(
+      `/app-version-gate?platform=${encodeURIComponent(platform)}&version=${encodeURIComponent(version)}`,
+      { auth: false },
+    ),
+
   registerDevice: async (device_id?: string) => {
     // /devices/register is the ONE endpoint that doesn't require a token —
     // it issues one. We persist the token immediately so subsequent calls work.

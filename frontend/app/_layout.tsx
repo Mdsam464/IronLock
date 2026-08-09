@@ -12,6 +12,8 @@ import { analytics } from "@/src/lib/analytics";
 import { mixpanel } from "@/src/lib/mixpanel";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { initRatingClock } from "@/src/lib/rating";
+import { checkForOtaUpdate } from "@/src/lib/version-gate";
+import { VersionGate } from "@/src/components/VersionGate";
 import {
   registerPush,
   subscribeTokenRefresh,
@@ -42,6 +44,9 @@ void analytics.initFromConsent();
     mixpanel.track("app_open", { cold_start: true });
     // Start the rating "install age" clock on true first launch (no-op after).
     await initRatingClock();
+    // Silent OTA JS-bundle update check — new bundle (if any) is downloaded
+    // in the background and applied on the user's next natural cold-start.
+    void checkForOtaUpdate();
   } catch { /* analytics must never crash boot */ }
 })();
 
@@ -224,6 +229,9 @@ export default function RootLayout() {
             animation: "fade",
           }}
         />
+        {/* Version-gate modal — renders above every screen. Blocks the whole
+            app when the backend reports the current version is too old. */}
+        <VersionGate />
       </SafeAreaProvider>
     </ErrorBoundary>
   );

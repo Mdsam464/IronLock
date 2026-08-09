@@ -714,6 +714,105 @@ async def server_time():
     return {"server_time": iso(now), "epoch_ms": int(now.timestamp() * 1000)}
 
 
+# =============================================================================
+# APP VERSION GATE — Force-update mechanism
+# =============================================================================
+# Config is stored in a single doc `app_config` with _id="version_gate":
+#   {
+#     _id: "version_gate",
+#     android: { min_version: "1.0.0", latest_version: "1.0.0",
+#                update_url: null, message: null },
+#     ios:     { min_version: "1.0.0", latest_version: "1.0.0",
+#                update_url: null, message: null }
+#   }
+# To force an update, bump min_version in the doc (via Mongo shell / admin
+# tool). App on cold start / foreground calls this endpoint and compares
+# its own semver against `min_version` (hard block) and `latest_version`
+# (soft nudge). update_url is a per-platform override — if null we fall
+# back to a default (Play Store / App Store deeplink).
+_DEFAULT_ANDROID_STORE_URL = f"https://play.google.com/store/apps/details?id={GOOGLE_PLAY_PACKAGE_NAME}"
+_DEFAULT_IOS_STORE_URL = "https://apps.apple.com/app/id0000000000"  # replace when you publish
+
+def _parse_semver(v: str) -> tuple[int, int, int]:
+    """Best-effort semver parse. Missing components → 0. Non-numeric → 0."""
+    if not v or not isinstance(v, str):
+        return (0, 0, 0)
+    # Strip any trailing "-beta.1" / "+build.42" style annotations.
+    core = v.split("-", 1)[0].split("+", 1)[0]
+    parts = core.split(".")
+    out: List[int] = []
+    for i in range(3):
+        try:
+            out.append(int(parts[i]) if i < len(parts) else 0)
+        except (ValueError, TypeError):
+            out.append(0)
+    return (out[0], out[1], out[2])
+
+
+def _cmp_semver(a: str, b: str) -> int:
+    """Returns -1 if a<b, 0 if equal, 1 if a>b."""
+    ta, tb = _parse_semver(a), _parse_semver(b)
+    if ta < tb: return -1
+    if ta > tb: return 1
+    return 0
+
+
+async def _get_version_gate_config() -> dict:
+    doc = await db.app_config.find_one({"_id": "version_gate"}, {"_id": 0}) or {}
+    # Ensure both platform blocks are present with safe defaults.
+    for platform in ("android", "ios"):
+        if platform not in doc or not isinstance(doc[platform], dict):
+            doc[platform] = {}
+        doc[platform].setdefault("min_version", "1.0.0")
+        doc[platform].setdefault("latest_version", "1.0.0")
+        doc[platform].setdefault("update_url", None)
+        doc[platform].setdefault("message", None)
+    return doc
+
+
+@api_router.get("/app-version-gate")
+async def app_version_gate(platform: str, version: str):
+    """
+    Returns whether the caller's app version is:
+      - blocked   → below min_version (hard update required)
+      - outdated  → below latest_version (soft nudge, dismissible)
+      - current   → up-to-date
+    Never throws for unknown platforms — treats them as "current" so we
+    never accidentally brick web / dev clients.
+    """
+    platform = (platform or "").lower()
+    if platform not in ("android", "ios"):
+        return {
+            "status": "current",
+            "min_version": version,
+            "latest_version": version,
+            "update_url": None,
+            "message": None,
+            "current_version": version,
+        }
+    cfg = await _get_version_gate_config()
+    pcfg = cfg[platform]
+    min_v = str(pcfg["min_version"])
+    latest_v = str(pcfg["latest_version"])
+    update_url = pcfg.get("update_url") or (
+        _DEFAULT_ANDROID_STORE_URL if platform == "android" else _DEFAULT_IOS_STORE_URL
+    )
+    if _cmp_semver(version, min_v) < 0:
+        status = "blocked"
+    elif _cmp_semver(version, latest_v) < 0:
+        status = "outdated"
+    else:
+        status = "current"
+    return {
+        "status": status,
+        "min_version": min_v,
+        "latest_version": latest_v,
+        "update_url": update_url,
+        "message": pcfg.get("message"),
+        "current_version": version,
+    }
+
+
 @api_router.post("/devices/register")
 async def register_device(payload: DeviceRegister):
     device_id = payload.device_id or str(uuid.uuid4())
