@@ -38,6 +38,23 @@ EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY", "")
 GOOGLE_PLAY_PACKAGE_NAME = os.environ.get("GOOGLE_PLAY_PACKAGE_NAME", "com.ironlock.app")
 GOOGLE_PLAY_SERVICE_ACCOUNT_JSON = os.environ.get("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON", "")
 
+# Admin emails — any Google-linked user whose email matches one of these
+# gets access to the admin dashboard (version-gate control + future admin
+# operations). Comma-separated. Empty = no admins (safe default).
+ADMIN_EMAILS = {
+    e.strip().lower()
+    for e in os.environ.get("ADMIN_EMAILS", "").split(",")
+    if e.strip()
+}
+
+
+def _is_admin(user: Optional[Dict[str, Any]]) -> bool:
+    """True if the given authenticated user is on the admin allowlist."""
+    if not user or not ADMIN_EMAILS:
+        return False
+    email = (user.get("email") or "").strip().lower()
+    return bool(email) and email in ADMIN_EMAILS
+
 app = FastAPI(title="IronLock API")
 api_router = APIRouter(prefix="/api")
 
@@ -811,6 +828,116 @@ async def app_version_gate(platform: str, version: str):
         "message": pcfg.get("message"),
         "current_version": version,
     }
+
+
+# =============================================================================
+# ADMIN DASHBOARD
+# =============================================================================
+# Auth model: any authenticated user (Google-signed-in) whose email is on the
+# ADMIN_EMAILS allowlist in .env can call these endpoints. On the frontend,
+# the admin row in Settings is hidden unless /api/admin/whoami returns
+# {is_admin: true}. Endpoints themselves also enforce the check server-side.
+async def require_admin(user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
+    """FastAPI dependency — 403s any non-admin request."""
+    if not _is_admin(user):
+        raise HTTPException(403, "Admin access required")
+    return user
+
+
+@api_router.get("/admin/whoami")
+async def admin_whoami(user: Optional[Dict[str, Any]] = Depends(get_current_user_optional)):
+    """Frontend uses this to decide whether to render the admin UI at all.
+    Returns is_admin=false for anonymous / non-admin users (no 401)."""
+    return {
+        "is_admin": _is_admin(user),
+        "email": user.get("email") if user else None,
+    }
+
+
+@api_router.get("/admin/version-gate")
+async def admin_get_version_gate(_: Dict[str, Any] = Depends(require_admin)):
+    """Returns the FULL version-gate config (both platforms)."""
+    cfg = await _get_version_gate_config()
+    return cfg
+
+
+class AdminVersionGatePayload(BaseModel):
+    """Partial update — send only the platforms you want to change.
+    Any field left as None is preserved from the existing config."""
+    android_min_version: Optional[str] = None
+    android_latest_version: Optional[str] = None
+    android_update_url: Optional[str] = None
+    android_message: Optional[str] = None
+    ios_min_version: Optional[str] = None
+    ios_latest_version: Optional[str] = None
+    ios_update_url: Optional[str] = None
+    ios_message: Optional[str] = None
+
+
+@api_router.post("/admin/version-gate")
+async def admin_set_version_gate(
+    payload: AdminVersionGatePayload,
+    admin: Dict[str, Any] = Depends(require_admin),
+):
+    """Update the version gate. Only fields the admin explicitly sends are
+    modified — omitted fields preserve the existing value. Semver values
+    are validated (any garbage → 400 to protect users from getting stuck)."""
+    def _validate_semver(v: Optional[str], label: str) -> None:
+        if v is None:
+            return
+        if not isinstance(v, str) or not v.strip():
+            raise HTTPException(400, f"{label} must be a non-empty string")
+        parsed = _parse_semver(v)
+        if parsed == (0, 0, 0) and v.strip() not in ("0.0.0",):
+            raise HTTPException(400, f"{label} must be a valid semver (e.g. 1.2.3)")
+
+    _validate_semver(payload.android_min_version, "android_min_version")
+    _validate_semver(payload.android_latest_version, "android_latest_version")
+    _validate_semver(payload.ios_min_version, "ios_min_version")
+    _validate_semver(payload.ios_latest_version, "ios_latest_version")
+
+    # Sanity check: min_version must be ≤ latest_version. Reject upside-down
+    # configs before they lock everyone out.
+    def _check_ordering(min_v: Optional[str], latest_v: Optional[str], label: str) -> None:
+        if min_v and latest_v and _cmp_semver(min_v, latest_v) > 0:
+            raise HTTPException(400, f"{label}: min_version cannot be greater than latest_version")
+
+    # Merge with existing config so we can validate the FINAL doc, not just deltas.
+    current = await _get_version_gate_config()
+    merged = {
+        "android": dict(current.get("android", {})),
+        "ios": dict(current.get("ios", {})),
+    }
+    if payload.android_min_version is not None: merged["android"]["min_version"] = payload.android_min_version
+    if payload.android_latest_version is not None: merged["android"]["latest_version"] = payload.android_latest_version
+    if payload.android_update_url is not None: merged["android"]["update_url"] = payload.android_update_url or None
+    if payload.android_message is not None: merged["android"]["message"] = payload.android_message or None
+    if payload.ios_min_version is not None: merged["ios"]["min_version"] = payload.ios_min_version
+    if payload.ios_latest_version is not None: merged["ios"]["latest_version"] = payload.ios_latest_version
+    if payload.ios_update_url is not None: merged["ios"]["update_url"] = payload.ios_update_url or None
+    if payload.ios_message is not None: merged["ios"]["message"] = payload.ios_message or None
+
+    _check_ordering(merged["android"].get("min_version"), merged["android"].get("latest_version"), "android")
+    _check_ordering(merged["ios"].get("min_version"), merged["ios"].get("latest_version"), "ios")
+
+    await db.app_config.update_one(
+        {"_id": "version_gate"},
+        {"$set": {
+            "android": merged["android"],
+            "ios": merged["ios"],
+            "updated_at": utcnow(),
+            "updated_by": admin.get("email"),
+        }},
+        upsert=True,
+    )
+
+    logging.info(
+        "admin.version_gate updated by %s → android=%s ios=%s",
+        admin.get("email"),
+        merged["android"],
+        merged["ios"],
+    )
+    return {"ok": True, "config": merged, "updated_by": admin.get("email")}
 
 
 @api_router.post("/devices/register")

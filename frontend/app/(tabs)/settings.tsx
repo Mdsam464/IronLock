@@ -24,9 +24,18 @@ export default function SettingsScreen() {
   const [linkedEmail, setLinkedEmail] = useState<string | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [analyticsEnabled, setAnalyticsEnabled] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
     analytics.hasConsent().then(setAnalyticsEnabled).catch(() => {});
   }, []);
+
+  // Check admin status — only visible for Google-linked users on the
+  // ADMIN_EMAILS allowlist. Silent failure for anonymous / non-admin users.
+  useEffect(() => {
+    api.adminWhoami()
+      .then((r) => setIsAdmin(!!r.is_admin))
+      .catch(() => setIsAdmin(false));
+  }, [session]);
 
   // --- Push notification state ---
   const [pushPerm, setPushPerm] = useState<PermissionState>("undetermined");
@@ -515,6 +524,23 @@ export default function SettingsScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>SUPPORT</Text>
           <View style={styles.card}>
+            {isAdmin && (
+              <>
+                <Pressable
+                  style={styles.row}
+                  onPress={() => router.push("/admin" as any)}
+                  testID="admin-dashboard-button"
+                >
+                  <Ionicons name="shield-checkmark" size={18} color={colors.brand} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.rowLabel}>Admin dashboard</Text>
+                    <Text style={styles.supportSub}>Force-update controls & broadcast</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+                </Pressable>
+                <View style={styles.divider} />
+              </>
+            )}
             <Pressable
               style={styles.row}
               onPress={() => { void rateFromSettings(); }}

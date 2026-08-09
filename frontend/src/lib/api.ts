@@ -1,5 +1,6 @@
 import { storage } from "@/src/utils/storage";
 import { addBreadcrumb } from "@/src/lib/crash-reporter";
+import { authFetch } from "@/src/lib/auth";
 
 const BASE = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
 const DEVICE_TOKEN_KEY = "ironlock_device_token";
@@ -73,6 +74,26 @@ async function req<T = any>(path: string, init: ReqOpts = {}): Promise<T> {
   return res.json();
 }
 
+// Admin endpoints use the Google-session (user) JWT, not the device token.
+// A device token's `sub` claim is a UUID that has no matching row in the
+// users collection, so those endpoints would 401 or 403 by design.
+async function adminReq<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...((init.headers as Record<string, string>) || {}),
+  };
+  const res = await authFetch(`/api${path}`, { ...init, headers });
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const j = await res.json();
+      detail = j.detail || JSON.stringify(j);
+    } catch {}
+    throw new Error(detail);
+  }
+  return res.json() as Promise<T>;
+}
+
 async function tryRefreshDeviceToken(): Promise<boolean> {
   try {
     const did = await storage.secureGet("ironlock_device_id", "");
@@ -125,6 +146,38 @@ export const api = {
       `/app-version-gate?platform=${encodeURIComponent(platform)}&version=${encodeURIComponent(version)}`,
       { auth: false },
     ),
+
+  adminWhoami: () => adminReq<{ is_admin: boolean; email: string | null }>("/admin/whoami"),
+
+  adminGetVersionGate: () =>
+    adminReq<{
+      android: { min_version: string; latest_version: string; update_url: string | null; message: string | null };
+      ios:     { min_version: string; latest_version: string; update_url: string | null; message: string | null };
+      updated_at?: string;
+      updated_by?: string;
+    }>("/admin/version-gate"),
+
+  adminSetVersionGate: (payload: {
+    android_min_version?: string;
+    android_latest_version?: string;
+    android_update_url?: string | null;
+    android_message?: string | null;
+    ios_min_version?: string;
+    ios_latest_version?: string;
+    ios_update_url?: string | null;
+    ios_message?: string | null;
+  }) =>
+    adminReq<{
+      ok: boolean;
+      updated_by: string;
+      config: {
+        android: { min_version: string; latest_version: string; update_url: string | null; message: string | null };
+        ios:     { min_version: string; latest_version: string; update_url: string | null; message: string | null };
+      };
+    }>("/admin/version-gate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   registerDevice: async (device_id?: string) => {
     // /devices/register is the ONE endpoint that doesn't require a token —
