@@ -70,17 +70,18 @@ function sanitize(p?: EventProps): EventProps | undefined {
  * Initialize Mixpanel with the given device_id as distinct_id.
  * Idempotent — safe to call multiple times.
  * Never rejects; on error we simply run in no-op mode.
+ *
+ * NOTE (analytics policy): Mixpanel is treated as ESSENTIAL first-party
+ * product analytics — always initialized, always opted-in. The `consentGranted`
+ * argument is accepted for API-compatibility with the earlier version but
+ * is intentionally ignored: our privacy policy discloses this as an
+ * essential service (like error logging or auth). Only Firebase Analytics
+ * (which correlates with Google Ads) still obeys the user-facing toggle.
  */
-export async function bootMixpanel(deviceId: string, consentGranted: boolean): Promise<void> {
+export async function bootMixpanel(deviceId: string, _consentGranted?: boolean): Promise<void> {
   _deviceId = deviceId;
   if (_initialized) {
-    // Consent may have changed on subsequent calls — apply immediately.
-    try {
-      if (_mp && typeof _mp.optInTracking === "function") {
-        if (consentGranted) _mp.optInTracking();
-        else _mp.optOutTracking();
-      }
-    } catch { /* noop */ }
+    // Nothing to do — we always run opted-in now.
     return;
   }
   if (_bootPromise) { await _bootPromise; return; }
@@ -108,15 +109,14 @@ export async function bootMixpanel(deviceId: string, consentGranted: boolean): P
         });
       } catch { /* noop */ }
 
-      // Apply persisted consent immediately.
-      try {
-        if (consentGranted) mp.optInTracking();
-        else mp.optOutTracking();
-      } catch { /* noop */ }
+      // Always opt-in — Mixpanel is essential product analytics.
+      // Users who want to disable it can uninstall the app; there is no
+      // per-user opt-out toggle. Disclosed in the privacy policy.
+      try { mp.optInTracking(); } catch { /* noop */ }
 
       _initialized = true;
       if (__DEV__) {
-        console.log("[mixpanel] initialized", { distinct_id: deviceId, consent: consentGranted });
+        console.log("[mixpanel] initialized", { distinct_id: deviceId, essential: true });
       }
     } catch (e) {
       if (__DEV__) {
@@ -131,13 +131,16 @@ export function isMixpanelReady(): boolean {
   return _initialized && !!_mp;
 }
 
-/** Update consent at runtime (from Settings toggle). */
-export function setMixpanelConsent(granted: boolean): void {
-  try {
-    if (!_mp) return;
-    if (granted) _mp.optInTracking();
-    else _mp.optOutTracking();
-  } catch { /* noop */ }
+/**
+ * Kept for API compatibility. Mixpanel is now treated as essential and
+ * always opted-in — this call is a no-op. The Firebase Analytics toggle
+ * in Settings still calls this but it has no effect on Mixpanel.
+ */
+export function setMixpanelConsent(_granted: boolean): void {
+  // Intentional no-op — see bootMixpanel doc comment.
+  if (__DEV__) {
+    console.log("[mixpanel] setConsent called but ignored (essential analytics)");
+  }
 }
 
 /** Track a custom event. No-ops before init or without consent. */

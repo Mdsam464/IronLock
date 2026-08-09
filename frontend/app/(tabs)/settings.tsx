@@ -462,9 +462,11 @@ export default function SettingsScreen() {
             <View style={styles.toggleRow}>
               <Ionicons name="stats-chart" size={18} color={colors.textSecondary} />
               <View style={{ flex: 1 }}>
-                <Text style={styles.rowLabel}>Contribute anonymous usage data</Text>
+                <Text style={styles.rowLabel}>Ads-related analytics</Text>
                 <Text style={styles.rowSub}>
-                  Off by default. Helps us improve IronLock. No content, no location, no identity.
+                  Off by default. Firebase Analytics for marketing/attribution.
+                  Core product analytics run separately and are disclosed in the
+                  privacy policy — they never collect content, location or ads data.
                 </Text>
               </View>
               <Switch
@@ -600,15 +602,15 @@ export default function SettingsScreen() {
                     <Text style={styles.rowSub} numberOfLines={1} ellipsizeMode="middle">{mpResult.distinct_id}</Text>
                   </View>
                 </Pressable>
-                {!analyticsEnabled && (
+                {!mpResult.diag.native_module_loaded && (
                   <>
                     <View style={styles.divider} />
                     <View style={{ paddingVertical: space.sm, backgroundColor: colors.warn + "22", borderRadius: radii.md, padding: space.sm }}>
                       <Text style={[styles.rowSub, { color: colors.warn, fontWeight: "700" }]}>
-                        ⚠ Analytics consent is OFF
+                        ⚠ Native module not loaded
                       </Text>
                       <Text style={styles.rowSub}>
-                        {"Regular Mixpanel events (screen_view, paywall_shown, etc.) are queued locally but NOT sent. Only this direct-HTTP test event bypassed consent. Toggle \u201cContribute anonymous usage data\u201d above to enable normal tracking."}
+                        {"The mixpanel-react-native native module failed to link. Events fall back to console-log only. Make sure this build was generated with the latest package.json (mixpanel-react-native@3.6.0)."}
                       </Text>
                     </View>
                   </>
