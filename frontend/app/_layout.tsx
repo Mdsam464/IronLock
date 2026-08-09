@@ -107,28 +107,31 @@ export default function RootLayout() {
 
   // Firebase Analytics screen tracking — fires on every route change.
   // No-ops in Expo Go / web preview (native module absent).
+  // Wrapped in try/catch: analytics MUST never crash the whole app.
   useEffect(() => {
     if (!pathname) return;
-    // Normalize `/blocklist` → `blocklist`, `/(tabs)/settings` → `tabs_settings`.
-    const clean = pathname.replace(/^\/+/, "").replace(/[()/]+/g, "_") || "root";
+    try {
+      // Normalize `/blocklist` → `blocklist`, `/(tabs)/settings` → `tabs_settings`.
+      const clean = pathname.replace(/^\/+/, "").replace(/[()/]+/g, "_") || "root";
 
-    // ----- Mixpanel drop-off tracking -----
-    // Fire a screen_exit for the previous screen (with dwell time) BEFORE
-    // logging the new screen_enter. That way funnels can slice by dwell.
-    const now = Date.now();
-    const prev = prevScreenRef.current;
-    if (prev && prev.name !== clean) {
-      mixpanel.track("screen_exit", {
-        screen: prev.name,
-        dwell_ms: now - prev.enteredAt,
-        next_screen: clean,
-      });
-    }
-    prevScreenRef.current = { name: clean, enteredAt: now };
-    mixpanel.track("screen_enter", { screen: clean });
+      // ----- Mixpanel drop-off tracking -----
+      // Fire a screen_exit for the previous screen (with dwell time) BEFORE
+      // logging the new screen_enter. That way funnels can slice by dwell.
+      const now = Date.now();
+      const prev = prevScreenRef.current;
+      if (prev && prev.name !== clean) {
+        mixpanel.track("screen_exit", {
+          screen: prev.name,
+          dwell_ms: now - prev.enteredAt,
+          next_screen: clean,
+        });
+      }
+      prevScreenRef.current = { name: clean, enteredAt: now };
+      mixpanel.track("screen_enter", { screen: clean });
 
-    analytics.logScreenView(clean);
-    addBreadcrumb(`nav ${pathname}`);
+      analytics.logScreenView(clean);
+      addBreadcrumb(`nav ${pathname}`);
+    } catch { /* analytics must never crash the app */ }
   }, [pathname]);
 
   // AppState — when the user backgrounds the app while on a screen, fire
@@ -137,23 +140,25 @@ export default function RootLayout() {
   // "user quit paywall at plan Y".
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
-      const prev = prevScreenRef.current;
-      if (!prev) return;
-      if (state === "background" || state === "inactive") {
-        mixpanel.track("app_backgrounded", {
-          screen: prev.name,
-          dwell_ms: Date.now() - prev.enteredAt,
-          is_onboarding: prev.name.includes("onboarding"),
-          is_paywall: prev.name.includes("paywall"),
-        });
-        // Flush queued events before the OS pauses us — otherwise events
-        // might be lost if the process is killed while backgrounded.
-        mixpanel.flush();
-      } else if (state === "active") {
-        // Reset the enteredAt so dwell time only counts foreground time.
-        prev.enteredAt = Date.now();
-        mixpanel.track("app_foregrounded", { screen: prev.name });
-      }
+      try {
+        const prev = prevScreenRef.current;
+        if (!prev) return;
+        if (state === "background" || state === "inactive") {
+          mixpanel.track("app_backgrounded", {
+            screen: prev.name,
+            dwell_ms: Date.now() - prev.enteredAt,
+            is_onboarding: prev.name.includes("onboarding"),
+            is_paywall: prev.name.includes("paywall"),
+          });
+          // Flush queued events before the OS pauses us — otherwise events
+          // might be lost if the process is killed while backgrounded.
+          mixpanel.flush();
+        } else if (state === "active") {
+          // Reset the enteredAt so dwell time only counts foreground time.
+          prev.enteredAt = Date.now();
+          mixpanel.track("app_foregrounded", { screen: prev.name });
+        }
+      } catch { /* analytics must never crash the app */ }
     });
     return () => sub.remove();
   }, []);
