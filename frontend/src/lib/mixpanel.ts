@@ -211,6 +211,77 @@ export function mpReset(): void {
   try { _mp.reset?.(); } catch { /* noop */ }
 }
 
+/**
+ * Fire-and-force a test event that BYPASSES all consent checks and the
+ * SDK entirely. Uses the raw Mixpanel /track HTTP API so it works even if
+ * the native module failed to link or the user has opted out of analytics.
+ * Only invoked from the debug UI in Settings. Returns diagnostics so the
+ * UI can display exactly what happened.
+ */
+export async function mpFireTestEventDirect(distinctId: string): Promise<{
+  ok: boolean;
+  http_status?: number;
+  body?: string;
+  error?: string;
+  token_used: string;
+}> {
+  const payload = {
+    event: "test_from_settings",
+    properties: {
+      token: TOKEN,
+      distinct_id: distinctId,
+      time: Math.floor(Date.now() / 1000),
+      source: "debug_settings_button",
+      platform: Platform.OS,
+      app_version: Constants.expoConfig?.version || "unknown",
+    },
+  };
+  try {
+    // Mixpanel /track accepts base64-encoded JSON as ?data=
+    // atob/btoa are guaranteed to exist in Hermes + Web.
+    const b64 = typeof btoa === "function"
+      ? btoa(JSON.stringify(payload))
+      // React Native fallback if btoa is unavailable
+      : Buffer.from(JSON.stringify(payload)).toString("base64");
+    const url = `https://api.mixpanel.com/track?data=${encodeURIComponent(b64)}`;
+    const res = await fetch(url, { method: "GET" });
+    const body = await res.text();
+    return {
+      ok: res.ok && body.trim() === "1",
+      http_status: res.status,
+      body: body.slice(0, 200),
+      token_used: TOKEN.slice(0, 8) + "..." + TOKEN.slice(-4),
+    };
+  } catch (e: any) {
+    return {
+      ok: false,
+      error: (e?.message || "unknown").slice(0, 200),
+      token_used: TOKEN.slice(0, 8) + "..." + TOKEN.slice(-4),
+    };
+  }
+}
+
+/** Get diagnostic snapshot of the Mixpanel wrapper state — for debug UI. */
+export function mpDiagnostics(): {
+  token_masked: string;
+  token_source: string;
+  native_module_loaded: boolean;
+  initialized: boolean;
+  distinct_id: string | null;
+  platform: string;
+} {
+  const fromEnv = !!process.env.EXPO_PUBLIC_MIXPANEL_TOKEN;
+  const fromExtra = !!(Constants.expoConfig?.extra as any)?.mixpanelToken;
+  return {
+    token_masked: TOKEN.slice(0, 8) + "..." + TOKEN.slice(-4),
+    token_source: fromEnv ? "env" : fromExtra ? "app.json extra" : "hardcoded fallback",
+    native_module_loaded: !!_mp,
+    initialized: _initialized,
+    distinct_id: _deviceId,
+    platform: Platform.OS,
+  };
+}
+
 // Public re-export so callers importing from one place get the whole API.
 export const mixpanel = {
   boot: bootMixpanel,
@@ -223,4 +294,6 @@ export const mixpanel = {
   aliasToGoogle: mpAliasToGoogle,
   flush: mpFlush,
   reset: mpReset,
+  fireTestEventDirect: mpFireTestEventDirect,
+  diagnostics: mpDiagnostics,
 };

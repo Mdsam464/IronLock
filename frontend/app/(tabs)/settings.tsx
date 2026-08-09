@@ -13,6 +13,7 @@ import { signInWithGoogle, signOut, getSession, type Session } from "@/src/lib/a
 import { openSupportEmail, SUPPORT_EMAIL } from "@/src/lib/support";
 import { registerPush, getPermissionState, getDiagnostics, type PermissionState, type PushDiagnostics } from "@/src/lib/push";
 import { rateFromSettings } from "@/src/lib/rating";
+import { mixpanel } from "@/src/lib/mixpanel";
 import * as Clipboard from "expo-clipboard";
 import type { PushSettings } from "@/src/lib/api";
 
@@ -53,6 +54,34 @@ export default function SettingsScreen() {
       await Clipboard.setStringAsync(t);
       Alert.alert("Copied", "FCM token copied to clipboard.");
     } catch { Alert.alert("Copy failed"); }
+  }, []);
+
+  // --- Mixpanel diagnostics ---
+  type MpDiagResult = {
+    ok: boolean;
+    distinct_id: string;
+    diag: ReturnType<typeof mixpanel.diagnostics>;
+    fire?: Awaited<ReturnType<typeof mixpanel.fireTestEventDirect>>;
+  };
+  const [mpResult, setMpResult] = useState<MpDiagResult | null>(null);
+  const [mpBusy, setMpBusy] = useState(false);
+
+  const runMixpanelTest = useCallback(async () => {
+    setMpBusy(true);
+    try {
+      const diag = mixpanel.diagnostics();
+      const distinct_id = `debug-${Date.now()}`;
+      // Also fire via the SDK (respects consent) — this is the "normal" path
+      mixpanel.track("test_from_settings_sdk", { distinct_id });
+      // Direct HTTP call — bypasses SDK & consent so we always know if
+      // the token itself works from this device's network.
+      const fire = await mixpanel.fireTestEventDirect(distinct_id);
+      setMpResult({ ok: fire.ok, distinct_id, diag, fire });
+    } catch (e: any) {
+      Alert.alert("Mixpanel test failed", e?.message || "unknown error");
+    } finally {
+      setMpBusy(false);
+    }
   }, []);
   const refreshPushState = useCallback(async () => {
     try {
@@ -515,6 +544,74 @@ export default function SettingsScreen() {
                       No FCM token yet. Grant notification permission and reopen the app.
                     </Text>
                   </View>
+                )}
+              </>
+            )}
+          </View>
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>MIXPANEL DEBUG</Text>
+          <View style={styles.card}>
+            <Pressable
+              style={styles.row}
+              onPress={runMixpanelTest}
+              disabled={mpBusy}
+              testID="mp-diag-run"
+            >
+              <Ionicons name="analytics" size={18} color={colors.brand} />
+              <Text style={styles.rowLabel}>
+                {mpBusy ? "Sending test event…" : "Send Mixpanel test event"}
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+            </Pressable>
+            {mpResult && (
+              <>
+                <View style={styles.divider} />
+                <View style={{ paddingVertical: space.sm, gap: 4 }}>
+                  <Text style={styles.rowSub}>
+                    Result: <Text style={{ fontWeight: "700", color: mpResult.ok ? colors.safe : colors.nuclear }}>
+                      {mpResult.ok ? "✅ Accepted by Mixpanel" : "❌ Rejected"}
+                    </Text>
+                  </Text>
+                  <Text style={styles.rowSub}>Token: <Text style={{ fontWeight: "600" }}>{mpResult.diag.token_masked}</Text> (source: {mpResult.diag.token_source})</Text>
+                  <Text style={styles.rowSub}>Native module: <Text style={{ fontWeight: "600" }}>{String(mpResult.diag.native_module_loaded)}</Text></Text>
+                  <Text style={styles.rowSub}>SDK initialized: <Text style={{ fontWeight: "600" }}>{String(mpResult.diag.initialized)}</Text></Text>
+                  <Text style={styles.rowSub}>Platform: <Text style={{ fontWeight: "600" }}>{mpResult.diag.platform}</Text></Text>
+                  {mpResult.fire?.http_status !== undefined && (
+                    <Text style={styles.rowSub}>HTTP: <Text style={{ fontWeight: "600" }}>{mpResult.fire.http_status}</Text> body=<Text style={{ fontFamily: "monospace" }}>{mpResult.fire.body}</Text></Text>
+                  )}
+                  {mpResult.fire?.error && (
+                    <Text style={[styles.rowSub, { color: colors.nuclear }]}>Error: {mpResult.fire.error}</Text>
+                  )}
+                </View>
+                <View style={styles.divider} />
+                <Pressable
+                  style={styles.row}
+                  onPress={async () => {
+                    await Clipboard.setStringAsync(mpResult.distinct_id);
+                    Alert.alert("Copied", `distinct_id: ${mpResult.distinct_id}\n\nOpen Mixpanel → Live View and filter by this ID to see the test event.`);
+                  }}
+                  testID="mp-diag-copy-distinct-id"
+                >
+                  <Ionicons name="copy" size={18} color={colors.brand} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.rowLabel}>Copy distinct_id</Text>
+                    <Text style={styles.rowSub} numberOfLines={1} ellipsizeMode="middle">{mpResult.distinct_id}</Text>
+                  </View>
+                </Pressable>
+                {!analyticsEnabled && (
+                  <>
+                    <View style={styles.divider} />
+                    <View style={{ paddingVertical: space.sm, backgroundColor: colors.warn + "22", borderRadius: radii.md, padding: space.sm }}>
+                      <Text style={[styles.rowSub, { color: colors.warn, fontWeight: "700" }]}>
+                        ⚠ Analytics consent is OFF
+                      </Text>
+                      <Text style={styles.rowSub}>
+                        {"Regular Mixpanel events (screen_view, paywall_shown, etc.) are queued locally but NOT sent. Only this direct-HTTP test event bypassed consent. Toggle \u201cContribute anonymous usage data\u201d above to enable normal tracking."}
+                      </Text>
+                    </View>
+                  </>
                 )}
               </>
             )}

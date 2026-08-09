@@ -75,6 +75,9 @@
     "experiments": {
       "typedRoutes": true
     },
+    "extra": {
+      "mixpanelToken": "1e2e6084918faa15f92503c650365452"
+    },
     "runtimeVersion": {
       "policy": "appVersion"
     },
