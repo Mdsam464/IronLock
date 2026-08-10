@@ -118,3 +118,12 @@ only activate in the production Android build.
 ### App Version
 - Current: `1.0.22` (`versionCode: 22`) — bumped 2026-08 to ship the Crashlytics + data-disclosure updates + previous `expo-updates` disable fix.
 
+### Privacy Policy
+- Full plain-English privacy policy drafted at `/app/PRIVACY_POLICY.md` (2026-08).
+- Matches actual data collection surface: anonymous device UUID, optional Google email for premium restore, Google Play purchase tokens, FCM push token, Mixpanel/Firebase/Crashlytics telemetry, AI quote generation (Anthropic Claude — no user data sent).
+- Explicit "we do NOT collect" table covers location, contacts, SMS, photos, camera/mic, in-app content — matches Play Data Safety declaration.
+- Sub-processor table lists Google (Firebase), Mixpanel (EU residency), Google Play, Anthropic (via Emergent), MongoDB Atlas, Emergent hosting.
+- GDPR-compliant: legal bases documented per data category; user rights (access, erasure, rectification, portability, object, withdraw consent); 30-day response commitment.
+- Retention schedule documented per data type.
+- Publisher: TouchstoneLabs, contact: contactus@touchstonelabs.ai.
+
