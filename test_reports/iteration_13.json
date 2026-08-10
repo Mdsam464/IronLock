@@ -1,0 +1,51 @@
+{
+  "summary": "Soft/Hard Lock enforcement tested end-to-end across both rollout modes. Wrote /app/backend/tests/test_soft_hard_lock.py (15 tests: 4 baseline no-regression + 11 enforced). BASELINE phase (IRONLOCK_ENFORCE_SOFT_LOCK=false, production default): 4/4 pass — /lock/entitlements returns tier='unenforced' + max_lock_seconds=null, /lock/start accepts 7-day durations for free tier with tier_used='unenforced', /lock/extend accepts huge deltas, and pre-existing hard_lock_credit_seconds are never consumed. ENFORCED phase (IRONLOCK_ENFORCE_SOFT_LOCK=true, Play-Store launch mode): 10/11 pass. Verified /lock/entitlements returns correct free/premium/credit shapes, /lock/start caps free tier at 3600s with structured 402 detail (reason, gap_seconds, ceiling_seconds, is_extension), atomic {$gte: to_consume} decrement of hard_lock_credit_seconds works, premium bypasses the cap, and a concurrent race between two 2-hour /lock/start requests with only 1h credit produces exactly ONE 200 and ONE 402/409 (credit never goes negative). ONE FAILURE FOUND: /lock/extend with free-tier + 0 credit + extra_seconds=1800 returns 409 credit_balance_changed instead of the specified 402 soft_lock_ceiling_exceeded — RCA below. Backend env was toggled (IRONLOCK_ENFORCE_SOFT_LOCK) with supervisorctl restart to exercise both paths, then RESTORED to false at teardown (verified via curl).",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/lock/extend",
+        "issue": "Free-tier user with zero hard_lock_credit_seconds who requests an extension SMALLER than SOFT_LOCK_MAX_SECONDS gets 409 'credit_balance_changed' instead of the spec'd 402 'soft_lock_ceiling_exceeded'. Repro: fresh device, no credit, POST /lock/start duration=3600, then POST /lock/extend extra_seconds=1800 → 409. RCA: enforce_lock_duration() at server.py:746 computes ceiling=SOFT_LOCK_MAX_SECONDS+credits (3600+0=3600) for BOTH start and extend paths. For extensions the effective ceiling should be `credits` ONLY (no soft-cap baseline, since the initial soft-cap allotment was already spent on /lock/start). Request 1800 < 3600 passes the ceiling check, then the atomic {$gte: to_consume=1800} guard fails against credits=0 → returns 409 credit_balance_changed. UX impact: free users trying to extend by any amount ≤ 1 h with 0 credit see a misleading 'your credit balance was just updated' message instead of the intended 'watch an ad / upgrade to Premium' CTA — client cannot render the correct paywall. FIX: split the ceiling computation, e.g. `ceiling = credits if is_extension else SOFT_LOCK_MAX_SECONDS + credits`. Then requested_seconds > ceiling correctly triggers 402 with reason='soft_lock_ceiling_exceeded' for the extend path when credits=0.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_soft_hard_lock.py",
+    "/app/test_reports/pytest/iter13_soft_lock_baseline.xml",
+    "/app/test_reports/pytest/iter13_soft_lock_enforced.xml"
+  ],
+  "action_items": [
+    "Fix enforce_lock_duration() in /app/backend/server.py (~line 746). For is_extension=True, the ceiling must be `credits` (not `SOFT_LOCK_MAX_SECONDS + credits`). Otherwise free-tier extend calls with insufficient credit return 409 credit_balance_changed instead of the spec'd 402 soft_lock_ceiling_exceeded. Suggested minimal patch: `ceiling = credits if is_extension else (SOFT_LOCK_MAX_SECONDS + credits)`.",
+    "After the fix lands, re-run `pytest backend/tests/test_soft_hard_lock.py` twice — once with IRONLOCK_ENFORCE_SOFT_LOCK=false (baseline, expect 4 passed / 11 skipped) and once with =true (expect 11 passed / 4 skipped). The failing case test_extend_free_tier_no_credit_returns_402 should then pass.",
+    "Before Play-Store launch, flip IRONLOCK_ENFORCE_SOFT_LOCK=true permanently in prod env (currently false during rollout).",
+    "Consider surfacing `hard_lock_credit_seconds` in the 402 detail payload for the extend path so the client can immediately compute 'ads needed' without a separate /entitlements round-trip (already present in current detail, keep as-is)."
+  ],
+  "critical_code_review_comments": [
+    "server.py:711-804 enforce_lock_duration — the SAME ceiling formula (SOFT_LOCK_MAX_SECONDS + credits) is applied to both start and extend paths, but the semantics diverge (extend has NO soft-cap baseline because it was already spent). This produces the 402→409 mismatch documented above.",
+    "server.py:779-797 atomic decrement guard — the {$gte: to_consume} filter is correct and race-safe (concurrent test confirms exactly-one-winner semantics, credit never goes negative). The 409 credit_balance_changed response is the right code for a genuine race, but is being triggered here by a stale ceiling check rather than by an actual concurrent update — masks a real UX bug behind a plausible-looking error.",
+    "server.py:1494-1528 /lock/entitlements — response shape is clean and complete. For unenforced mode returns `tier='premium' if is_prem else 'unenforced'` — solid, lets premium users see their real tier even when the flag is off.",
+    "server.py:1600 /lock/extend calls enforce_lock_duration(is_extension=True) BEFORE checking whether an active lock exists (line 1601-1605). Extending with no active lock still consumes credit if the atomic guard succeeds. Minor: reorder so the 404 'No active lock' check runs first to avoid burning banked credit on an invalid extension.",
+    "server.py:1471 /lock/start response includes `tier_used` + `credits_consumed_seconds` from tier_ctx — good, client can render analytics + show credit balance changed without a follow-up call.",
+    "server.py:686 module-level ENFORCE_SOFT_LOCK read at import time — flipping the env var without a supervisor restart has NO effect. This is fine (matches ENFORCE_PREMIUM_SERVER_SIDE pattern) but worth documenting for ops."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_soft_hard_lock.py — new comprehensive test module (15 tests, dual-mode phase-selected via runtime enforce_soft_lock probe)",
+    "/app/backend/.env — TEMPORARILY toggled IRONLOCK_ENFORCE_SOFT_LOCK=true during the enforced-phase run, then RESTORED (removed). Verified via curl that /lock/entitlements returns enforce_soft_lock=false at teardown."
+  ],
+  "success_rate": {
+    "backend": "93.3% (14/15 — baseline 4/4 + enforced 10/11; 1 real bug found in /lock/extend)",
+    "frontend": "N/A (backend-only scope per review request)"
+  },
+  "seed_data_creation": "Every test provisions a fresh TEST-softlock-<uuid> device via /api/devices/register. Premium tier is granted by direct upsert into db.premium_users with {tier:'lifetime', status:'lifetime'}. Credit balances are seeded via direct upsert into db.devices.hard_lock_credit_seconds. Per-test cleanup wipes devices, premium_users, lock_sessions, reward_claims, focus_stats, whitelist for the test device_id — no cross-test pollution.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The test file is dual-mode: TestBaselineNoEnforcement class runs when the backend reports enforce_soft_lock=false; TestEntitlementsEnforced / TestLockStartEnforced / TestLockExtendEnforced classes run when it reports true. To exercise the enforced path, add `IRONLOCK_ENFORCE_SOFT_LOCK=true` to /app/backend/.env, `sudo supervisorctl restart backend`, wait ~4s, then run pytest. REMEMBER to remove the env line and restart again at teardown so subsequent iterations don't see production-mode enforcement. The single failing test (test_extend_free_tier_no_credit_returns_402) is a real business-logic bug in server.py enforce_lock_duration() — not a test defect. See rca_of_issue for the one-line fix. All other 14 tests are green in both modes; concurrent-race test confirms the atomic {$gte:to_consume} guard is correct.",
+  "rca_of_issue": "BUG: /api/lock/extend returns 409 credit_balance_changed instead of 402 soft_lock_ceiling_exceeded for the case (free tier, hard_lock_credit_seconds=0, extra_seconds < SOFT_LOCK_MAX_SECONDS). REPRO: (1) POST /devices/register fresh device_id, (2) POST /lock/start with duration_seconds=3600 (succeeds, tier_used=free), (3) POST /lock/extend?device_id=X&extra_seconds=1800 → observed 409 {\"detail\":{\"reason\":\"credit_balance_changed\",\"message\":\"Your Hard Lock credit balance was just updated. Please try again.\"}}. EXPECTED per problem statement item #9 → 402 {\"detail\":{\"reason\":\"soft_lock_ceiling_exceeded\",...}}. RCA: enforce_lock_duration() at server.py:746 hardcodes `ceiling = SOFT_LOCK_MAX_SECONDS + credits` for BOTH start and extend paths. For extend the semantic ceiling is JUST credits (the soft-cap baseline was already consumed at /lock/start). With credits=0 and extra_seconds=1800: computed ceiling=3600+0=3600, request 1800 < 3600 → passes the ceiling check → falls through to the atomic decrement at server.py:779 with to_consume=1800 against credits=0 → filter {$gte:1800} does not match → modified_count=0 → raises 409 credit_balance_changed. MITIGATION (one-line fix): replace `ceiling = SOFT_LOCK_MAX_SECONDS + credits` with `ceiling = credits if is_extension else SOFT_LOCK_MAX_SECONDS + credits`. After the fix, extend with credits=0 + extra=1800 → 1800 > 0 (ceiling for extension) → raises 402 with reason='soft_lock_ceiling_exceeded', gap_seconds=1800, is_extension=True — matches the specification exactly. Impact: without the fix, free-tier users attempting a small extension (≤ 1 h) with no credit see a misleading 'credit balance was just updated' error and the mobile client cannot render the correct 'Watch an ad / Get Premium' paywall CTA — this is precisely the branch the feature was built to gate."
+}

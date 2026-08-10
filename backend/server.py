@@ -676,6 +676,138 @@ async def require_device_owner(
 _PREMIUM_ACTIVE_STATUSES = {"active", "lifetime", "grace"}
 
 
+# --- Server-side Soft/Hard Lock enforcement (P1 — freemium gating) ---
+# Free-tier users are capped at SOFT_LOCK_MAX_SECONDS per lock session.
+# Beyond that, they need either (a) an active premium subscription or
+# (b) enough `hard_lock_credit_seconds` earned via rewarded ads.
+# ENFORCE_SOFT_LOCK defaults to false during rollout so existing free
+# users on live builds aren't suddenly rate-limited. Flip to true at
+# Play Store launch.
+ENFORCE_SOFT_LOCK = os.environ.get("IRONLOCK_ENFORCE_SOFT_LOCK", "false").lower() == "true"
+SOFT_LOCK_MAX_SECONDS = int(os.environ.get("IRONLOCK_SOFT_LOCK_MAX_SECONDS", "3600"))
+
+
+async def _is_device_premium(device_id: str) -> bool:
+    """Non-raising premium check. Mirrors require_active_premium's logic
+    but never throws — used by the soft-lock gate + entitlements endpoint."""
+    doc = await db.premium_users.find_one(
+        {"device_id": device_id},
+        {"_id": 0, "tier": 1, "status": 1, "current_period_end": 1},
+    )
+    if not doc:
+        return False
+    if doc.get("status") not in _PREMIUM_ACTIVE_STATUSES:
+        return False
+    if doc.get("tier") != "lifetime":
+        cpe = doc.get("current_period_end")
+        if cpe:
+            if isinstance(cpe, datetime) and cpe.tzinfo is None:
+                cpe = cpe.replace(tzinfo=timezone.utc)
+            if cpe < utcnow():
+                return False
+    return True
+
+
+async def enforce_lock_duration(
+    device_id: str,
+    requested_seconds: int,
+    *,
+    is_extension: bool = False,
+) -> Dict[str, Any]:
+    """
+    Enforce the Soft/Hard Lock split for a lock-start or lock-extend
+    request.
+    Behavior:
+      * If ENFORCE_SOFT_LOCK is false → returns {'tier': 'unenforced'} and
+        the caller proceeds without any cap. Used during rollout / for
+        legacy clients.
+      * If the device is premium → returns {'tier': 'premium'}, no cap.
+      * Otherwise (free tier): the maximum permissible session length is
+        `SOFT_LOCK_MAX_SECONDS + hard_lock_credit_seconds`. Requests over
+        that ceiling raise 402 with a structured `detail` so the client
+        can render "Watch ad" or "Get Premium" contextually. Portion
+        above SOFT_LOCK_MAX_SECONDS is consumed from the credit bank
+        atomically.
+
+    For extensions (`is_extension=True`), the requested_seconds is the
+    ADDITIONAL time being added — same ceiling logic applies to the delta.
+    """
+    if not ENFORCE_SOFT_LOCK:
+        return {"tier": "unenforced", "credits_consumed": 0}
+
+    if await _is_device_premium(device_id):
+        return {"tier": "premium", "credits_consumed": 0}
+
+    dev = await db.devices.find_one(
+        {"device_id": device_id},
+        {"_id": 0, "hard_lock_credit_seconds": 1},
+    ) or {}
+    credits = int(dev.get("hard_lock_credit_seconds") or 0)
+    # For a fresh /lock/start the free-tier baseline is SOFT_LOCK_MAX_SECONDS.
+    # For an /lock/extend the baseline is 0 — the user already spent their
+    # soft-lock allowance on /start, so any extension must come entirely
+    # from the ad-credit bank (or premium bypasses this branch entirely).
+    ceiling = credits if is_extension else SOFT_LOCK_MAX_SECONDS + credits
+
+    if requested_seconds > ceiling:
+        gap = requested_seconds - ceiling
+        raise HTTPException(
+            status_code=402,
+            detail={
+                "reason": "soft_lock_ceiling_exceeded",
+                "message": (
+                    f"Free tier is capped at {SOFT_LOCK_MAX_SECONDS // 60} minutes. "
+                    f"Watch {(-(-gap // SOFT_LOCK_MAX_SECONDS))} more ad(s) to unlock enough time, "
+                    "or upgrade to Premium for unlimited Hard Lock."
+                ),
+                "requested_seconds": requested_seconds,
+                "ceiling_seconds": ceiling,
+                "soft_lock_max_seconds": SOFT_LOCK_MAX_SECONDS,
+                "hard_lock_credit_seconds": credits,
+                "gap_seconds": gap,
+                "is_extension": is_extension,
+            },
+        )
+
+    # Credits to consume: the portion above the soft-lock baseline.
+    # For extensions we treat the entire extra_seconds as consuming credit
+    # (since the base soft-lock allotment was already spent on the start).
+    if is_extension:
+        to_consume = requested_seconds
+    else:
+        to_consume = max(0, requested_seconds - SOFT_LOCK_MAX_SECONDS)
+
+    if to_consume > 0:
+        # Atomic decrement — the { $gte: to_consume } guard prevents a
+        # race with a concurrent request from spending the same credit.
+        result = await db.devices.update_one(
+            {
+                "device_id": device_id,
+                "hard_lock_credit_seconds": {"$gte": to_consume},
+            },
+            {
+                "$inc": {"hard_lock_credit_seconds": -to_consume},
+                "$set": {"updated_at": utcnow()},
+            },
+        )
+        if result.modified_count != 1:
+            # Credit balance changed under us — force the client to refetch.
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "reason": "credit_balance_changed",
+                    "message": "Your Hard Lock credit balance was just updated. Please try again.",
+                },
+            )
+
+    return {
+        "tier": "free",
+        "credits_consumed": to_consume,
+        "credit_balance_after": max(0, credits - to_consume),
+        "soft_lock_max_seconds": SOFT_LOCK_MAX_SECONDS,
+    }
+
+
 async def require_active_premium(device_id: str) -> Dict[str, Any]:
     """SEC-003 defense-in-depth: verify server-side that a device has an
     active subscription or lifetime purchase before allowing premium-gated
@@ -1298,6 +1430,13 @@ async def lock_start(
 ):
     await require_device_owner(payload.device_id, authorization)
     await require_active_premium(payload.device_id)
+    # Free-tier / soft-hard split enforcement. No-op when
+    # IRONLOCK_ENFORCE_SOFT_LOCK=false. When enforced, premium users bypass;
+    # free users are capped at SOFT_LOCK_MAX_SECONDS + banked ad credits.
+    # Consumes credits atomically for the portion above the soft cap.
+    tier_ctx = await enforce_lock_duration(
+        payload.device_id, payload.duration_seconds, is_extension=False,
+    )
     if payload.confirmation.strip().upper() != "I AGREE":
         raise HTTPException(status_code=400, detail="Confirmation phrase mismatch")
 
@@ -1321,6 +1460,9 @@ async def lock_start(
         "whitelist_packages": payload.whitelist_packages[:3],
         "status": "active",
         "created_at": now,
+        # Tier context for analytics + client display.
+        "tier_used": tier_ctx.get("tier"),
+        "credits_consumed_seconds": tier_ctx.get("credits_consumed", 0),
     }
     await db.lock_sessions.insert_one(session)
 
@@ -1331,6 +1473,63 @@ async def lock_start(
         upsert=True,
     )
     return clean(session)
+
+
+@api_router.get("/lock/entitlements")
+async def lock_entitlements(
+    device_id: str,
+    authorization: Optional[str] = Header(default=None),
+):
+    """Returns the caller's current lock tier + max permissible lock
+    duration. Used by the frontend lock-setup screen to render the
+    correct CTAs ("Watch ad" / "Get Premium") without having to compute
+    the math itself.
+
+    Response shape:
+      * tier: 'premium' | 'free' | 'unenforced'
+      * soft_lock_max_seconds: baseline free-tier cap (or null when unenforced/premium)
+      * hard_lock_credit_seconds: banked reward credits (0 for premium)
+      * max_lock_seconds: what the client can request without a 402
+                         (null = unlimited)
+      * ads_per_credit_hour: for UI hints on how many ads to watch
+    """
+    await require_device_owner(device_id, authorization)
+    is_prem = await _is_device_premium(device_id)
+    if not ENFORCE_SOFT_LOCK:
+        # Rollout mode — cap is not enforced. Advertise "unlimited" so
+        # the client doesn't render a phantom locked-tier ceiling.
+        return {
+            "tier": "premium" if is_prem else "unenforced",
+            "soft_lock_max_seconds": None,
+            "hard_lock_credit_seconds": 0,
+            "max_lock_seconds": None,
+            "ads_per_credit_hour": 1,
+            "enforce_soft_lock": False,
+        }
+    if is_prem:
+        return {
+            "tier": "premium",
+            "soft_lock_max_seconds": None,
+            "hard_lock_credit_seconds": 0,
+            "max_lock_seconds": None,
+            "ads_per_credit_hour": 1,
+            "enforce_soft_lock": True,
+        }
+    dev = await db.devices.find_one(
+        {"device_id": device_id},
+        {"_id": 0, "hard_lock_credit_seconds": 1},
+    ) or {}
+    credits = int(dev.get("hard_lock_credit_seconds") or 0)
+    return {
+        "tier": "free",
+        "soft_lock_max_seconds": SOFT_LOCK_MAX_SECONDS,
+        "hard_lock_credit_seconds": credits,
+        "max_lock_seconds": SOFT_LOCK_MAX_SECONDS + credits,
+        # 1 ad = ADMOB_REWARD_SECONDS (default 3600). Used by client to
+        # phrase "Watch N more ads to unlock this duration".
+        "ads_per_credit_hour": 1,
+        "enforce_soft_lock": True,
+    }
 
 
 @api_router.get("/lock/status")
@@ -1400,11 +1599,16 @@ async def lock_extend(
     await require_active_premium(device_id)
     if extra_seconds <= 0:
         raise HTTPException(status_code=400, detail="Can only extend, never reduce")
+    # Verify an active session EXISTS before running the Soft/Hard split
+    # check — otherwise we'd burn credit + fail with 404. Order matters.
     session = await db.lock_sessions.find_one(
         {"device_id": device_id, "status": "active"}, {"_id": 0}
     )
     if not session:
         raise HTTPException(status_code=404, detail="No active lock")
+    # Soft/Hard split: extensions ALWAYS consume from the credit bank
+    # (or require premium). No free extension baseline.
+    await enforce_lock_duration(device_id, extra_seconds, is_extension=True)
     ends_at = session["ends_at"]
     if isinstance(ends_at, str):
         ends_at = datetime.fromisoformat(ends_at)

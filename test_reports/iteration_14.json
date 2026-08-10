@@ -1,0 +1,39 @@
+{
+  "summary": "Regression re-run of Soft/Hard Lock enforcement tests to verify the iteration-13 bug fix. Executed /app/backend/tests/test_soft_hard_lock.py in BOTH modes with supervisor restarts between them. BASELINE (IRONLOCK_ENFORCE_SOFT_LOCK unset, default false): 4/4 passed, 11 enforced tests correctly skipped by phase probe. ENFORCED (IRONLOCK_ENFORCE_SOFT_LOCK=true, temporarily set in .env, backend restarted): 11/11 passed, 4 baseline tests correctly skipped. Total: 15/15 passing across the combined run — including the previously failing test_extend_free_tier_no_credit_returns_402 which now returns 402 soft_lock_ceiling_exceeded (was 409 credit_balance_changed). Both fixes in server.py verified: (1) enforce_lock_duration() at line 750 now uses `ceiling = credits if is_extension else SOFT_LOCK_MAX_SECONDS + credits`, so extend paths correctly cap at credit-bank size only; (2) /lock/extend at line 1608 now performs the 'No active lock' 404 check BEFORE calling enforce_lock_duration(), so stray extends against no active session no longer burn banked credit. .env RESTORED to pre-test state at teardown (IRONLOCK_ENFORCE_SOFT_LOCK line removed; supervisor restart confirmed backend reports enforce_soft_lock=false via /lock/entitlements). Legacy device grace (IRONLOCK_ALLOW_LEGACY_DEVICES=true) untouched.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_soft_hard_lock.py",
+    "/app/test_reports/pytest/iter14_soft_lock_baseline.xml",
+    "/app/test_reports/pytest/iter14_soft_lock_enforced.xml"
+  ],
+  "action_items": [
+    "Bug from iteration 13 is FIXED and regression-verified in both rollout modes. No further action required for this feature.",
+    "Before Play-Store launch, permanently flip IRONLOCK_ENFORCE_SOFT_LOCK=true in prod env (currently defaults to false during rollout)."
+  ],
+  "critical_code_review_comments": [
+    "server.py:750 — split ceiling formula (`credits if is_extension else SOFT_LOCK_MAX_SECONDS + credits`) is correct and matches the semantics: extensions have no soft-cap baseline because it was already consumed on /lock/start.",
+    "server.py:1591-1611 /lock/extend — reorder is correct: `No active lock` 404 now runs before enforce_lock_duration(), preventing wasted credit on stray extends against expired/absent sessions.",
+    "Atomic {$gte:to_consume} decrement guard at server.py:783-792 continues to hold under concurrent load (test_concurrent_start_only_one_wins green in both modes)."
+  ],
+  "updated_files": [
+    "/app/backend/.env — TEMPORARILY appended IRONLOCK_ENFORCE_SOFT_LOCK=true during the enforced-phase run, then restored to pre-test state (line removed). Verified via curl at teardown: /lock/entitlements returns enforce_soft_lock=false."
+  ],
+  "success_rate": {
+    "backend": "100% (15/15 — baseline 4/4 + enforced 11/11)",
+    "frontend": "N/A (backend-only scope per review request)"
+  },
+  "seed_data_creation": "Every test provisions a fresh TEST-softlock-<uuid> device via /api/devices/register. Premium tier granted by direct upsert into db.premium_users {tier:'lifetime', status:'lifetime'}. Credit balances seeded via direct upsert into db.devices.hard_lock_credit_seconds. Per-test cleanup wipes devices, premium_users, lock_sessions, reward_claims, focus_stats, whitelist for the test device_id — no cross-test pollution.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Soft/Hard Lock feature is production-ready. The test module is dual-mode via a runtime enforce_soft_lock probe: TestBaselineNoEnforcement runs when the flag is off; the three Enforced classes run when it is on. To re-exercise enforced mode later, add IRONLOCK_ENFORCE_SOFT_LOCK=true to /app/backend/.env, `sudo supervisorctl restart backend`, wait ~4s, then run pytest — and remember to restore .env at teardown. Iteration-13's single failing case now passes.",
+  "rca_of_issue": "N/A — bug fixed and verified. Prior RCA (see iteration_13.json): enforce_lock_duration() used the same ceiling for start and extend. Fix: `ceiling = credits if is_extension else SOFT_LOCK_MAX_SECONDS + credits`. Post-fix behaviour: free-tier + 0 credit + extra_seconds=1800 → 402 with detail.reason='soft_lock_ceiling_exceeded', gap_seconds=1800, is_extension=True. Confirmed via test_extend_free_tier_no_credit_returns_402 (PASSED)."
+}

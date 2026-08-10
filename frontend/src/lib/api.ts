@@ -62,13 +62,18 @@ async function req<T = any>(path: string, init: ReqOpts = {}): Promise<T> {
     }
   }
   if (!res.ok) {
-    let detail = `HTTP ${res.status}`;
+    let detail: any = `HTTP ${res.status}`;
+    let rawDetail: any = null;
     try {
       const j = await res.json();
-      detail = j.detail || JSON.stringify(j);
+      rawDetail = j?.detail ?? j;
+      detail = typeof rawDetail === "string" ? rawDetail : JSON.stringify(rawDetail);
     } catch {}
-    addBreadcrumb(`api ${init.method ?? "GET"} ${path} → ${res.status} ${detail.slice(0, 80)}`);
-    throw new Error(detail);
+    addBreadcrumb(`api ${init.method ?? "GET"} ${path} → ${res.status} ${String(detail).slice(0, 80)}`);
+    const err: any = new Error(String(detail));
+    err.status = res.status;
+    err.detail = rawDetail; // structured FastAPI detail (may be dict)
+    throw err;
   }
   addBreadcrumb(`api ${init.method ?? "GET"} ${path} → ${res.status}`);
   return res.json();
@@ -361,6 +366,17 @@ export const api = {
     }>(
       `/ads/reward-status?device_id=${encodeURIComponent(device_id)}&nonce=${encodeURIComponent(nonce)}`,
     ),
+
+  // ---- Lock tier / entitlements (Soft-Hard split) ----
+  lockEntitlements: (device_id: string) =>
+    req<{
+      tier: "premium" | "free" | "unenforced";
+      soft_lock_max_seconds: number | null;
+      hard_lock_credit_seconds: number;
+      max_lock_seconds: number | null;
+      ads_per_credit_hour: number;
+      enforce_soft_lock: boolean;
+    }>(`/lock/entitlements?device_id=${encodeURIComponent(device_id)}`),
 };
 
 export type PushSettings = {

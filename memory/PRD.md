@@ -118,6 +118,21 @@ only activate in the production Android build.
 ### App Version
 - Current: `1.0.22` (`versionCode: 22`) — bumped 2026-08 to ship the Crashlytics + data-disclosure updates + previous `expo-updates` disable fix.
 
+### Soft / Hard Lock Enforcement (2026-08, P1)
+- Freemium gating on `/api/lock/start` + `/api/lock/extend`. Free-tier users capped at `IRONLOCK_SOFT_LOCK_MAX_SECONDS` (default 3600s = 1 hr) per session.
+- Above the cap: need either an active premium subscription OR enough `devices.hard_lock_credit_seconds` earned via rewarded ads.
+- New env flag `IRONLOCK_ENFORCE_SOFT_LOCK` — defaults `false` during rollout so live free users aren't retroactively rate-limited. Flip to `true` at Play Store launch.
+- New helper `enforce_lock_duration(device_id, requested_seconds, is_extension)` in `server.py`:
+  - Returns `{tier: 'unenforced'}` when flag off — 100% backwards compatible.
+  - Returns `{tier: 'premium'}` when premium — no cap.
+  - Free tier: enforces ceiling (= `SOFT_LOCK_MAX_SECONDS + credits` for start, `credits` alone for extend). Atomic decrement via `{$gte: to_consume}` guard prevents races.
+  - Raises 402 with structured `detail={reason:'soft_lock_ceiling_exceeded', gap_seconds, ceiling_seconds, is_extension}` so client can render "Watch ad / Get Premium" contextually.
+- New endpoint `GET /api/lock/entitlements` — returns tier + max permissible duration + credit balance so the client can render the lock-setup UI without doing the math.
+- Frontend `app/lock-setup.tsx`: fetches entitlements on mount, greys out locked durations (dashed border + padlock badge), shows a brand-blue "Free · Soft Lock (up to N min)" tier banner + PREMIUM CTA, tapping a locked duration opens a Watch-Ad / Get-Premium action sheet, /lock/start 402s are caught and surfaced with the same action sheet.
+- API client (`src/lib/api.ts`): errors now attach `err.status` + `err.detail` (structured) so screens can respond to reason codes.
+- Session records now include `tier_used` and `credits_consumed_seconds` for analytics.
+- Verified: 15/15 tests passing across both baseline (flag=off) and enforced (flag=on) modes. One high-severity bug (`/lock/extend` ceiling for free tier) was caught by testing_agent and fixed within the same iteration.
+
 ### AdMob Rewarded Ads (2026-08)
 - Package: `react-native-google-mobile-ads@15.8.3` + `expo-build-properties@1.0.10`.
 - App ID: `ca-app-pub-6740674974745080~8659317665` (Android).

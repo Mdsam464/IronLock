@@ -46,6 +46,16 @@ export default function LockSetup() {
   const [confirmation, setConfirmation] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [whitelist, setWhitelist] = useState<string[]>([]);
+  // Soft/Hard split entitlements — fetched on mount. When ENFORCE_SOFT_LOCK=false
+  // the backend returns tier='unenforced' + max_lock_seconds=null so this UI
+  // is 100% backwards-compatible.
+  const [ent, setEnt] = useState<{
+    tier: "premium" | "free" | "unenforced";
+    softLockMaxSeconds: number | null;
+    hardLockCreditSeconds: number;
+    maxLockSeconds: number | null;
+    enforceSoftLock: boolean;
+  } | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -54,6 +64,16 @@ export default function LockSetup() {
         const w = await api.getWhitelist(id);
         setWhitelist(w.packages || []);
       } catch {}
+      try {
+        const e = await api.lockEntitlements(id);
+        setEnt({
+          tier: e.tier,
+          softLockMaxSeconds: e.soft_lock_max_seconds,
+          hardLockCreditSeconds: e.hard_lock_credit_seconds,
+          maxLockSeconds: e.max_lock_seconds,
+          enforceSoftLock: e.enforce_soft_lock,
+        });
+      } catch { /* backend not reachable — treat as unenforced */ }
     })();
   }, []);
 
@@ -61,7 +81,39 @@ export default function LockSetup() {
     setCategories((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
   };
 
-  const canSubmit = confirmation.trim().toUpperCase() === "I AGREE" && categories.length > 0 && !submitting;
+  // Duration-level gating derived from entitlements.
+  const isDurationLocked = (durSeconds: number): boolean => {
+    if (!ent || !ent.enforceSoftLock) return false;
+    if (ent.tier === "premium") return false;
+    if (ent.maxLockSeconds == null) return false;
+    return durSeconds > ent.maxLockSeconds;
+  };
+
+  const handleLockedDurationTap = (durSeconds: number) => {
+    if (!ent) return;
+    const softMax = ent.softLockMaxSeconds ?? 3600;
+    const gap = durSeconds - (ent.maxLockSeconds ?? softMax);
+    // 1 ad = 60 min (ADMOB_REWARD_SECONDS). Round up.
+    const adsNeeded = Math.max(1, Math.ceil(gap / softMax));
+    Alert.alert(
+      `Free tier is capped at ${Math.floor(softMax / 60)} min`,
+      `Watch ${adsNeeded} short ad${adsNeeded === 1 ? "" : "s"} to bank enough time, or go Premium for unlimited Hard Lock.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Get Premium",
+          onPress: () => router.push("/paywall" as any),
+        },
+        {
+          text: "Watch Ad",
+          onPress: () => router.replace("/(tabs)" as any),
+        },
+      ],
+      { cancelable: true },
+    );
+  };
+
+  const canSubmit = confirmation.trim().toUpperCase() === "I AGREE" && categories.length > 0 && !submitting && !isDurationLocked(seconds);
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -157,6 +209,27 @@ export default function LockSetup() {
 
       router.replace("/lock-active");
     } catch (e: any) {
+      // Special-case the free-tier 402: surface a "Watch ad / Get Premium"
+      // choice instead of a generic error dialog. Backend sends a structured
+      // reason so we can render the right message without brittle string
+      // matching.
+      const detail = e?.detail || e?.body?.detail;
+      const reason = typeof detail === "object" ? detail?.reason : null;
+      if (reason === "soft_lock_ceiling_exceeded") {
+        const softMax = detail.soft_lock_max_seconds ?? 3600;
+        const gap = detail.gap_seconds ?? 0;
+        const adsNeeded = Math.max(1, Math.ceil(gap / softMax));
+        Alert.alert(
+          "Free tier cap reached",
+          `You need ${adsNeeded} more ad view${adsNeeded === 1 ? "" : "s"} for this duration — or Premium for unlimited.`,
+          [
+            { text: "Cancel", style: "cancel" },
+            { text: "Get Premium", onPress: () => router.push("/paywall" as any) },
+            { text: "Watch Ad", onPress: () => router.replace("/(tabs)" as any) },
+          ],
+        );
+        return;
+      }
       Alert.alert("Lock Failed", e.message || "Unable to start lock");
     } finally {
       setSubmitting(false);
@@ -186,27 +259,64 @@ export default function LockSetup() {
             showsVerticalScrollIndicator={false}
           >
           <Text style={styles.sectionLabel}>1 · DURATION</Text>
-          <View style={styles.durationGrid}>
-            {DURATIONS.map((d) => (
-              <Pressable
-                key={d.seconds}
-                style={[
-                  styles.durationCard,
-                  seconds === d.seconds && styles.durationCardActive,
-                ]}
-                onPress={() => setSeconds(d.seconds)}
-                testID={`duration-${d.seconds}`}
-              >
-                <Text
-                  style={[
-                    styles.durationLabel,
-                    seconds === d.seconds && styles.durationLabelActive,
-                  ]}
-                >
-                  {d.label}
+          {/* Free-tier tier banner — only shown when soft-lock enforcement
+              is on AND the user isn't premium. Communicates cap + credit
+              balance up-front so the greyed-out durations aren't a surprise. */}
+          {ent && ent.enforceSoftLock && ent.tier === "free" && (
+            <View style={styles.tierBanner}>
+              <View style={styles.tierBannerIcon}>
+                <Ionicons name="flash" size={14} color={colors.brand} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.tierBannerTitle}>
+                  Free · Soft Lock (up to {Math.floor((ent.softLockMaxSeconds ?? 3600) / 60)} min)
                 </Text>
+                <Text style={styles.tierBannerSub}>
+                  {ent.hardLockCreditSeconds > 0
+                    ? `+${Math.floor(ent.hardLockCreditSeconds / 60)} min Hard Lock credit banked. Watch more ads to earn 60 min each.`
+                    : "Watch an ad on the Dashboard to unlock 60 min of Hard Lock per view."}
+                </Text>
+              </View>
+              <Pressable
+                style={styles.tierBannerCta}
+                onPress={() => router.push("/paywall" as any)}
+                testID="tier-banner-upgrade"
+              >
+                <Text style={styles.tierBannerCtaText}>PREMIUM</Text>
               </Pressable>
-            ))}
+            </View>
+          )}
+          <View style={styles.durationGrid}>
+            {DURATIONS.map((d) => {
+              const locked = isDurationLocked(d.seconds);
+              return (
+                <Pressable
+                  key={d.seconds}
+                  style={[
+                    styles.durationCard,
+                    seconds === d.seconds && !locked && styles.durationCardActive,
+                    locked && styles.durationCardLocked,
+                  ]}
+                  onPress={() => (locked ? handleLockedDurationTap(d.seconds) : setSeconds(d.seconds))}
+                  testID={`duration-${d.seconds}`}
+                >
+                  <Text
+                    style={[
+                      styles.durationLabel,
+                      seconds === d.seconds && !locked && styles.durationLabelActive,
+                      locked && styles.durationLabelLocked,
+                    ]}
+                  >
+                    {d.label}
+                  </Text>
+                  {locked && (
+                    <View style={styles.durationLockBadge}>
+                      <Ionicons name="lock-closed" size={10} color={colors.textSecondary} />
+                    </View>
+                  )}
+                </Pressable>
+              );
+            })}
           </View>
           <Text style={styles.selectedHint} testID="duration-selected">
             Selected: {formatDuration(seconds)} of locked focus
@@ -317,8 +427,61 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   durationCardActive: { borderColor: colors.brand, backgroundColor: colors.brandSoft },
+  durationCardLocked: {
+    opacity: 0.55,
+    borderStyle: "dashed",
+  },
   durationLabel: { color: colors.textPrimary, fontSize: 15, fontWeight: "700" },
   durationLabelActive: { color: colors.brand },
+  durationLabelLocked: {
+    color: colors.textSecondary,
+  },
+  durationLockBadge: {
+    marginTop: 4,
+  },
+  tierBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: space.md,
+    marginBottom: space.md,
+    backgroundColor: colors.brand + "12",
+    borderWidth: 1,
+    borderColor: colors.brand + "44",
+    borderRadius: radii.sm,
+  },
+  tierBannerIcon: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.brand + "22",
+  },
+  tierBannerTitle: {
+    color: colors.brand,
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 0.2,
+  },
+  tierBannerSub: {
+    color: colors.textSecondary,
+    fontSize: 11,
+    lineHeight: 15,
+    marginTop: 2,
+  },
+  tierBannerCta: {
+    backgroundColor: colors.brand,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+  },
+  tierBannerCtaText: {
+    color: colors.bg,
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 1,
+  },
   selectedHint: { ...typography.caption, color: colors.textSecondary, marginTop: space.md, fontFamily: "monospace" },
   catCard: {
     flexDirection: "row",
