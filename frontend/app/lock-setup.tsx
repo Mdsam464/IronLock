@@ -99,7 +99,7 @@ export default function LockSetup() {
             `On Samsung/Xiaomi, permission detection sometimes lies — if you've already granted these, just tap "Lock Anyway".\n\n` +
             `Otherwise tap "Fix Permissions" to re-grant them.`,
             [
-              { text: "Fix Permissions", onPress: () => { router.replace("/onboarding"); resolve(false); } },
+              { text: "Fix Permissions", onPress: () => { router.replace("/(onboarding)/permissions" as any); resolve(false); } },
               { text: "Lock Anyway", style: "default", onPress: () => resolve(true) },
             ],
             { cancelable: false },

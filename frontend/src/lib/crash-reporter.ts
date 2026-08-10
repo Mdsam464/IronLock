@@ -18,6 +18,10 @@
 
 import { Platform } from "react-native";
 import Constants from "expo-constants";
+import {
+  crashlyticsLog,
+  crashlyticsRecordError,
+} from "./crashlytics";
 
 interface CrashReport {
   message: string;
@@ -59,6 +63,8 @@ export function addBreadcrumb(label: string): void {
   const stamped = `${new Date().toISOString().slice(11, 23)} ${sanitize(label)}`;
   _breadcrumbs.push(stamped);
   if (_breadcrumbs.length > MAX_BREADCRUMBS) _breadcrumbs.shift();
+  // Mirror to Firebase Crashlytics so we get session context in Play Console.
+  crashlyticsLog(stamped);
 }
 
 // ------- de-dupe + rate-limit -------
@@ -137,6 +143,14 @@ export async function reportError(
     if (__DEV__) {
       console.warn("[crash-reporter]", report.message, report.stack);
     }
+    // Firebase Crashlytics — captures native + JS stack per session so the
+    // Play Console "Android vitals" dashboard shows real stack traces
+    // instead of the opaque com.facebook.react.common.JavascriptException.
+    // We forward BOTH fatal and non-fatal errors; Crashlytics groups them.
+    try {
+      const e = error instanceof Error ? error : new Error(sanitize(msg));
+      crashlyticsRecordError(e, opts.isPromiseRejection ? "UnhandledPromiseRejection" : "JS");
+    } catch { /* never crash while crashing */ }
     await ship(report);
   } catch {
     // Never crash while crashing.

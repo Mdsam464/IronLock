@@ -98,3 +98,23 @@ only activate in the production Android build.
 - Custom-pkg blocklist UI (uses preset categories only)
 - Browser extension / Chrome desktop sync
 - Push notifications
+
+## Observability & Compliance (2026-08)
+
+### Firebase Crashlytics
+- `@react-native-firebase/crashlytics@25.1.0` bundled — pinned to match `app`/`analytics`/`messaging` versions.
+- Auto-collection enabled at cold-start (`crashlyticsEnable()` in `app/_layout.tsx`).
+- Every crash is tagged with: `platform`, anonymous `device_id` (as userId), and app version.
+- All breadcrumbs from `addBreadcrumb()` are mirrored to Crashlytics via `crashlyticsLog()` so Play Console shows session context.
+- Both fatal + non-fatal errors are forwarded via `crashlyticsRecordError()` → Play Console dashboards now show real JS stack traces instead of the opaque `com.facebook.react.common.JavascriptException`.
+- Coexists with existing `/api/telemetry/crash` reporter — same payload lands in both Mongo (for cross-referencing) and Play Console (for dashboards).
+- `firebase.json` at `/app/frontend/firebase.json` controls JS exception handler chaining + auto-collection.
+
+### Data Safety Disclosure (Google Play compliance)
+- First-launch onboarding welcome screen (`app/(onboarding)/welcome.tsx`) now shows a compact just-in-time disclosure: `We collect anonymous usage & crash data (random device ID only) to improve reliability. No contacts, location, or content is ever collected.`
+- Links to `/data-deletion` (Terms & Privacy) for full details.
+- Matches Play Data Safety declaration: no PII, no location, anonymous device ID only.
+
+### App Version
+- Current: `1.0.22` (`versionCode: 22`) — bumped 2026-08 to ship the Crashlytics + data-disclosure updates + previous `expo-updates` disable fix.
+

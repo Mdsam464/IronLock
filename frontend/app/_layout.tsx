@@ -8,6 +8,11 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { ErrorBoundary } from "@/src/components/ErrorBoundary";
 import { installCrashHandlers, addBreadcrumb } from "@/src/lib/crash-reporter";
+import {
+  crashlyticsEnable,
+  crashlyticsSetUserId,
+  crashlyticsSetAttribute,
+} from "@/src/lib/crashlytics";
 import { analytics } from "@/src/lib/analytics";
 import { mixpanel } from "@/src/lib/mixpanel";
 import { getOrCreateDeviceId } from "@/src/lib/device";
@@ -27,6 +32,12 @@ import {
 installCrashHandlers();
 addBreadcrumb("app cold-start");
 
+// Firebase Crashlytics is essentialized (see PRD analytics-essentialization
+// section). We enable collection at boot and tag the session with the
+// anonymous device UUID so the Play Console dashboards show real JS stack
+// traces instead of the opaque native JavascriptException.
+crashlyticsEnable();
+
 // SEC-005: apply persisted analytics consent (default off if not yet chosen).
 // Users opt in via Settings → Contribute anonymous usage data.
 void analytics.initFromConsent();
@@ -38,6 +49,9 @@ void analytics.initFromConsent();
 (async () => {
   try {
     const deviceId = await getOrCreateDeviceId();
+    // Tag every subsequent crash with the anonymous device UUID.
+    crashlyticsSetUserId(deviceId);
+    crashlyticsSetAttribute("platform", Platform.OS);
     const consent = await analytics.hasConsent();
     await mixpanel.boot(deviceId, consent);
     // Fire an explicit app_open event so we can compute session_start funnels.
