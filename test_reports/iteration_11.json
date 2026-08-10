@@ -1,0 +1,37 @@
+{
+  "summary": "Backend admin dashboard flow (whoami + version-gate + business-metrics + public app-version-gate) verified end-to-end against the public preview URL. 16/16 pytest tests passed. Static inspection of /app/frontend/app/(tabs)/settings.tsx confirmed the new OWNER section (testID='owner-admin-dashboard-button') is guarded by `{isAdmin && (...)}`, the old SUPPORT-section admin row (testID='admin-dashboard-button') has been fully removed, `refreshAdminStatus` is a useCallback wired to (a) a useEffect that reruns on session change, (b) the `load` function invoked by useFocusEffect, and (c) immediately after signInWithGoogle() succeeds.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_admin_dashboard.py",
+    "/app/test_reports/pytest/admin_dashboard.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "settings.tsx OWNER section correctly gated by isAdmin — no leak of admin UI to non-admins.",
+    "adminWhoami is re-fetched on session change, on screen focus (via useFocusEffect->load->refreshAdminStatus), and immediately after signInWithGoogle — three redundant triggers eliminate the race where admins previously never saw the row after fresh sign-in.",
+    "Backend _is_admin correctly lowercases email before comparing against ADMIN_EMAILS set — safe against casing drift in .env or Google profile.",
+    "POST /api/admin/version-gate validates BOTH bad semver AND min>latest ordering against the MERGED config (not just deltas) — prevents partial updates from bricking the app.",
+    "Business-metrics endpoint returns all keys the admin dashboard expects (totals.{trials_active,trials_expiring_7d,active_paid,lifetime}, revenue.mrr_display, conversion.trial_to_paid_30d_pct, churn.churn_30d_pct, by_tier) with correct currency-prefixed formatting ($ / ₹)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_admin_dashboard.py (new — 16 pytest test cases)"
+  ],
+  "success_rate": {
+    "backend": "100% (16/16)",
+    "frontend": "static inspection only — 4/4 code-level assertions pass"
+  },
+  "seed_data_creation": "Inserted 2 temp docs in db.users during the module: one admin user (email=md.salman.fb73@gmail.com, google_sub=TEST-admin-<uuid>) and one non-admin user (email=TEST-nonadmin-<uuid>@example.com). Both are removed via fixture teardown. Version-gate config was mutated during tests and reset to android_min=1.0.0/latest=1.0.0 at the end.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "The pytest module /app/backend/tests/test_admin_dashboard.py is idempotent and self-cleaning. It seeds/removes its own db.users rows and mints admin JWTs signed with IRONLOCK_JWT_SECRET (HS256, iss=ironlock, aud=ironlock-app). Reuse the `admin_user` and `non_admin_user` fixtures for any future admin-only endpoint tests. Note: the frontend admin UI can only be exercised through real Google Sign-In, so end-to-end verification of the OWNER row visibility must be done on a physical build — Playwright/web preview will not surface it.",
+  "rca_of_issue": "N/A — this run verified a fix rather than reproducing a bug. Original complaint (admin dashboard not visible after Google sign-in on md.salman.fb73@gmail.com) is addressed by (1) moving the admin row into its own top-level OWNER section that's the very first thing after PREMIUM instead of being buried at the bottom of SUPPORT, and (2) refreshing /api/admin/whoami on three independent triggers so the race between session state and whoami is eliminated. Backend was never returning the wrong answer — /api/admin/whoami correctly returns is_admin=true for md.salman.fb73@gmail.com (verified by test_whoami_admin_jwt_returns_is_admin_true)."
+}

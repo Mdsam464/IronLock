@@ -32,11 +32,17 @@ export default function SettingsScreen() {
 
   // Check admin status — only visible for Google-linked users on the
   // ADMIN_EMAILS allowlist. Silent failure for anonymous / non-admin users.
-  useEffect(() => {
-    api.adminWhoami()
-      .then((r) => setIsAdmin(!!r.is_admin))
-      .catch(() => setIsAdmin(false));
-  }, [session]);
+  // We refresh on session change AND on every screen focus, so newly-signed-in
+  // admins see the dashboard row without having to navigate away and back.
+  const refreshAdminStatus = useCallback(async () => {
+    try {
+      const r = await api.adminWhoami();
+      setIsAdmin(!!r.is_admin);
+    } catch {
+      setIsAdmin(false);
+    }
+  }, []);
+  useEffect(() => { void refreshAdminStatus(); }, [session, refreshAdminStatus]);
 
   // --- Push notification state ---
   const [pushPerm, setPushPerm] = useState<PermissionState>("undetermined");
@@ -106,7 +112,11 @@ export default function SettingsScreen() {
     const stored = await storage.getItem("ironlock_linked_email", "");
     if (typeof stored === "string" && stored.includes("@")) setLinkedEmail(stored);
     setSession(await getSession());
-  }, []);
+    // Also refresh admin status on every focus — belt-and-suspenders in case
+    // the session-change effect missed it (e.g., app cold-started already
+    // signed in, so session state was populated before the effect ran).
+    void refreshAdminStatus();
+  }, [refreshAdminStatus]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -116,6 +126,9 @@ export default function SettingsScreen() {
     try {
       const s = await signInWithGoogle();
       setSession(s);
+      // Immediately re-fetch admin status — the newly-minted JWT may
+      // resolve to an admin email that was previously anonymous.
+      void refreshAdminStatus();
       Alert.alert(
         "Welcome, " + (s.user.name || s.user.email || "friend"),
         "Your IronLock account is now linked to Google. Premium and history will follow you across devices.",
@@ -240,6 +253,28 @@ export default function SettingsScreen() {
             </View>
           </View>
         </View>
+
+        {/* ==== OWNER (admin-only) — pinned at the top so admins never miss it.
+             Only renders after /api/admin/whoami returns is_admin=true. ==== */}
+        {isAdmin && (
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>OWNER</Text>
+            <View style={styles.card}>
+              <Pressable
+                style={styles.row}
+                onPress={() => router.push("/admin" as any)}
+                testID="owner-admin-dashboard-button"
+              >
+                <Ionicons name="shield-checkmark" size={20} color={colors.brand} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rowLabel}>Admin Dashboard</Text>
+                  <Text style={styles.rowSub}>Business metrics · Force-update controls</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+              </Pressable>
+            </View>
+          </View>
+        )}
 
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>LOCK CONFIGURATION</Text>
@@ -624,23 +659,6 @@ export default function SettingsScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>SUPPORT</Text>
           <View style={styles.card}>
-            {isAdmin && (
-              <>
-                <Pressable
-                  style={styles.row}
-                  onPress={() => router.push("/admin" as any)}
-                  testID="admin-dashboard-button"
-                >
-                  <Ionicons name="shield-checkmark" size={18} color={colors.brand} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.rowLabel}>Admin dashboard</Text>
-                    <Text style={styles.supportSub}>Force-update controls & broadcast</Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
-                </Pressable>
-                <View style={styles.divider} />
-              </>
-            )}
             <Pressable
               style={styles.row}
               onPress={() => { void rateFromSettings(); }}

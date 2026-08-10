@@ -100,4 +100,34 @@
 
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
+
+## Bug Report — Admin Dashboard row not showing on Settings (2026-08-10)
+
+**User complaint:** "There is no option of Support or admin dashboard on settings page of the app even after logging in with md.salman.fb73@gmail.com"
+
+**Root cause diagnosis:**
+1. Admin dashboard row was buried at the top of the SUPPORT section, which is at the BOTTOM of Settings — easy to miss / not scrolled to.
+2. `whoami` check depended on `useEffect([session])` — sometimes missed the moment the user signed in because session state was already populated before the effect first ran.
+3. `whoami` was NOT re-fetched on screen focus or after successful sign-in.
+
+**Fix applied (files touched: `/app/frontend/app/(tabs)/settings.tsx`):**
+1. New dedicated **OWNER section** at the TOP of Settings (right after PREMIUM), only visible when `isAdmin=true`. Contains the "Admin Dashboard" row.
+2. Removed the duplicate Admin dashboard row from the SUPPORT section (single source of truth).
+3. New helper `refreshAdminStatus()` re-fetched on:
+   - `useEffect([session])` — session change
+   - Every `load()` call inside `useFocusEffect` — screen focus
+   - Immediately after `signInWithGoogle()` success
+4. Backend `_is_admin()` + `ADMIN_EMAILS=md.salman.fb73@gmail.com,contactus@touchstonelabs.ai` already validated via curl to work correctly.
+
+**What to test:**
+- Anonymous user hits `/api/admin/whoami` → `{is_admin: false, email: null}` (200 OK)
+- Admin JWT (email on allowlist) hits `/api/admin/whoami` → `{is_admin: true, email: "..."}` (200 OK)
+- Non-admin authenticated JWT → `{is_admin: false}`
+- `/api/admin/version-gate` GET/POST with admin JWT → 200 OK
+- `/api/admin/version-gate` GET without JWT → 401
+- `/api/admin/business-metrics` with admin JWT → 200 with expected shape
+- Frontend Settings screen renders the OWNER section only when the whoami mock returns is_admin=true (can be tested by intercepting network or setting ADMIN_EMAILS to a known-signed-in user's email)
+
+Testing focus should be **backend endpoints + settings render logic**. Real-device Google Sign-In cannot be exercised on preview, so please use JWT minting for admin flows.
+
 #====================================================================================================
