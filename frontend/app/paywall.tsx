@@ -96,6 +96,7 @@ const PROMISES = [
   "Server-synced timer — no clock-cheating, no way out",
   "Anti-uninstall guard active during hard-lock sessions",
   "Integrated Safe Browser with URL-level filtering",
+  "No ads, ever — enjoy IronLock uninterrupted",
 ];
 
 export default function PaywallScreen() {

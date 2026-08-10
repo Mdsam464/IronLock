@@ -13,6 +13,7 @@ import {
   crashlyticsSetUserId,
   crashlyticsSetAttribute,
 } from "@/src/lib/crashlytics";
+import { initializeAds } from "@/src/ads/bootstrap";
 import { analytics } from "@/src/lib/analytics";
 import { mixpanel } from "@/src/lib/mixpanel";
 import { getOrCreateDeviceId } from "@/src/lib/device";
@@ -61,6 +62,11 @@ void analytics.initFromConsent();
     // Silent OTA JS-bundle update check — new bundle (if any) is downloaded
     // in the background and applied on the user's next natural cold-start.
     void checkForOtaUpdate();
+    // Kick off AdMob bootstrap in the background — gathers UMP consent
+    // (mandatory for EU) then initializes the Google Mobile Ads SDK. Safe
+    // to run even for premium users; the WatchAdCard is the only place
+    // that actually shows a rewarded ad.
+    void initializeAds();
   } catch { /* analytics must never crash boot */ }
 })();
 

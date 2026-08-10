@@ -2904,6 +2904,185 @@ async def icon_gallery():
     return {"icons": items}
 
 
+# =============================================================================
+# ADMOB REWARDED ADS — Server-Side Verification + Hard Lock time crediting
+# =============================================================================
+# Business rules:
+#   * Free-tier users can only run Soft Lock sessions (duration <= 1h).
+#   * To unlock Hard Lock time WITHOUT upgrading, they watch a rewarded ad.
+#   * Each fully-watched ad grants `ADMOB_REWARD_SECONDS` (60 min) of Hard
+#     Lock credit — banked in `devices.hard_lock_credit_seconds`.
+#   * Crediting happens ONLY via Google's SSV callback (ECDSA-verified). The
+#     client-side "watched" event is UI-only.
+#   * Nonces are single-use, per-device, expire in 10 min, dedup on
+#     transaction_id.
+# =============================================================================
+from services import admob_ssv as _admob_ssv  # noqa: E402
+import secrets as _secrets  # noqa: E402
+
+ADMOB_REWARDED_UNIT_ID = os.environ.get(
+    "ADMOB_REWARDED_UNIT_ID",
+    "ca-app-pub-6740674974745080/8712544169",
+)
+ADMOB_REWARD_SECONDS = int(os.environ.get("ADMOB_REWARD_SECONDS", "3600"))  # 60 min
+ADMOB_CLAIM_TTL_SEC = int(os.environ.get("ADMOB_CLAIM_TTL_SEC", "600"))  # 10 min
+
+
+class AdRewardClaimRequest(BaseModel):
+    device_id: str
+
+
+class AdRewardClaimResponse(BaseModel):
+    nonce: str
+    device_id: str
+    reward_seconds: int
+    expires_at: str
+
+
+@api_router.post("/ads/reward-claim", response_model=AdRewardClaimResponse)
+async def create_reward_claim(
+    payload: AdRewardClaimRequest,
+    authorization: Optional[str] = Header(default=None),
+):
+    """Create a single-use nonce that will be echoed back by AdMob SSV.
+    Client authenticates as the device owner. Nonce expires in 10 min."""
+    await require_device_owner(payload.device_id, authorization)
+    now = utcnow()
+    nonce = _secrets.token_urlsafe(24)
+    expires_at = now + timedelta(seconds=ADMOB_CLAIM_TTL_SEC)
+    await db.reward_claims.insert_one({
+        "id": str(uuid.uuid4()),
+        "nonce": nonce,
+        "device_id": payload.device_id,
+        "reward_seconds": ADMOB_REWARD_SECONDS,
+        "status": "pending",  # pending → credited | expired
+        "created_at": now,
+        "expires_at": expires_at,
+    })
+    return AdRewardClaimResponse(
+        nonce=nonce,
+        device_id=payload.device_id,
+        reward_seconds=ADMOB_REWARD_SECONDS,
+        expires_at=expires_at.isoformat(),
+    )
+
+
+@api_router.get("/ads/reward-status")
+async def get_reward_status(
+    device_id: str,
+    nonce: str,
+    authorization: Optional[str] = Header(default=None),
+):
+    """Client polls this after showing the ad. Returns whether the SSV
+    callback landed and the current bank of hard-lock credit seconds."""
+    await require_device_owner(device_id, authorization)
+    claim = await db.reward_claims.find_one(
+        {"nonce": nonce, "device_id": device_id},
+        {"_id": 0, "status": 1, "reward_seconds": 1, "expires_at": 1},
+    )
+    dev = await db.devices.find_one({"device_id": device_id}, {"_id": 0}) or {}
+    return {
+        "status": (claim or {}).get("status", "unknown"),
+        "reward_seconds": (claim or {}).get("reward_seconds", 0),
+        "expires_at": (claim or {}).get("expires_at"),
+        "hard_lock_credit_seconds": int(dev.get("hard_lock_credit_seconds") or 0),
+    }
+
+
+@app.get("/api/admob/ssv")
+async def admob_ssv_callback(request: Request):
+    """Google AdMob SSV callback endpoint.
+
+    Google appends signed query params. We verify the ECDSA signature
+    against Google's public keys, then atomically credit the device's
+    hard-lock time.
+
+    Returns 200 to Google to prevent unnecessary retries even when we
+    decline to credit — see https://developers.google.com/admob/android/ssv
+    """
+    q = dict(request.query_params)
+    raw_qs = request.url.query or ""
+
+    # 1. Verify ad unit matches ours.
+    ad_unit = q.get("ad_unit")
+    if ad_unit and ad_unit != ADMOB_REWARDED_UNIT_ID:
+        logger.warning("SSV callback for wrong ad_unit=%s", ad_unit)
+        return JSONResponse({"ok": True}, status_code=200)
+
+    # 2. Verify Google's signature.
+    try:
+        ok = await _admob_ssv.verify_ssv_callback(raw_qs, q)
+    except Exception as e:  # noqa: BLE001
+        # Defense-in-depth: Google spec REQUIRES 200 on all SSV callbacks
+        # (non-200 triggers retries + can leak internals). Any verifier
+        # exception (key-fetch failure, malformed sig bytes, etc.) → decline
+        # to credit but still 200.
+        logger.warning("SSV verifier raised exception, declining to credit: %s", e)
+        return JSONResponse({"ok": True}, status_code=200)
+    if not ok:
+        logger.warning("SSV signature verification failed")
+        # Return 200 so Google doesn't retry — but we don't credit.
+        return JSONResponse({"ok": True}, status_code=200)
+
+    # 3. Parse custom_data → { nonce, device_id }
+    custom_raw = q.get("custom_data") or ""
+    try:
+        custom = _json_module.loads(custom_raw)
+    except Exception:
+        custom = {}
+    nonce = str(custom.get("nonce") or "")
+    device_id = str(custom.get("device_id") or q.get("user_id") or "")
+    txn_id = q.get("transaction_id") or ""
+    if not nonce or not device_id or not txn_id:
+        logger.warning("SSV missing nonce/device_id/txn_id (custom=%s)", custom_raw)
+        return JSONResponse({"ok": True}, status_code=200)
+
+    # 4. Idempotency: if we've already processed this transaction_id, ack + skip.
+    dup = await db.reward_claims.find_one({"transaction_id": txn_id}, {"_id": 1})
+    if dup:
+        logger.info("SSV duplicate txn_id=%s — ignoring", txn_id)
+        return JSONResponse({"ok": True}, status_code=200)
+
+    now = utcnow()
+    # 5. Atomically flip the claim from pending → credited.
+    upd = await db.reward_claims.update_one(
+        {
+            "nonce": nonce,
+            "device_id": device_id,
+            "status": "pending",
+            "expires_at": {"$gt": now},
+        },
+        {
+            "$set": {
+                "status": "credited",
+                "transaction_id": txn_id,
+                "credited_at": now,
+                "ssv_reward_amount": q.get("reward_amount"),
+                "ssv_reward_item": q.get("reward_item"),
+            },
+        },
+    )
+    if upd.modified_count != 1:
+        logger.warning("SSV nonce not found or already used (nonce=%s...)", nonce[:8])
+        return JSONResponse({"ok": True}, status_code=200)
+
+    # 6. Credit the device with reward_seconds worth of Hard Lock.
+    seconds_to_credit = ADMOB_REWARD_SECONDS
+    await db.devices.update_one(
+        {"device_id": device_id},
+        {
+            "$inc": {"hard_lock_credit_seconds": seconds_to_credit},
+            "$set": {"updated_at": now},
+        },
+        upsert=True,
+    )
+    logger.info(
+        "SSV credited device=%s... +%ds (txn=%s)",
+        device_id[:8], seconds_to_credit, txn_id,
+    )
+    return JSONResponse({"ok": True}, status_code=200)
+
+
 # -------- App wiring --------
 app.include_router(api_router)
 

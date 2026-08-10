@@ -345,6 +345,22 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ device_id, ...patch }),
     }),
+
+  // ---- AdMob rewarded ads ----
+  adsCreateRewardClaim: (device_id: string) =>
+    req<{ nonce: string; device_id: string; reward_seconds: number; expires_at: string }>(
+      "/ads/reward-claim",
+      { method: "POST", body: JSON.stringify({ device_id }) },
+    ),
+  adsRewardStatus: (device_id: string, nonce: string) =>
+    req<{
+      status: "pending" | "credited" | "expired" | "unknown";
+      reward_seconds: number;
+      hard_lock_credit_seconds: number;
+      expires_at: string | null;
+    }>(
+      `/ads/reward-status?device_id=${encodeURIComponent(device_id)}&nonce=${encodeURIComponent(nonce)}`,
+    ),
 };
 
 export type PushSettings = {

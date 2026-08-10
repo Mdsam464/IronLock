@@ -18,6 +18,7 @@ import { api } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { formatFocusTime, formatDuration } from "@/src/lib/time";
 import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
+import { WatchAdCard } from "@/src/components/WatchAdCard";
 
 const QUICK_LOCKS = [
   { label: "1 Hour", seconds: 3600 },
@@ -308,6 +309,15 @@ export default function Dashboard() {
           <Text style={styles.bigBtnText}>CUSTOM LOCK</Text>
           <Ionicons name="arrow-forward" size={18} color={colors.bg} />
         </Pressable>
+
+        {/* Free-tier: watch ad to unlock Hard Lock trial time.
+            Hidden for premium users. Only functional on Android build. */}
+        {deviceId && (
+          <WatchAdCard
+            deviceId={deviceId}
+            isPremium={!!premium?.active}
+          />
+        )}
 
         {/* Manager row */}
         <View style={styles.managerRow}>

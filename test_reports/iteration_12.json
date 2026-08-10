@@ -1,5 +1,5 @@
 {
-  "summary": "Analytics-essentialization migration verified. Static code inspection of settings.tsx, analytics.ts, and mixpanel.ts confirms the analytics-consent toggle has been fully removed (no Switch with testID='analytics-consent-switch', no 'Ads-related analytics'/'Contribute anonymous usage data' strings, no analyticsEnabled/setAnalyticsEnabled state, no import of analytics from '@/src/lib/analytics'). PRIVACY section now shows a read-only 'Anonymous analytics' informational row + the 'delete-my-data-button' Pressable. Switch import kept for other ToggleRow use. analytics.initFromConsent() unconditionally enables collection and deletes the legacy 'ironlock_analytics_consent' key; analytics.setConsent() is a no-op that always enables; analytics.hasConsent() always returns true; logEvent() no longer gates on consent (mixpanel.track first, then Firebase logEvent). bootMixpanel() always calls optInTracking(); MIXPANEL_SERVER_URL='https://api-eu.mixpanel.com' confirmed. Regression: OWNER section (testID='owner-admin-dashboard-button') and refreshAdminStatus useCallback wired to useEffect + load() + doSignIn() are still intact. Backend regression: 16/16 admin dashboard pytest cases pass — /api/admin/whoami (anon/admin/garbage), /api/admin/version-gate (get/post/validation), /api/admin/business-metrics (usd/inr shape), and /api/app-version-gate (public) all functional.",
+  "summary": "AdMob Rewarded Ads backend integration tested end-to-end. 15/15 pytest cases pass after fixing two backend bugs. Endpoints verified: POST /api/ads/reward-claim (nonce minting, legacy-grace auth, unique-per-call, 10-min TTL, persistence in db.reward_claims), GET /api/ads/reward-status (pending/unknown status + hard_lock_credit_seconds balance, read-only), and GET /api/admob/ssv (Google callback — always returns 200 per Google spec, signature-fail path never credits db.devices.hard_lock_credit_seconds, wrong ad_unit ignored, malformed/missing custom_data handled gracefully, idempotency + expired-nonce paths do not credit). We cannot forge Google's ECDSA-P256 signature so only the signature-failure path was exercised; correct behaviour there is 'return 200, do NOT credit' which is exactly what the server now does. Two critical bugs found and fixed during testing (see rca_of_issue).",
   "backend_issues": {
     "critical": [],
     "minor": []
@@ -11,27 +11,37 @@
     "react_native_issues": []
   },
   "test_report_links": [
-    "/app/backend/tests/test_admin_dashboard.py",
-    "/app/test_reports/pytest/iter12_admin_regression.xml"
+    "/app/backend/tests/test_admob_rewards.py",
+    "/app/test_reports/pytest/iter12_admob_rewards.xml"
   ],
-  "action_items": [],
+  "action_items": [
+    "Consider setting `follow_redirects=True` on the httpx client in services/admob_ssv.py as extra defense against future URL changes by Google (currently we hardcode the resolved www.gstatic.com URL — works, but a second layer of resilience never hurts).",
+    "Before Play Store launch, flip IRONLOCK_ALLOW_LEGACY_DEVICES=false and re-run these tests with a real Bearer device_token to confirm auth is enforced (current tests exercise the legacy-grace path since that's the requested rollout mode).",
+    "Add a lightweight rate-limit on POST /api/ads/reward-claim (currently no throttling — a malicious client could mint unlimited pending nonces). Not blocking, but worth adding pre-launch."
+  ],
   "critical_code_review_comments": [
-    "analytics.ts: initFromConsent unconditionally calls setAnalyticsCollectionEnabled(true) and cleans the legacy 'ironlock_analytics_consent' key — one-time migration is safe and idempotent (checks for both 'true' and 'false' before removing).",
-    "analytics.ts: setConsent(_enabled) explicitly ignores its argument and always keeps analytics on — matches the essentialized policy comment. hasConsent() unconditionally returns true.",
-    "analytics.ts: logEvent mirrors to Mixpanel first (always on) then Firebase — no consent gating, no early return. Same for logScreenView.",
-    "mixpanel.ts: bootMixpanel accepts a _consentGranted parameter for API-compat but intentionally ignores it; optInTracking() is always called. Server URL correctly points at EU residency endpoint.",
-    "settings.tsx: PRIVACY section now displays an informational-only 'Anonymous analytics' row (no Switch, no Pressable — pure toggleRow layout with icon + label + description) followed by the still-present 'Delete my data' Pressable. Copy accurately describes essential analytics policy.",
-    "settings.tsx: OWNER section, refreshAdminStatus useCallback, useEffect on session change, useFocusEffect->load->refreshAdminStatus, and post-signInWithGoogle refresh are all still intact — no regression from the toggle removal.",
-    "Switch import from react-native still needed by the ToggleRow component used in the NOTIFICATIONS section — verified."
+    "server.py:3013 (BEFORE FIX) — verify_ssv_callback() was called without a try/except. Any exception (network error, malformed sig, key-fetch failure) bubbled up to Starlette and returned 500. Google's SSV spec REQUIRES 200 on all callbacks: https://developers.google.com/admob/android/ssv — non-200 triggers automatic retries + can leak stack traces. Fixed by wrapping the call in try/except and logging + returning 200 on any exception.",
+    "services/admob_ssv.py:33 (BEFORE FIX) — GOOGLE_PUBLIC_KEYS_URL was 'https://gstatic.com/...' (no www.). Google returns 301 → 'https://www.gstatic.com/...'. httpx does not follow redirects by default, so resp.raise_for_status() raised HTTPStatusError on every SSV callback. Fixed by using the canonical www.gstatic.com URL. Confirmed working — log now shows 'refreshed 1 public keys'.",
+    "server.py:3033 — Idempotency check uses transaction_id but is only executed AFTER signature verification succeeds. This is CORRECT behaviour (don't waste a Mongo lookup on unauthenticated callbacks), but worth documenting that an attacker cannot 'lock' a transaction_id without a valid signature.",
+    "server.py:3040 — Atomic pending→credited flip uses a filter with `expires_at: {\\$gt: now}` — this correctly rejects expired nonces at the DB layer, no race window.",
+    "server.py:3063 — devices.update_one uses `upsert=True` which will CREATE a device row if it doesn't exist. Consider whether this is desired — a malicious signed SSV with a random device_id could seed a phantom device row. Not a security issue (still requires a valid Google signature), but noted for review.",
+    "services/admob_ssv.py:130 — `hashes_sha256()` is a small helper that defers the cryptography import. Works, but a module-level `from cryptography.hazmat.primitives import hashes` at the top would be simpler + faster (avoids re-import on every verify call).",
+    "server.py:2942 — /ads/reward-claim response_model=AdRewardClaimResponse is properly declared for OpenAPI. Good.",
+    "server.py:2985 — /ads/reward-status returns 'unknown' status for missing claims via `(claim or {}).get('status', 'unknown')` — matches spec.",
+    "server.py:2988 — hard_lock_credit_seconds is coerced to int(dev.get(...) or 0) — safe against missing/None. Good."
   ],
-  "updated_files": [],
+  "updated_files": [
+    "/app/backend/services/admob_ssv.py — fixed GOOGLE_PUBLIC_KEYS_URL to use www.gstatic.com (was 301-redirecting)",
+    "/app/backend/server.py — wrapped verify_ssv_callback in try/except so exceptions can never leak as 500 (Google spec requires 200)",
+    "/app/backend/tests/test_admob_rewards.py — new comprehensive pytest module (15 tests covering all 3 endpoints + lifecycle + idempotency)"
+  ],
   "success_rate": {
-    "backend": "100% (16/16)",
-    "frontend": "static inspection only — 13/13 code-level assertions from the review request pass"
+    "backend": "100% (15/15)",
+    "frontend": "N/A (backend-only scope per review request)"
   },
-  "seed_data_creation": "test_admin_dashboard.py fixtures re-inserted 2 temp db.users docs (admin + non-admin) for the module and removed them via teardown. Version-gate config was mutated and reset to android_min=1.0.0/latest=1.0.0 at the end. No leftover state.",
+  "seed_data_creation": "Each test creates its own TEST-admob-<uuid> device via /devices/register + one or more reward_claims. Module-scoped autouse cleanup fixture purges these rows from db.devices, db.reward_claims, db.focus_stats after the run. One expired-nonce doc is inserted directly via pymongo to exercise the expiry path.",
   "retest_needed": false,
-  "should_main_agent_self_test": false,
-  "context_for_next_testing_agent": "Analytics-essentialization is complete and verified. Any future 'consent' surface must return true for hasConsent() and no-op for setConsent(). The legacy key 'ironlock_analytics_consent' is force-deleted by initFromConsent() and should never be reintroduced. If the main agent adds any new privacy toggle, ensure it does NOT rebind to analytics essentiality — Firebase Analytics + Mixpanel remain always-on per policy. Admin backend endpoints unchanged since iter11 — the pytest module /app/backend/tests/test_admin_dashboard.py is the canonical regression suite (idempotent, self-cleaning).",
-  "rca_of_issue": "N/A — this run verified the analytics-essentialization migration didn't regress anything. All 13 static code assertions from the review request pass, and 16/16 backend regression tests pass."
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "AdMob SSV endpoint requires ECDSA-P256 signatures signed by Google — cannot be forged in tests. All positive-path SSV crediting can ONLY be verified via a real EAS build on a physical Android device with a real AdMob rewarded ad. The signature-FAIL path is fully covered here and MUST always return 200 with no credit. If future tests need to simulate a valid-sig path, monkeypatch services.admob_ssv._refresh_public_keys with a test key + generate a matching signature with the corresponding ECDSA private key (owned by the test). Reward-claim endpoint accepts anonymous device_id under IRONLOCK_ALLOW_LEGACY_DEVICES=true — this MUST be flipped to false before Play Store launch.",
+  "rca_of_issue": "BUG 1 (301 redirect): /api/admob/ssv was returning HTTP 500 on every callback. RCA: services/admob_ssv.py hardcoded GOOGLE_PUBLIC_KEYS_URL='https://gstatic.com/admob/reward/verifier-keys.json' but Google returns 301 Moved Permanently → 'https://www.gstatic.com/...'. httpx.AsyncClient does not follow redirects by default; resp.raise_for_status() raised HTTPStatusError, which propagated to FastAPI as a 500. FIX: changed URL to 'https://www.gstatic.com/admob/reward/verifier-keys.json'. Verified — backend log now shows 'AdMob SSV: refreshed 1 public keys'. BUG 2 (missing try/except): even after the URL fix, any future exception in the verifier chain (network blip, malformed base64, DER parse failure) would still return 500. Google's SSV spec REQUIRES 200 on all callbacks to prevent retry storms + information leaks. FIX: wrapped the verify_ssv_callback() call in try/except in server.py:3013 — any exception is logged and swallowed with a 200 'ok' response, no credit issued. Both fixes are minimal, defensive, and align with Google's published behaviour. Reproduction steps: curl -sSi 'https://<backend>/api/admob/ssv?ad_unit=ca-app-pub-6740674974745080%2F8712544169&signature=badsig&key_id=3335741209&custom_data=%7B%7D' — was 500, now 200 with body {\"ok\":true}."
 }

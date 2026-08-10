@@ -118,6 +118,30 @@ only activate in the production Android build.
 ### App Version
 - Current: `1.0.22` (`versionCode: 22`) — bumped 2026-08 to ship the Crashlytics + data-disclosure updates + previous `expo-updates` disable fix.
 
+### AdMob Rewarded Ads (2026-08)
+- Package: `react-native-google-mobile-ads@15.8.3` + `expo-build-properties@1.0.10`.
+- App ID: `ca-app-pub-6740674974745080~8659317665` (Android).
+- Rewarded Ad Unit ID: `ca-app-pub-6740674974745080/8712544169`.
+- iOS placeholder uses Google's test App ID (`ca-app-pub-3940256099942544~1458002511`) — Android-only monetization for v1.
+- Business rule: free-tier users can only run Soft Lock sessions (max 1 hr); watching a rewarded ad credits **+60 min** (`ADMOB_REWARD_SECONDS=3600`) of Hard Lock time.
+- UMP consent flow gated at boot via `initializeAds()` in `app/_layout.tsx` — mandatory GDPR entry point for EU users. Never initializes ads until `canRequestAds=true`.
+- Backend endpoints (all in `server.py`):
+  - `POST /api/ads/reward-claim` — mints per-device single-use nonce, 10-min TTL, persisted to `db.reward_claims`.
+  - `GET /api/ads/reward-status?device_id=X&nonce=Y` — client polls for SSV completion + balance.
+  - `GET /api/admob/ssv` — Google's Server-Side Verification callback. ECDSA-P256 signature verified against Google's public keys (fetched from `www.gstatic.com/admob/reward/verifier-keys.json`, cached 24h). Always returns 200 per Google spec. Client-side EARNED_REWARD is UI-only; SSV is authoritative for crediting.
+  - Idempotency: unique `transaction_id` + atomic `pending → credited` state transition.
+  - Nonce lifecycle: pending → credited | expired. Never credits on expired or duplicate.
+- New Mongo collection: `db.reward_claims` (`nonce`, `device_id`, `reward_seconds`, `status`, `transaction_id`, `expires_at`, `credited_at`).
+- New device field: `devices.hard_lock_credit_seconds` (bank of earned Hard Lock time).
+- Frontend components:
+  - `src/ads/consent.ts` (+ `.web.ts` stub) — UMP wrapper.
+  - `src/ads/bootstrap.ts` (+ `.web.ts` stub) — idempotent SDK init.
+  - `src/ads/useRewardedAd.ts` (+ `.web.ts` stub) — hook: preload + show with SSV custom_data.
+  - `src/components/WatchAdCard.tsx` — Dashboard card for free users: "Watch ad → Unlock 60 min Hard Lock", shows current credit balance, "Remove ads · Go Premium" pill, upsell modal every 3rd ad view.
+- Settings additions: "Ad privacy choices" row appears when UMP reports `privacyOptionsRequirementStatus=REQUIRED` (EU/EEA users).
+- Paywall value prop updated: "No ads, ever — enjoy IronLock uninterrupted".
+- Cannot be tested in Expo Go or web preview — requires a signed Android build.
+
 ### Privacy Policy
 - Full plain-English privacy policy drafted at `/app/PRIVACY_POLICY.md` (2026-08).
 - Matches actual data collection surface: anonymous device UUID, optional Google email for premium restore, Google Play purchase tokens, FCM push token, Mixpanel/Firebase/Crashlytics telemetry, AI quote generation (Anthropic Claude — no user data sent).

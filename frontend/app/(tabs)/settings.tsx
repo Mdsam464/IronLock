@@ -13,6 +13,7 @@ import { openSupportEmail, SUPPORT_EMAIL } from "@/src/lib/support";
 import { registerPush, getPermissionState, getDiagnostics, type PermissionState, type PushDiagnostics } from "@/src/lib/push";
 import { rateFromSettings } from "@/src/lib/rating";
 import { mixpanel } from "@/src/lib/mixpanel";
+import { showPrivacyOptionsForm, shouldShowPrivacyOptions } from "@/src/ads/consent";
 import * as Clipboard from "expo-clipboard";
 import type { PushSettings } from "@/src/lib/api";
 
@@ -44,6 +45,14 @@ export default function SettingsScreen() {
   const [pushSettings, setPushSettings] = useState<PushSettings | null>(null);
   const [diag, setDiag] = useState<PushDiagnostics | null>(null);
   const [diagBusy, setDiagBusy] = useState(false);
+  // UMP "Privacy choices" entry-point visibility. Only appears in EU/EEA
+  // where GDPR requires an ongoing consent-management surface.
+  const [showAdPrivacy, setShowAdPrivacy] = useState(false);
+  useEffect(() => {
+    void (async () => {
+      try { setShowAdPrivacy(await shouldShowPrivacyOptions()); } catch { /* noop */ }
+    })();
+  }, []);
   const runDiagnostics = useCallback(async () => {
     setDiagBusy(true);
     try { setDiag(await getDiagnostics()); }
@@ -498,6 +507,30 @@ export default function SettingsScreen() {
                 </Text>
               </View>
             </View>
+            {showAdPrivacy && (
+              <>
+                <View style={styles.divider} />
+                <Pressable
+                  style={styles.row}
+                  onPress={async () => {
+                    try {
+                      await showPrivacyOptionsForm();
+                      mixpanel.track("ad_privacy_form_opened");
+                    } catch { /* noop */ }
+                  }}
+                  testID="ad-privacy-choices"
+                >
+                  <Ionicons name="options" size={18} color={colors.textSecondary} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.rowLabel}>Ad privacy choices</Text>
+                    <Text style={styles.rowSub}>
+                      Manage how we personalize ads (rewarded ads only). EU/EEA users can withdraw consent here at any time.
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+                </Pressable>
+              </>
+            )}
             <View style={styles.divider} />
             <Pressable
               style={styles.dangerRow}
