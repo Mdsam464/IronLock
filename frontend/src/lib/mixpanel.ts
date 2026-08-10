@@ -24,6 +24,13 @@ const TOKEN =
   (Constants.expoConfig?.extra as any)?.mixpanelToken ||
   "1e2e6084918faa15f92503c650365452";
 
+// Data residency — MUST match your Mixpanel project setting.
+// Our project is on EU residency (verified via the setup wizard snippet
+// which shows `api_host: 'https://api-eu.mixpanel.com'`). If we point at
+// the US endpoint (`api.mixpanel.com`) events are silently swallowed and
+// never appear on the dashboard — the classic "no connection" symptom.
+const MIXPANEL_SERVER_URL = "https://api-eu.mixpanel.com";
+
 type EventProps = Record<string, string | number | boolean | null | undefined>;
 
 // Lazy-loaded singleton — avoids requiring the native module in web preview /
@@ -94,6 +101,15 @@ export async function bootMixpanel(deviceId: string, _consentGranted?: boolean):
       const mp = new Mixpanel(TOKEN, false);
       await mp.init();
       _mp = mp;
+
+      // CRITICAL — point the SDK at our data-residency endpoint. Without
+      // this, mixpanel-react-native talks to `api.mixpanel.com` (US) by
+      // default and events silently vanish from an EU-residency project.
+      try {
+        if (typeof mp.setServerURL === "function") {
+          mp.setServerURL(MIXPANEL_SERVER_URL);
+        }
+      } catch { /* noop */ }
 
       // Distinct ID = anonymous device_id. When user signs in with Google,
       // call identifyGoogle(sub) to alias the two identities server-side.
@@ -246,7 +262,7 @@ export async function mpFireTestEventDirect(distinctId: string): Promise<{
       ? btoa(JSON.stringify(payload))
       // React Native fallback if btoa is unavailable
       : Buffer.from(JSON.stringify(payload)).toString("base64");
-    const url = `https://api.mixpanel.com/track?data=${encodeURIComponent(b64)}`;
+    const url = `${MIXPANEL_SERVER_URL}/track?data=${encodeURIComponent(b64)}`;
     const res = await fetch(url, { method: "GET" });
     const body = await res.text();
     return {
@@ -268,6 +284,7 @@ export async function mpFireTestEventDirect(distinctId: string): Promise<{
 export function mpDiagnostics(): {
   token_masked: string;
   token_source: string;
+  server_url: string;
   native_module_loaded: boolean;
   initialized: boolean;
   distinct_id: string | null;
@@ -278,6 +295,7 @@ export function mpDiagnostics(): {
   return {
     token_masked: TOKEN.slice(0, 8) + "..." + TOKEN.slice(-4),
     token_source: fromEnv ? "env" : fromExtra ? "app.json extra" : "hardcoded fallback",
+    server_url: MIXPANEL_SERVER_URL,
     native_module_loaded: !!_mp,
     initialized: _initialized,
     distinct_id: _deviceId,

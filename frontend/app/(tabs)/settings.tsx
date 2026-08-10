@@ -577,6 +577,7 @@ export default function SettingsScreen() {
                     </Text>
                   </Text>
                   <Text style={styles.rowSub}>Token: <Text style={{ fontWeight: "600" }}>{mpResult.diag.token_masked}</Text> (source: {mpResult.diag.token_source})</Text>
+                  <Text style={styles.rowSub}>Server: <Text style={{ fontFamily: "monospace", fontSize: 11 }}>{mpResult.diag.server_url}</Text></Text>
                   <Text style={styles.rowSub}>Native module: <Text style={{ fontWeight: "600" }}>{String(mpResult.diag.native_module_loaded)}</Text></Text>
                   <Text style={styles.rowSub}>SDK initialized: <Text style={{ fontWeight: "600" }}>{String(mpResult.diag.initialized)}</Text></Text>
                   <Text style={styles.rowSub}>Platform: <Text style={{ fontWeight: "600" }}>{mpResult.diag.platform}</Text></Text>
