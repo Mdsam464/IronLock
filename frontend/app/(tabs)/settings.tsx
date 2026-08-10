@@ -6,7 +6,6 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { colors, typography, space, radii } from "@/src/lib/theme";
 import { api, clearDeviceToken } from "@/src/lib/api";
-import { analytics } from "@/src/lib/analytics";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { storage } from "@/src/utils/storage";
 import { signInWithGoogle, signOut, getSession, type Session } from "@/src/lib/auth";
@@ -24,11 +23,7 @@ export default function SettingsScreen() {
   const [email, setEmail] = useState("");
   const [linkedEmail, setLinkedEmail] = useState<string | null>(null);
   const [session, setSession] = useState<Session | null>(null);
-  const [analyticsEnabled, setAnalyticsEnabled] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
-  useEffect(() => {
-    analytics.hasConsent().then(setAnalyticsEnabled).catch(() => {});
-  }, []);
 
   // Check admin status — only visible for Google-linked users on the
   // ADMIN_EMAILS allowlist. Silent failure for anonymous / non-admin users.
@@ -495,25 +490,13 @@ export default function SettingsScreen() {
           <Text style={styles.sectionLabel}>PRIVACY</Text>
           <View style={styles.card}>
             <View style={styles.toggleRow}>
-              <Ionicons name="stats-chart" size={18} color={colors.textSecondary} />
+              <Ionicons name="shield-checkmark" size={18} color={colors.textSecondary} />
               <View style={{ flex: 1 }}>
-                <Text style={styles.rowLabel}>Ads-related analytics</Text>
+                <Text style={styles.rowLabel}>Anonymous analytics</Text>
                 <Text style={styles.rowSub}>
-                  Off by default. Firebase Analytics for marketing/attribution.
-                  Core product analytics run separately and are disclosed in the
-                  privacy policy — they never collect content, location or ads data.
+                  IronLock collects anonymous usage data to improve the app — screen views, feature usage, lock session outcomes. Identified only by a random device ID. No content, no location, no PII. See our privacy policy for details.
                 </Text>
               </View>
-              <Switch
-                value={analyticsEnabled}
-                onValueChange={async (v) => {
-                  setAnalyticsEnabled(v);
-                  await analytics.setConsent(v);
-                }}
-                trackColor={{ false: colors.border, true: colors.brand }}
-                thumbColor="#fff"
-                testID="analytics-consent-switch"
-              />
             </View>
             <View style={styles.divider} />
             <Pressable

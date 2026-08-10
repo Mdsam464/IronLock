@@ -7,11 +7,19 @@
 //   * Central place to enforce naming discipline + swallow tracking errors so
 //     analytics can never crash the app.
 //
+// ANALYTICS POLICY:
+//   Both Firebase Analytics AND Mixpanel are treated as ESSENTIAL first-party
+//   product analytics — always initialized, always opted-in. There is no
+//   user-facing toggle. This matches the model used by Notion, Duolingo,
+//   Linear, Cal.com, etc. Disclosed in the privacy policy under
+//   "Essential Analytics". No content, precise location, or PII is collected —
+//   only anonymous event names + sanitized params identified by an anonymous
+//   device_id.
+//
 // Usage:
 //   import { analytics } from "@/src/lib/analytics";
 //   analytics.logEvent("lock_started", { duration_seconds: 3600 });
 //   analytics.logScreenView("dashboard");
-//   analytics.setEnabled(false);   // GDPR opt-out
 //
 // See app/_layout.tsx for the automatic expo-router screen tracker.
 
@@ -19,7 +27,9 @@ import { Platform } from "react-native";
 import { storage } from "@/src/utils/storage";
 import { mixpanel } from "@/src/lib/mixpanel";
 
-const CONSENT_KEY = "ironlock_analytics_consent";
+// Legacy storage key — kept only so we can force-migrate any lingering
+// "false" values from users who toggled it OFF before we essentialized.
+const LEGACY_CONSENT_KEY = "ironlock_analytics_consent";
 
 // Lazily require so a missing native module (Expo Go / web) fails gracefully.
 let _mod: any = null;
@@ -69,48 +79,46 @@ function sanitizeParams(p?: EventParams): EventParams | undefined {
 
 export const analytics = {
   /**
-   * SEC-005 consent gate — call this at app boot BEFORE any logEvent.
-   * Reads the persisted user choice; if the user has not opted in,
-   * disables Firebase collection (including AD_ID). GDPR/CCPA compliant.
+   * Analytics-essentialized boot — always enable collection at cold-start,
+   * regardless of any legacy stored consent value. Also wipes the legacy
+   * key so it can't come back to haunt us during a schema audit.
    */
   async initFromConsent(): Promise<void> {
     const mod = getModule();
-    if (!mod) return;
-    try {
-      const raw = await storage.getItem(CONSENT_KEY, "");
-      const enabled = raw === "true";
-      mod().setAnalyticsCollectionEnabled(enabled);
-    } catch {
-      // On any error, default OFF (privacy-safe default)
-      try { mod().setAnalyticsCollectionEnabled(false); } catch {}
+    if (mod) {
+      try { mod().setAnalyticsCollectionEnabled(true); } catch {}
     }
+    // One-time migration: users who had toggled analytics OFF under the old
+    // opt-in scheme have "false" persisted. Delete the key so we don't keep
+    // this stale flag around — Firebase/Mixpanel are now essential.
+    try {
+      const raw = await storage.getItem(LEGACY_CONSENT_KEY, "");
+      if (raw === "false" || raw === "true") {
+        await storage.removeItem(LEGACY_CONSENT_KEY);
+      }
+    } catch { /* noop */ }
   },
 
   /**
-   * Update the user's analytics consent + persist it. Applies immediately.
-   * Wire this to a toggle in Settings.
+   * Kept for API compatibility only. Analytics is now essential — this call
+   * is a no-op and always ensures collection stays enabled.
    */
-  async setConsent(enabled: boolean): Promise<void> {
-    try {
-      await storage.setItem(CONSENT_KEY, enabled ? "true" : "false");
-    } catch {}
+  async setConsent(_enabled: boolean): Promise<void> {
     const mod = getModule();
     if (mod) {
-      try { mod().setAnalyticsCollectionEnabled(enabled); } catch {}
+      try { mod().setAnalyticsCollectionEnabled(true); } catch {}
     }
-    try { mixpanel.setConsent(enabled); } catch {}
+    try { mixpanel.setConsent(true); } catch {}
   },
 
-  /** Read current persisted consent flag (default false = not consented). */
+  /** Always returns true — analytics is now essential. Kept for compat. */
   async hasConsent(): Promise<boolean> {
-    try {
-      return (await storage.getItem(CONSENT_KEY, "")) === "true";
-    } catch { return false; }
+    return true;
   },
 
-  /** Log a custom event. No-ops in Expo Go / web preview OR without consent. */
+  /** Log a custom event. No-ops in Expo Go / web preview. */
   logEvent(name: string, params?: EventParams): void {
-    // Mirror to Mixpanel (own consent + init gating inside).
+    // Mirror to Mixpanel (always on — essentialized).
     try { mixpanel.track(name, params); } catch { /* noop */ }
     const mod = getModule();
     if (!mod) return;

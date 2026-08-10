@@ -1,0 +1,37 @@
+{
+  "summary": "Analytics-essentialization migration verified. Static code inspection of settings.tsx, analytics.ts, and mixpanel.ts confirms the analytics-consent toggle has been fully removed (no Switch with testID='analytics-consent-switch', no 'Ads-related analytics'/'Contribute anonymous usage data' strings, no analyticsEnabled/setAnalyticsEnabled state, no import of analytics from '@/src/lib/analytics'). PRIVACY section now shows a read-only 'Anonymous analytics' informational row + the 'delete-my-data-button' Pressable. Switch import kept for other ToggleRow use. analytics.initFromConsent() unconditionally enables collection and deletes the legacy 'ironlock_analytics_consent' key; analytics.setConsent() is a no-op that always enables; analytics.hasConsent() always returns true; logEvent() no longer gates on consent (mixpanel.track first, then Firebase logEvent). bootMixpanel() always calls optInTracking(); MIXPANEL_SERVER_URL='https://api-eu.mixpanel.com' confirmed. Regression: OWNER section (testID='owner-admin-dashboard-button') and refreshAdminStatus useCallback wired to useEffect + load() + doSignIn() are still intact. Backend regression: 16/16 admin dashboard pytest cases pass — /api/admin/whoami (anon/admin/garbage), /api/admin/version-gate (get/post/validation), /api/admin/business-metrics (usd/inr shape), and /api/app-version-gate (public) all functional.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_admin_dashboard.py",
+    "/app/test_reports/pytest/iter12_admin_regression.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "analytics.ts: initFromConsent unconditionally calls setAnalyticsCollectionEnabled(true) and cleans the legacy 'ironlock_analytics_consent' key — one-time migration is safe and idempotent (checks for both 'true' and 'false' before removing).",
+    "analytics.ts: setConsent(_enabled) explicitly ignores its argument and always keeps analytics on — matches the essentialized policy comment. hasConsent() unconditionally returns true.",
+    "analytics.ts: logEvent mirrors to Mixpanel first (always on) then Firebase — no consent gating, no early return. Same for logScreenView.",
+    "mixpanel.ts: bootMixpanel accepts a _consentGranted parameter for API-compat but intentionally ignores it; optInTracking() is always called. Server URL correctly points at EU residency endpoint.",
+    "settings.tsx: PRIVACY section now displays an informational-only 'Anonymous analytics' row (no Switch, no Pressable — pure toggleRow layout with icon + label + description) followed by the still-present 'Delete my data' Pressable. Copy accurately describes essential analytics policy.",
+    "settings.tsx: OWNER section, refreshAdminStatus useCallback, useEffect on session change, useFocusEffect->load->refreshAdminStatus, and post-signInWithGoogle refresh are all still intact — no regression from the toggle removal.",
+    "Switch import from react-native still needed by the ToggleRow component used in the NOTIFICATIONS section — verified."
+  ],
+  "updated_files": [],
+  "success_rate": {
+    "backend": "100% (16/16)",
+    "frontend": "static inspection only — 13/13 code-level assertions from the review request pass"
+  },
+  "seed_data_creation": "test_admin_dashboard.py fixtures re-inserted 2 temp db.users docs (admin + non-admin) for the module and removed them via teardown. Version-gate config was mutated and reset to android_min=1.0.0/latest=1.0.0 at the end. No leftover state.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Analytics-essentialization is complete and verified. Any future 'consent' surface must return true for hasConsent() and no-op for setConsent(). The legacy key 'ironlock_analytics_consent' is force-deleted by initFromConsent() and should never be reintroduced. If the main agent adds any new privacy toggle, ensure it does NOT rebind to analytics essentiality — Firebase Analytics + Mixpanel remain always-on per policy. Admin backend endpoints unchanged since iter11 — the pytest module /app/backend/tests/test_admin_dashboard.py is the canonical regression suite (idempotent, self-cleaning).",
+  "rca_of_issue": "N/A — this run verified the analytics-essentialization migration didn't regress anything. All 13 static code assertions from the review request pass, and 16/16 backend regression tests pass."
+}
