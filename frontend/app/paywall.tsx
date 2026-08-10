@@ -416,6 +416,26 @@ export default function PaywallScreen() {
             ))}
           </View>
 
+          {/* Cross-platform expansion promise — reassures buyers that today's
+              subscription covers tomorrow's iOS / Windows / Mac clients at no
+              extra cost. Placed above tier cards for maximum influence on
+              the buy decision. */}
+          <View style={styles.crossPlatformBanner}>
+            <View style={styles.crossPlatformIcons}>
+              <Ionicons name="logo-apple" size={18} color={colors.brand} />
+              <Ionicons name="logo-windows" size={16} color={colors.brand} />
+              <Ionicons name="desktop-outline" size={18} color={colors.brand} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.crossPlatformTitle}>
+                Coming soon for iOS, Windows & Mac
+              </Text>
+              <Text style={styles.crossPlatformSubtitle}>
+                Included in your Premium — no extra charge, ever.
+              </Text>
+            </View>
+          </View>
+
           {/* Currency toggle removed — auto-detected from device locale.
               Indian users see INR, everyone else sees USD. On real devices
               the live Play Store price (already in local currency) further
@@ -576,6 +596,38 @@ const styles = StyleSheet.create({
   promiseList: { gap: space.sm, marginTop: space.md, marginBottom: space.lg },
   promiseRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   promiseText: { ...typography.body, color: colors.textSecondary, flex: 1 },
+  crossPlatformBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: space.md,
+    marginBottom: space.md,
+    backgroundColor: colors.brand + "12",
+    borderWidth: 1,
+    borderColor: colors.brand + "44",
+    borderRadius: radii.lg,
+  },
+  crossPlatformIcons: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingRight: 4,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderRightColor: colors.brand + "44",
+    paddingVertical: 2,
+  },
+  crossPlatformTitle: {
+    color: colors.brand,
+    fontSize: 13,
+    fontWeight: "800",
+    letterSpacing: 0.2,
+  },
+  crossPlatformSubtitle: {
+    color: colors.textSecondary,
+    fontSize: 11,
+    lineHeight: 15,
+    marginTop: 2,
+  },
   currencyRow: {
     flexDirection: "row",
     alignSelf: "center",
