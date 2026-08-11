@@ -225,6 +225,20 @@ export function WatchAdCard({ deviceId, isPremium, onCredited }: Props) {
         <Text style={styles.upsellPillText}>Remove ads · Go Premium</Text>
         <Ionicons name="chevron-forward" size={13} color={colors.brand} />
       </Pressable>
+
+      {/* Consent revocation link — required by AdMob to be visible near
+          the point where ads are actually shown, not just buried in
+          Settings. Deep-links to the full explanation page. */}
+      <Pressable
+        style={styles.consentLink}
+        onPress={() => {
+          mixpanel.track("ad_consent_link_tapped_from_dashboard");
+          router.push("/ad-consent" as any);
+        }}
+        testID="ad-consent-link-dashboard"
+      >
+        <Text style={styles.consentLinkText}>Ad privacy choices &amp; opt-out</Text>
+      </Pressable>
     </View>
   );
 }
@@ -315,5 +329,16 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 0.3,
+  },
+  consentLink: {
+    alignSelf: "center",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  consentLinkText: {
+    color: colors.textTertiary,
+    fontSize: 10,
+    textDecorationLine: "underline",
+    letterSpacing: 0.2,
   },
 });

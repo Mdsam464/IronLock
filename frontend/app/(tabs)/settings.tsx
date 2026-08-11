@@ -507,30 +507,68 @@ export default function SettingsScreen() {
                 </Text>
               </View>
             </View>
-            {showAdPrivacy && (
-              <>
-                <View style={styles.divider} />
-                <Pressable
-                  style={styles.row}
-                  onPress={async () => {
-                    try {
-                      await showPrivacyOptionsForm();
-                      mixpanel.track("ad_privacy_form_opened");
-                    } catch { /* noop */ }
-                  }}
-                  testID="ad-privacy-choices"
-                >
-                  <Ionicons name="options" size={18} color={colors.textSecondary} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.rowLabel}>Ad privacy choices</Text>
-                    <Text style={styles.rowSub}>
-                      Manage how we personalize ads (rewarded ads only). EU/EEA users can withdraw consent here at any time.
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
-                </Pressable>
-              </>
-            )}
+            {/* "Ad privacy choices" — ALWAYS visible so all users (not just
+                EU/EEA) have a discoverable entry point for AdMob's consent
+                revocation, matching Play Store + AdMob policy requirements.
+                Behavior branches by region:
+                  * UMP-eligible (EU/EEA): opens Google's CMP form.
+                  * Everyone else: shows an alert explaining region status
+                    and links to the hosted /ad-consent page for full detail. */}
+            <View style={styles.divider} />
+            <Pressable
+              style={styles.row}
+              onPress={async () => {
+                try {
+                  mixpanel.track("ad_privacy_choices_tapped", { has_form: showAdPrivacy });
+                  if (showAdPrivacy) {
+                    await showPrivacyOptionsForm();
+                    mixpanel.track("ad_privacy_form_opened");
+                  } else {
+                    // Non-UMP region — surface the same information via a
+                    // native alert + link to the public consent page.
+                    Alert.alert(
+                      "Ad privacy choices",
+                      "Rewarded ads in IronLock only show when you tap 'Watch Ad'. Because you're outside the EU/EEA, Google's Consent Management Platform does not require an explicit form for you.\n\nYou can still: (1) reset your advertising ID via Android → Settings → Google → Ads, (2) subscribe to Premium to remove ads entirely, or (3) tap 'Learn more' below for the full picture.",
+                      [
+                        { text: "Close", style: "cancel" },
+                        {
+                          text: "Learn more",
+                          onPress: () => router.push("/ad-consent" as any),
+                        },
+                      ],
+                    );
+                  }
+                } catch { /* noop */ }
+              }}
+              testID="ad-privacy-choices"
+            >
+              <Ionicons name="options" size={18} color={colors.textSecondary} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowLabel}>Ad privacy choices</Text>
+                <Text style={styles.rowSub}>
+                  Manage or withdraw consent for personalized rewarded ads.
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+            </Pressable>
+            <View style={styles.divider} />
+            <Pressable
+              style={styles.row}
+              onPress={() => {
+                mixpanel.track("privacy_policy_row_tapped");
+                router.push("/ad-consent" as any);
+              }}
+              testID="privacy-policy-row"
+            >
+              <Ionicons name="document-text-outline" size={18} color={colors.textSecondary} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowLabel}>Privacy &amp; ad policy</Text>
+                <Text style={styles.rowSub}>
+                  What we collect, who we share it with, and how to opt out.
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+            </Pressable>
             <View style={styles.divider} />
             <Pressable
               style={styles.dangerRow}
