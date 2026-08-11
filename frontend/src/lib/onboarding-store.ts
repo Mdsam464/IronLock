@@ -14,6 +14,14 @@ export interface TopApp {
 
 export interface OnboardingState {
   completed: boolean;
+  /**
+   * True once the user has explicitly chosen the free tier from the
+   * paywall (tapped "Continue with free version"). Prevents the boot
+   * flow from bouncing them back to the paywall on every cold-start.
+   * Premium purchase clears the paywall gate entirely; this flag is
+   * only used for anonymous free-tier users.
+   */
+  dismissedPaywall?: boolean;
   // User guesses
   guessHours: number;
   guessPickups: number;

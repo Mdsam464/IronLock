@@ -1,64 +1,40 @@
-import { useEffect, useState } from "react";
-import { Tabs, useRouter } from "expo-router";
+import { useEffect } from "react";
+import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { View, ActivityIndicator, AppState } from "react-native";
+import { AppState } from "react-native";
 
 import { colors } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 
-// SEC-003 defense-in-depth: even if a user reaches /(tabs) via deep link or
-// navigation-state restore, this layout-level gate re-checks premium status
-// and boots them back to /paywall if not entitled.
-function usePremiumGate() {
-  const router = useRouter();
-  const [checking, setChecking] = useState(true);
-
+// Freemium model — the /(tabs) tree is reachable by BOTH premium users and
+// free users (Soft Lock only + rewarded ads). Premium status is fetched
+// silently in the background so downstream feature-gating (Watch-Ad card
+// visibility, lock-duration ceilings, "no ads" experience) can react in
+// real time, but no aggressive redirect back to /paywall — the paywall
+// is discoverable via the Watch-Ad "Remove ads · Go Premium" pill, the
+// upsell modal every 3 ad views, and the tier banner on lock-setup.
+function usePremiumRefresher() {
   useEffect(() => {
     let cancelled = false;
-
-    const check = async () => {
+    const refresh = async () => {
       try {
         const id = await getOrCreateDeviceId();
-        const st = await api.premiumStatus(id);
-        if (cancelled) return;
-        if (!st.active) {
-          router.replace("/paywall");
-          return;
-        }
-        setChecking(false);
-      } catch {
-        // Network failure — do NOT let the user in silently. Route to paywall
-        // which has an offline-tolerant UI and Restore flow.
-        if (!cancelled) router.replace("/paywall");
-      }
+        await api.premiumStatus(id);
+      } catch { /* silent — freemium tolerates offline */ }
     };
-
-    check();
-
-    // Re-check whenever the app returns to the foreground. If a subscription
-    // expired while the app was backgrounded, this catches it.
+    void refresh();
     const sub = AppState.addEventListener("change", (next) => {
-      if (next === "active") void check();
+      if (next === "active" && !cancelled) void refresh();
     });
     return () => { cancelled = true; sub.remove(); };
-  }, [router]);
-
-  return checking;
+  }, []);
 }
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
-  const checking = usePremiumGate();
-
-  if (checking) {
-    return (
-      <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: "center", justifyContent: "center" }}>
-        <ActivityIndicator color={colors.brand} />
-      </View>
-    );
-  }
+  usePremiumRefresher();
 
   return (
     <Tabs

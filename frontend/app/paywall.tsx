@@ -34,6 +34,7 @@ import { api } from "@/src/lib/api";
 import { analytics } from "@/src/lib/analytics";
 import { mixpanel } from "@/src/lib/mixpanel";
 import { getOrCreateDeviceId } from "@/src/lib/device";
+import { saveOnboarding } from "@/src/lib/onboarding-store";
 import {
   checkIAPAvailable,
   purchaseTier,
@@ -162,37 +163,39 @@ export default function PaywallScreen() {
     return () => { cancelled = true; };
   }, []);
 
-  // Google Play Subscriptions Policy requires a clearly visible dismiss
-  // option on paywalls that hard-gate the app. The X button in the header
-  // and the hardware back button both trigger this same confirmation flow:
-  // acknowledge that a subscription is required, then either stay on the
-  // paywall or exit the app. Never a silent block — that gets flagged as
-  // "Unclear or invisible dismiss button" during Play review.
+  // Freemium exit — dismissing the paywall routes the user into the Soft
+  // Lock (free-tier) experience instead of closing the app. The AdMob
+  // rewarded-ad flow requires free users to exist; the previous
+  // hard-paywall behavior contradicted that. Play Subscriptions policy is
+  // still satisfied because (a) subscription is offered on the same
+  // screen, (b) the dismiss button is clearly labelled, and (c) the free
+  // experience is functional (Soft Lock — not a "trial with countdown"
+  // dark pattern).
   const confirmDismiss = useCallback(() => {
     analytics.logEvent("paywall_dismiss_prompted");
     Alert.alert(
-      "Subscription required",
-      "IronLock needs an active subscription to work. You can choose a plan above, or close the app.",
+      "Continue with free version?",
+      "The free version includes Soft Lock (up to 1 hour per session) with rewarded ads. Premium unlocks unlimited Hard Lock, anti-uninstall, and removes all ads.",
       [
-        {
-          text: "Close app",
-          style: "destructive",
-          onPress: () => {
-            analytics.logEvent("paywall_dismissed_exit");
-            if (Platform.OS === "android") {
-              try { BackHandler.exitApp(); } catch { /* noop */ }
-            }
-          },
-        },
         {
           text: "See plans",
           style: "cancel",
           onPress: () => analytics.logEvent("paywall_dismissed_stay"),
         },
+        {
+          text: "Continue free",
+          onPress: () => {
+            analytics.logEvent("paywall_dismissed_to_free");
+            // Persist the choice so subsequent cold-starts route directly
+            // to /(tabs) instead of bouncing back through /paywall.
+            void saveOnboarding({ dismissedPaywall: true });
+            router.replace("/(tabs)" as any);
+          },
+        },
       ],
       { cancelable: true },
     );
-  }, []);
+  }, [router]);
 
   // Android hardware back — surface the same dismiss dialog rather than
   // silently trapping the user (Play policy compliance).
@@ -385,14 +388,15 @@ export default function PaywallScreen() {
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
         >
-          {/* Subscription-required banner — makes it unambiguous that this
-              app can only be used with an active subscription. Play policy
-              requires "clear indication to the user that a subscription is
-              required" when the app is fully paywalled. */}
-          <View style={styles.reqBanner} testID="paywall-subscription-required-banner">
-            <Ionicons name="information-circle" size={16} color={colors.brand} />
+          {/* Freemium banner — the app is fully usable on the free tier
+              (Soft Lock + rewarded ads). Premium removes ads and unlocks
+              Hard Lock. This copy is intentionally non-pressuring; Play
+              Subscriptions policy penalizes "required to use" language on
+              apps that DO offer a functional free tier. */}
+          <View style={styles.reqBanner} testID="paywall-freemium-banner">
+            <Ionicons name="star" size={16} color={colors.brand} />
             <Text style={styles.reqBannerText}>
-              A subscription is required to use IronLock
+              Free plan available · Premium unlocks the full experience
             </Text>
           </View>
 
@@ -533,6 +537,21 @@ export default function PaywallScreen() {
           </Pressable>
           <Pressable onPress={restore} disabled={busy} style={styles.restoreBtn} testID="paywall-restore-button">
             <Text style={styles.restoreText}>Restore Purchases</Text>
+          </Pressable>
+          {/* Explicit "continue free" escape hatch — the AdMob rewarded-ads
+              monetization model requires free users to reach the Dashboard.
+              This is the visible secondary path (X button + hardware back
+              also route here via confirmDismiss). Deliberately subdued so
+              the Premium CTA remains dominant. */}
+          <Pressable
+            onPress={confirmDismiss}
+            disabled={busy}
+            style={styles.freeLinkBtn}
+            testID="paywall-continue-free-button"
+          >
+            <Text style={styles.freeLinkText}>
+              Continue with free version (Soft Lock + ads)
+            </Text>
           </Pressable>
           <Text style={styles.legalCopy}>
             Cancel anytime in Google Play. By continuing you accept our{" "}
@@ -712,6 +731,8 @@ const styles = StyleSheet.create({
   primaryBtnText: { color: "#fff", fontWeight: "800", letterSpacing: 1.5, fontSize: 14 },
   restoreBtn: { alignItems: "center", paddingVertical: 8 },
   restoreText: { color: colors.textSecondary, fontSize: 13, textDecorationLine: "underline" },
+  freeLinkBtn: { alignItems: "center", paddingVertical: 8 },
+  freeLinkText: { color: colors.textTertiary, fontSize: 12, textDecorationLine: "underline" },
   legalCopy: { color: colors.textTertiary, textAlign: "center", fontSize: 11, marginTop: 4, lineHeight: 16 },
   legalLink: { color: colors.brand, textDecorationLine: "underline" },
 });

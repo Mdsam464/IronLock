@@ -34,19 +34,29 @@ export default function Index() {
           router.replace("/(onboarding)/welcome");
           return;
         }
-        // Onboarding done — enforce hard paywall. Users without an active
-        // subscription/lifetime purchase cannot reach the main app.
+        // Onboarding done. Freemium routing:
+        //   * Premium → /(tabs) (unchanged)
+        //   * Free user who previously tapped "Continue with free" → /(tabs)
+        //   * First-time free user → /paywall (their first chance to convert)
+        //   * If we cannot verify premium (offline) but they've dismissed
+        //     the paywall before, respect that choice and land in /(tabs);
+        //     otherwise show /paywall so the Restore flow is reachable.
         let isPremium = false;
         try {
           const status = await api.premiumStatus(id);
           isPremium = !!status.active;
         } catch {
-          // If we can't verify (offline / backend down), we still route to
-          // the paywall — it will surface a helpful error state and the
-          // "Restore Purchases" flow re-fetches from Google Play directly.
           isPremium = false;
         }
-        router.replace(isPremium ? "/(tabs)" : "/paywall");
+        if (isPremium) {
+          router.replace("/(tabs)");
+          return;
+        }
+        if (ob.dismissedPaywall) {
+          router.replace("/(tabs)");
+          return;
+        }
+        router.replace("/paywall");
       } catch (e) {
         console.warn("Init error", e);
         router.replace("/(onboarding)/welcome");
