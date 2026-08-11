@@ -222,6 +222,46 @@ export const api = {
       by_tier_state: Record<string, Record<string, number>>;
     }>(`/admin/business-metrics?currency=${currency}`),
 
+  // ---- Broadcast push notifications (admin only) ----
+  adminBroadcastAudience: () =>
+    adminReq<{ eligible_devices: number }>("/admin/broadcast-audience"),
+
+  adminBroadcastPush: (payload: {
+    title: string;
+    body: string;
+    deeplink?: string;
+    dry_run?: boolean;
+  }) =>
+    adminReq<{
+      ok: boolean;
+      eligible_devices: number;
+      success_count: number;
+      failure_count: number;
+      invalid_tokens_pruned: number;
+      sent_by?: string;
+      dry_run?: boolean;
+      note?: string;
+    }>("/admin/broadcast-push", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  adminBroadcastHistory: (limit = 20) =>
+    adminReq<{
+      items: Array<{
+        id: string;
+        created_at: string;
+        sent_by: string;
+        title: string;
+        body: string;
+        deeplink: string | null;
+        eligible_devices: number;
+        success_count: number;
+        failure_count: number;
+        invalid_tokens_pruned: number;
+      }>;
+    }>(`/admin/broadcast-history?limit=${limit}`),
+
   registerDevice: async (device_id?: string) => {
     // /devices/register is the ONE endpoint that doesn't require a token —
     // it issues one. We persist the token immediately so subsequent calls work.

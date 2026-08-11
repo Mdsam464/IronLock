@@ -36,6 +36,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { colors, typography, space, radii } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
 import { mixpanel } from "@/src/lib/mixpanel";
+import { BroadcastSection } from "@/src/components/admin/BroadcastSection";
 
 type PlatformConfig = {
   min_version: string;
@@ -423,6 +424,12 @@ export default function AdminScreen() {
               <Text style={styles.saveBtnText}>Save & broadcast</Text>
             )}
           </Pressable>
+
+          {/* Broadcast push notification widget — separate concern from
+              the version-gate config above. Self-contained component
+              handles audience preview, form validation, two-step confirm,
+              and recent-broadcasts history. */}
+          <BroadcastSection />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

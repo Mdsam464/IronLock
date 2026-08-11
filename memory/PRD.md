@@ -118,7 +118,44 @@ only activate in the production Android build.
 ### App Version
 - Current: `1.0.22` (`versionCode: 22`) — bumped 2026-08 to ship the Crashlytics + data-disclosure updates + previous `expo-updates` disable fix.
 
+### Admin Broadcast Push Notifications (2026-08, P2)
+- New endpoints in `server.py`:
+  - `GET /api/admin/broadcast-audience` — count of devices with valid `fcm_token`.
+  - `POST /api/admin/broadcast-push` `{title, body, deeplink?, dry_run?}` — validates (title ≤64, body ≤240, deeplink ≤256), rate-limits (60s per admin), calls `services.push.send_multicast`, prunes invalid tokens from `db.devices`, persists audit record to `db.admin_broadcasts`.
+  - `GET /api/admin/broadcast-history?limit=N` — recent broadcasts, sorted desc.
+- All endpoints require admin via `Depends(require_admin)`.
+- New Mongo collection: `db.admin_broadcasts` — one row per successful broadcast with `sent_by`, `title`, `body`, `deeplink`, `eligible_devices`, `success_count`, `failure_count`, `invalid_tokens_pruned`, `created_at`.
+- Frontend: new component `src/components/admin/BroadcastSection.tsx` mounted inside `app/admin.tsx`:
+  - Live audience count chip.
+  - Title/body/deeplink inputs with per-field char counters and limits.
+  - Android-style notification preview (icon + app name + title + body).
+  - Two-step confirmation before sending.
+  - Recent broadcasts history (last 10) with success/failure counts.
+- Verified via `testing_agent` — **23/23 backend tests passing** (`iteration_15.json`).
+- No bugs found; endpoints behaviorally correct against spec on first try.
+
+### Freemium Paywall (2026-08, P0 rollback fix)
+- **Problem**: paywall was hard-gated — the only dismiss action was "Close app", which contradicted the AdMob rewarded-ads model that requires free users.
+- **Fix**:
+  - `paywall.tsx` — "Continue with free version (Soft Lock + ads)" link visible below Restore Purchases. Old "subscription required" banner replaced with "Free plan available · Premium unlocks the full experience".
+  - Persists `dismissedPaywall: true` in onboarding-store on user choice.
+  - `(tabs)/_layout.tsx` — removed the `usePremiumGate` auto-redirect. Free users can now enter the tabs.
+  - `app/index.tsx` — cold-start routing respects `dismissedPaywall` flag; returning free users go directly to `/(tabs)`.
+- Play Store policy remains compliant: subscription plans are clearly offered on the same screen, dismiss is clearly labelled, and the free tier is genuinely functional.
+
 ### Soft / Hard Lock Enforcement (2026-08, P1)
+- Freemium gating on `/api/lock/start` + `/api/lock/extend`. Free-tier users capped at `IRONLOCK_SOFT_LOCK_MAX_SECONDS` (default 3600s = 1 hr) per session.
+- Above the cap: need either an active premium subscription OR enough `devices.hard_lock_credit_seconds` earned via rewarded ads.
+- New env flag `IRONLOCK_ENFORCE_SOFT_LOCK` — defaults `false` during rollout so live free users aren't retroactively rate-limited. Flip to `true` at Play Store launch.
+- New helper `enforce_lock_duration(device_id, requested_seconds, is_extension)` in `server.py`:
+  - Returns `{tier: 'unenforced'}` when flag off — 100% backwards compatible.
+  - Returns `{tier: 'premium'}` when premium — no cap.
+  - Free tier: enforces ceiling (= `SOFT_LOCK_MAX_SECONDS + credits` for start, `credits` alone for extend). Atomic decrement via `{$gte: to_consume}` guard prevents races.
+  - Raises 402 with structured `detail={reason:'soft_lock_ceiling_exceeded', gap_seconds, ceiling_seconds, is_extension}` so client can render "Watch ad / Get Premium" contextually.
+- New endpoint `GET /api/lock/entitlements` — returns tier + max permissible duration + credit balance.
+- Verified: 15/15 tests passing (`iteration_14.json`).
+
+
 - Freemium gating on `/api/lock/start` + `/api/lock/extend`. Free-tier users capped at `IRONLOCK_SOFT_LOCK_MAX_SECONDS` (default 3600s = 1 hr) per session.
 - Above the cap: need either an active premium subscription OR enough `devices.hard_lock_credit_seconds` earned via rewarded ads.
 - New env flag `IRONLOCK_ENFORCE_SOFT_LOCK` — defaults `false` during rollout so live free users aren't retroactively rate-limited. Flip to `true` at Play Store launch.

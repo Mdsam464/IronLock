@@ -1073,6 +1073,175 @@ async def admin_set_version_gate(
 
 
 # =============================================================================
+# ADMIN — BROADCAST PUSH NOTIFICATIONS
+# =============================================================================
+# Fan-out a single push notification to every device with a valid FCM token.
+# Uses the existing `send_multicast` service which handles FCM's 500-token
+# per-call limit + surfaces unregistered tokens for pruning. Invalid tokens
+# are cleaned up server-side so a future broadcast doesn't hit them again.
+#
+# Rate limit: one broadcast every RATE_LIMIT_SECONDS (default 60s) per admin
+# — hard-coded in-memory guard sufficient for a single-tenant admin surface.
+
+class AdminBroadcastPayload(BaseModel):
+    title: str
+    body: str
+    deeplink: Optional[str] = None  # e.g. "ironlock://open/stats"
+    dry_run: bool = False  # if true, return the audience count only — do NOT send
+
+
+_LAST_BROADCAST_AT: Dict[str, datetime] = {}
+_BROADCAST_RATE_LIMIT_SECONDS = 60
+
+
+@api_router.get("/admin/broadcast-audience")
+async def admin_broadcast_audience(_: Dict[str, Any] = Depends(require_admin)):
+    """Preview how many devices would receive a broadcast right now.
+
+    Counts distinct devices with a non-empty `fcm_token`. Cheap Mongo query
+    so the UI can call it on every keystroke if it likes.
+    """
+    count = await db.devices.count_documents({
+        "fcm_token": {"$exists": True, "$nin": [None, ""]},
+    })
+    return {"eligible_devices": count}
+
+
+@api_router.post("/admin/broadcast-push")
+async def admin_broadcast_push(
+    payload: AdminBroadcastPayload,
+    admin: Dict[str, Any] = Depends(require_admin),
+):
+    """Send `payload.title` / `payload.body` to every FCM-eligible device.
+
+    Payload validation:
+      * title: 1-64 chars (Android limit is ~65 for a comfy display)
+      * body: 1-240 chars (fits standard notification tray without truncation)
+      * deeplink: optional, must be a URL-like string
+    """
+    title = (payload.title or "").strip()
+    body = (payload.body or "").strip()
+    if not title or len(title) > 64:
+        raise HTTPException(400, "title must be 1-64 chars")
+    if not body or len(body) > 240:
+        raise HTTPException(400, "body must be 1-240 chars")
+    if payload.deeplink and len(payload.deeplink) > 256:
+        raise HTTPException(400, "deeplink too long")
+
+    # Rate limit — per-admin, in-memory.
+    email = str(admin.get("email") or "unknown")
+    now = utcnow()
+    last = _LAST_BROADCAST_AT.get(email)
+    if last and not payload.dry_run:
+        delta = (now - last).total_seconds()
+        if delta < _BROADCAST_RATE_LIMIT_SECONDS:
+            raise HTTPException(
+                429,
+                detail={
+                    "reason": "rate_limited",
+                    "message": f"Please wait {int(_BROADCAST_RATE_LIMIT_SECONDS - delta)}s before broadcasting again.",
+                    "retry_after_seconds": int(_BROADCAST_RATE_LIMIT_SECONDS - delta),
+                },
+            )
+
+    # Gather the audience.
+    tokens: list[str] = []
+    async for doc in db.devices.find(
+        {"fcm_token": {"$exists": True, "$nin": [None, ""]}},
+        {"_id": 0, "fcm_token": 1},
+    ):
+        tok = str(doc.get("fcm_token") or "")
+        if tok:
+            tokens.append(tok)
+
+    if payload.dry_run:
+        return {"ok": True, "dry_run": True, "eligible_devices": len(tokens)}
+
+    if not tokens:
+        return {
+            "ok": True,
+            "success_count": 0,
+            "failure_count": 0,
+            "invalid_tokens_pruned": 0,
+            "eligible_devices": 0,
+            "note": "No devices have registered FCM tokens yet.",
+        }
+
+    # `push_service` is imported at module top. This local alias matches
+    # the naming used by the tests + keeps monkeypatching centralized.
+    push_svc = push_service
+    if not push_svc.is_available():
+        raise HTTPException(
+            503,
+            "Firebase Cloud Messaging is not configured on this environment.",
+        )
+
+    result = push_svc.send_multicast(
+        tokens=tokens,
+        title=title,
+        body=body,
+        deeplink=payload.deeplink,
+        data={"campaign": "admin_broadcast"},
+    )
+
+    # Prune tokens that FCM rejected as unregistered so subsequent
+    # broadcasts don't attempt to re-send to dead devices.
+    pruned = 0
+    if result.get("invalid_tokens"):
+        prune_res = await db.devices.update_many(
+            {"fcm_token": {"$in": result["invalid_tokens"]}},
+            {"$unset": {"fcm_token": ""}, "$set": {"fcm_token_pruned_at": now}},
+        )
+        pruned = prune_res.modified_count
+
+    # Persist an audit record so admins can see broadcast history + which
+    # emails triggered what. Never contains PII beyond the admin email.
+    await db.admin_broadcasts.insert_one({
+        "id": str(uuid.uuid4()),
+        "created_at": now,
+        "sent_by": email,
+        "title": title,
+        "body": body,
+        "deeplink": payload.deeplink,
+        "eligible_devices": len(tokens),
+        "success_count": result.get("success_count", 0),
+        "failure_count": result.get("failure_count", 0),
+        "invalid_tokens_pruned": pruned,
+    })
+
+    _LAST_BROADCAST_AT[email] = now
+    logging.info(
+        "admin.broadcast by %s — sent=%d fail=%d pruned=%d",
+        email,
+        result.get("success_count", 0),
+        result.get("failure_count", 0),
+        pruned,
+    )
+
+    return {
+        "ok": True,
+        "eligible_devices": len(tokens),
+        "success_count": result.get("success_count", 0),
+        "failure_count": result.get("failure_count", 0),
+        "invalid_tokens_pruned": pruned,
+        "sent_by": email,
+    }
+
+
+@api_router.get("/admin/broadcast-history")
+async def admin_broadcast_history(
+    limit: int = 20,
+    _: Dict[str, Any] = Depends(require_admin),
+):
+    """Recent broadcasts (most recent first). Used by admin dashboard to
+    show the last N campaigns. `limit` is clamped to 100."""
+    limit = max(1, min(100, limit))
+    cursor = db.admin_broadcasts.find({}, {"_id": 0}).sort("created_at", -1).limit(limit)
+    items = [clean(doc) async for doc in cursor]
+    return {"items": items}
+
+
+# =============================================================================
 # ADMIN — BUSINESS METRICS DASHBOARD
 # =============================================================================
 # Live subscription analytics computed from `premium_users`. All heavy work

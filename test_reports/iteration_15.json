@@ -1,0 +1,35 @@
+{
+  "summary": "Admin Broadcast Push Notification endpoints tested end-to-end via httpx.AsyncClient + FastAPI ASGITransport with real HS256 JWTs and mocked services.push. All 23 tests PASS covering auth guards, audience count, payload validation, dry-run, 60s per-admin rate limit, empty audience short-circuit, history ordering/filtering, FCM-unavailable 503, and invalid-token pruning.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_admin_broadcast.py",
+    "/app/test_reports/pytest/iter15_admin_broadcast.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py is 3500+ lines — should be split into routers (admin, push, billing, auth, locks). Refactor when convenient; not blocking.",
+    "_LAST_BROADCAST_AT is a process-local dict. On a multi-worker deployment (uvicorn --workers N) the 60s rate limit will be N× more permissive than intended. Fine for the current single-worker supervisor setup; consider moving to Mongo TTL if scaling out.",
+    "admin_broadcast_push imports `services.push as push_svc` inside the function even though the module is already imported as push_service at the top of server.py. Harmless but inconsistent. Keep the top-level import and drop the lazy reimport, or vice-versa."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_admin_broadcast.py (new)"
+  ],
+  "success_rate": {
+    "backend": "100% (23/23 tests passed)",
+    "frontend": "not tested (backend-only request)"
+  },
+  "seed_data_creation": "Per-test: seeded users in db.users (TEST-admin-bcast-*, TEST-user-bcast-*), devices in db.devices (TEST_BCAST_*), and broadcast records in db.admin_broadcasts (title starting with TEST_BCAST). All rows are cleaned up in an autouse fixture teardown, and the in-memory _LAST_BROADCAST_AT rate-limit cache is reset between tests.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Tests use FastAPI ASGITransport + httpx.AsyncClient so services.push can be monkeypatched in-process. pytest-asyncio 1.4.0 was installed. Loop scope is set to 'module' via `pytest.mark.asyncio(loop_scope='module')` and `@pytest_asyncio.fixture(loop_scope='module')` because Motor's AsyncIOMotorClient is bound to whichever loop was active when server.py was first imported — cross-loop calls raise 'Event loop is closed'. Reuse the same pattern for any future in-process test that touches db.*. For pure HTTP-only tests without monkeypatching, the existing pattern (requests against EXPO_PUBLIC_BACKEND_URL) still works.",
+  "rca_of_issue": "N/A — no bugs found. All 8 acceptance criteria in the review request verified: (1) 401/403/200 auth guards on all three endpoints, (2) audience count matches only devices with non-empty fcm_token (empty-string tokens excluded), (3) title/body min-1/max-64 & 240 char validation + deeplink 256-char limit, (4) dry_run bypasses FCM AND bypasses the 60s rate limit AND leaves db.admin_broadcasts untouched, (5) two real sends in <60s → second returns 429 with detail.reason='rate_limited' + detail.retry_after_seconds int, (6) empty-audience path returns 200 with success_count=0 and the expected note even without FCM configured (short-circuits BEFORE availability check), (7) history returns items sorted by created_at desc excluding dry-runs and includes full row shape (id, sent_by, success/failure/eligible counts), (8) real send with tokens present but is_available()=False returns 503 and does NOT write to db.admin_broadcasts. Bonus: token-pruning test verifies invalid_tokens returned by send_multicast are $unset from db.devices."
+}
