@@ -2,7 +2,7 @@
   "expo": {
     "name": "IronLock",
     "slug": "ironlock",
-    "version": "1.0.22",
+    "version": "1.0.23",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "ironlock",
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.ironlock.app",
-      "versionCode": 22,
+      "versionCode": 23,
       "googleServicesFile": "./google-services.json",
       "allowBackup": false,
       "adaptiveIcon": {
