@@ -85,11 +85,11 @@ export function useRewardedAd(): UseRewardedAdResult {
     if (!ok) return;
     setLoading(true);
     try {
-      const { RewardedAd, AdEventType } = sdk;
+      const { RewardedAd, AdEventType, RewardedAdEventType } = sdk;
       const ad = RewardedAd.createForAdRequest(pickAdUnitId(sdk), {
         requestNonPersonalizedAdsOnly: false,
       });
-      const offLoaded = ad.addAdEventListener(AdEventType.LOADED, () => {
+      const offLoaded = ad.addAdEventListener(RewardedAdEventType.LOADED, () => {
         setLoaded(true);
         setLoading(false);
         addBreadcrumb("rewarded loaded");
@@ -168,7 +168,7 @@ export function useRewardedAd(): UseRewardedAdResult {
         setTimeout(() => { void preload(); }, 500);
         resolve(false);
       });
-      const offLoaded = claimedAd.addAdEventListener(AdEventType.LOADED, () => {
+      const offLoaded = claimedAd.addAdEventListener(RewardedAdEventType.LOADED, () => {
         // Show as soon as it's ready.
         try { claimedAd.show(); } catch (e) {
           addBreadcrumb(`rewarded show throw: ${String(e).slice(0, 60)}`);
