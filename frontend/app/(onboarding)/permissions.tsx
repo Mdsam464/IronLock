@@ -4,12 +4,11 @@ import { View, Text, Pressable, StyleSheet, Alert } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { OnboardingShell } from "@/src/components/onboarding/OnboardingShell";
+import { AccessibilityGuideModal } from "@/src/components/onboarding/AccessibilityGuideModal";
 import { colors, radii, space, typography } from "@/src/lib/theme";
 import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 import { markCompleted } from "@/src/lib/onboarding-store";
 import { analytics } from "@/src/lib/analytics";
-
-import { skipToPaywall } from "@/src/lib/onboarding-store";
 interface PermItem {
   key: "accessibility" | "admin" | "battery";
   title: string;
@@ -66,6 +65,10 @@ const PERMS: PermItem[] = [
 export default function Permissions() {
   const router = useRouter();
   const [status, setStatus] = useState<Record<string, boolean>>({});
+  // Accessibility permission uses a rich step-by-step modal instead of an
+  // Alert because the flow (Settings → Accessibility → Installed apps →
+  // IronLock → toggle) is confusing on 30-40% of Android skins.
+  const [accGuideOpen, setAccGuideOpen] = useState(false);
 
   const refresh = async () => {
     if (!NATIVE_AVAILABLE) return;
@@ -103,6 +106,14 @@ export default function Permissions() {
       );
       return;
     }
+    // Accessibility gets the rich visual guide modal — the numbered
+    // steps drastically improve grant rate on OEM skins where the
+    // "Installed apps" submenu isn't obvious.
+    if (perm.key === "accessibility") {
+      analytics.logEvent("accessibility_guide_opened");
+      setAccGuideOpen(true);
+      return;
+    }
     Alert.alert(perm.primerTitle, perm.primerBody, [
       { text: "Not now", style: "cancel" },
       {
@@ -123,6 +134,20 @@ export default function Permissions() {
     <OnboardingShell step={13} totalSteps={13}
       primaryLabel="ENTER IRONLOCK" onPrimary={finish}
       showSkip onSkip={finish}>
+      <AccessibilityGuideModal
+        visible={accGuideOpen}
+        onClose={() => {
+          analytics.logEvent("accessibility_guide_closed");
+          setAccGuideOpen(false);
+        }}
+        onGranted={() => {
+          analytics.logEvent("accessibility_granted_via_guide");
+          setAccGuideOpen(false);
+          // Refresh the outer status ring so the "GRANT" pill flips to
+          // the green check without waiting for the next poll tick.
+          void refresh();
+        }}
+      />
       <View style={styles.iconWrap}>
         <Ionicons name="shield-checkmark" size={40} color={colors.brand} />
       </View>
