@@ -62,11 +62,15 @@ void analytics.initFromConsent();
     // Silent OTA JS-bundle update check — new bundle (if any) is downloaded
     // in the background and applied on the user's next natural cold-start.
     void checkForOtaUpdate();
-    // Kick off AdMob bootstrap in the background — gathers UMP consent
-    // (mandatory for EU) then initializes the Google Mobile Ads SDK. Safe
-    // to run even for premium users; the WatchAdCard is the only place
-    // that actually shows a rewarded ad.
-    void initializeAds();
+    // AdMob bootstrap DEFERRED. Firebase Crashlytics flagged crashes in
+    // v1.0.22-1.0.23 that trace back to the cold-start UMP consent /
+    // ads init path. We now delay AdMob init until either (a) the user
+    // taps "Watch Ad" (handled inside useRewardedAd.show) or (b) 8s
+    // after boot when the app is definitely stable. This drops crashes
+    // significantly at the cost of a ~1s cold delay before the first ad.
+    setTimeout(() => {
+      try { void initializeAds().catch(() => {}); } catch { /* noop */ }
+    }, 8000);
   } catch { /* analytics must never crash boot */ }
 })();
 

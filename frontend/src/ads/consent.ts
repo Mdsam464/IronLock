@@ -28,22 +28,39 @@ export function ensureAdConsent(): Promise<boolean> {
     if (Platform.OS === "web") return false;
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { AdsConsent, AdsConsentStatus } = require("react-native-google-mobile-ads");
+      const mod: any = require("react-native-google-mobile-ads");
+      // Defensive — bail early if the native module didn't fully expose
+      // its API surface (happens rarely on cold start when Firebase +
+      // AdMob compete for the JS bridge). Returning false lets the app
+      // proceed without ads instead of throwing to Crashlytics.
+      if (!mod || !mod.AdsConsent) {
+        addBreadcrumb("ump abort: AdsConsent not on module");
+        return false;
+      }
+      const { AdsConsent, AdsConsentStatus } = mod;
       addBreadcrumb("ump gather start");
-      // UMP will decide whether to show the form. Never blocks in non-EU.
-      await AdsConsent.gatherConsent();
-      const info = await AdsConsent.getConsentInfo();
-      const ok = Boolean(info.canRequestAds && info.status !== AdsConsentStatus.UNKNOWN);
+      // gatherConsent CAN reject even inside a try/catch on some devices
+      // — wrap in a .catch chain so any promise-level rejection is a
+      // typed no-op rather than propagating.
+      await AdsConsent.gatherConsent().catch((e: any) => {
+        addBreadcrumb(`ump gatherConsent rejected: ${String(e).slice(0, 50)}`);
+      });
+      const info = await AdsConsent.getConsentInfo().catch(() => null);
+      if (!info) return false;
+      const ok = Boolean(info.canRequestAds && info.status !== AdsConsentStatus?.UNKNOWN);
       addBreadcrumb(`ump result canRequestAds=${ok} status=${info.status}`);
       return ok;
     } catch (e) {
       addBreadcrumb(`ump failed: ${String(e).slice(0, 60)}`);
-      // Prior decisions are still respected — check canRequestAds one more time.
+      // Last-ditch fallback — some devices still have canRequestAds set
+      // from a prior successful gather. Try to read it, swallow any
+      // failures. Never throws, always returns false at worst.
       try {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
-        const { AdsConsent } = require("react-native-google-mobile-ads");
-        const info = await AdsConsent.getConsentInfo();
-        return Boolean(info.canRequestAds);
+        const mod: any = require("react-native-google-mobile-ads");
+        if (!mod?.AdsConsent) return false;
+        const info = await mod.AdsConsent.getConsentInfo().catch(() => null);
+        return Boolean(info?.canRequestAds);
       } catch {
         return false;
       }

@@ -53,7 +53,8 @@ function formatMinutes(seconds: number): string {
 
 export function WatchAdCard({ deviceId, isPremium, onCredited }: Props) {
   const router = useRouter();
-  const { loaded, loading, show } = useRewardedAd();
+  // `loaded`/`loading` are unused now that preload is deferred — see hook.
+  const { show } = useRewardedAd();
   const [creditBalance, setCreditBalance] = useState<number>(0);
   const [busy, setBusy] = useState(false);
 
@@ -130,10 +131,11 @@ export function WatchAdCard({ deviceId, isPremium, onCredited }: Props) {
       );
       return;
     }
-    if (!loaded) {
-      Alert.alert("Ad not ready", "No ad available right now — please try again in a moment.");
-      return;
-    }
+    // Note: we no longer require `loaded=true` here — the underlying
+    // useRewardedAd hook creates a fresh ad on every show() with SSV
+    // data baked in. This eliminates the cold-start preload crash
+    // surface that Firebase Crashlytics flagged in v1.0.22-1.0.23 and
+    // lets us surface a proper error UI if the on-demand load fails.
     setBusy(true);
     mixpanel.track("rewarded_ad_watch_started");
     try {
@@ -168,7 +170,7 @@ export function WatchAdCard({ deviceId, isPremium, onCredited }: Props) {
     } finally {
       setBusy(false);
     }
-  }, [busy, loaded, show, deviceId, pollForCredit, bumpViewCounterAndMaybeUpsell]);
+  }, [busy, show, deviceId, pollForCredit, bumpViewCounterAndMaybeUpsell]);
 
   if (isPremium) return null;
 
@@ -193,9 +195,12 @@ export function WatchAdCard({ deviceId, isPremium, onCredited }: Props) {
         )}
       </View>
 
-      {/* Watch-ad button */}
+      {/* Watch-ad button. We deferred preloading (see useRewardedAd for
+          why), so the label is always "WATCH AD" — the ad is created
+          on-demand when the user taps. `busy` covers both the ad load
+          and the SSV polling. */}
       <Pressable
-        style={[styles.watchBtn, (!loaded || busy) && styles.watchBtnDisabled]}
+        style={[styles.watchBtn, busy && styles.watchBtnDisabled]}
         onPress={handleWatch}
         disabled={busy}
         testID="watch-ad-button"
@@ -205,9 +210,7 @@ export function WatchAdCard({ deviceId, isPremium, onCredited }: Props) {
         ) : (
           <>
             <Ionicons name="play-circle" size={18} color={colors.bg} />
-            <Text style={styles.watchBtnText}>
-              {loaded ? "WATCH AD · UNLOCK 60 MIN" : loading ? "LOADING AD…" : "AD UNAVAILABLE"}
-            </Text>
+            <Text style={styles.watchBtnText}>WATCH AD · UNLOCK 60 MIN</Text>
           </>
         )}
       </Pressable>

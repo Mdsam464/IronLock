@@ -19,6 +19,7 @@ import { getOrCreateDeviceId } from "@/src/lib/device";
 import { formatFocusTime, formatDuration } from "@/src/lib/time";
 import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 import { WatchAdCard } from "@/src/components/WatchAdCard";
+import { SilentBoundary } from "@/src/components/SilentBoundary";
 
 const QUICK_LOCKS = [
   { label: "1 Hour", seconds: 3600 },
@@ -316,10 +317,12 @@ export default function Dashboard() {
             and the component also self-guards via its own isPremium prop
             as a defense-in-depth. */}
         {deviceId && !premium?.active && (
-          <WatchAdCard
-            deviceId={deviceId}
-            isPremium={false}
-          />
+          <SilentBoundary label="WatchAdCard">
+            <WatchAdCard
+              deviceId={deviceId}
+              isPremium={false}
+            />
+          </SilentBoundary>
         )}
 
         {/* Manager row */}

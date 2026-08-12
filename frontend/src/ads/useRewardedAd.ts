@@ -110,11 +110,22 @@ export function useRewardedAd(): UseRewardedAdResult {
     }
   }, [loading, loaded]);
 
-  // Preload the first ad as soon as the hook mounts.
+  // Preload strategy — DEFERRED until first user interaction.
+  //
+  // We previously preloaded on mount, which triggered SDK init + a full
+  // AdRequest on every dashboard visit. That's a huge crash surface for
+  // free users whose AdMob-side config might not be complete yet
+  // (unpublished GDPR message, ad unit under review, network hiccup).
+  // Firebase Crashlytics logged elevated crash rates in v1.0.22-1.0.23
+  // that align with this cold-start ad-load path.
+  //
+  // Instead: expose `loaded=false, loading=false` at rest and only preload
+  // when the parent explicitly calls `reload()` OR the user taps "Watch
+  // Ad". `show()` still creates its own fresh ad (with SSV data), so this
+  // change is safe against the reward-attribution flow.
   useEffect(() => {
-    void preload();
     return () => cleanup();
-  }, [preload, cleanup]);
+  }, [cleanup]);
 
   const show = useCallback<UseRewardedAdResult["show"]>(async (claim) => {
     const sdk = sdkRef.current;
