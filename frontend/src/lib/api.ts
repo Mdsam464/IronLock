@@ -76,7 +76,32 @@ async function req<T = any>(path: string, init: ReqOpts = {}): Promise<T> {
     throw err;
   }
   addBreadcrumb(`api ${init.method ?? "GET"} ${path} → ${res.status}`);
-  return res.json();
+  // Defensive: read text first, then parse. Some middleboxes (Cloudflare
+  // WAF, captive-portal DNS, mis-configured ingress) return HTML with a
+  // 200 OK, which would throw a cryptic "Unexpected character: <" from
+  // res.json(). Surface a useful error instead.
+  const text = await res.text();
+  const ct = res.headers.get("content-type") || "";
+  if (!text) return undefined as any;
+  const looksJson = ct.includes("application/json") || text.trimStart().startsWith("{") || text.trimStart().startsWith("[");
+  if (!looksJson) {
+    addBreadcrumb(`api ${init.method ?? "GET"} ${path} → non-json body (${ct}) "${text.slice(0, 80)}"`);
+    const err: any = new Error(
+      `Server returned an invalid response (${res.status}). Please check your connection and try again.`,
+    );
+    err.status = res.status;
+    err.rawBody = text.slice(0, 200);
+    throw err;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    addBreadcrumb(`api ${init.method ?? "GET"} ${path} → json-parse-fail "${text.slice(0, 80)}"`);
+    const err: any = new Error("Could not read server response. Please try again.");
+    err.status = res.status;
+    err.rawBody = text.slice(0, 200);
+    throw err;
+  }
 }
 
 // Admin endpoints use the Google-session (user) JWT, not the device token.

@@ -175,7 +175,16 @@ export function useRewardedAd(): UseRewardedAdResult {
           resolve(false);
         }
       });
-      claimedAd.load();
+      // Wrap load() — some SDK internals (bad ad-unit config, malformed
+      // bid response, missing CMP form) can throw synchronously here.
+      try {
+        claimedAd.load();
+      } catch (e) {
+        addBreadcrumb(`rewarded load throw: ${String(e).slice(0, 60)}`);
+        try { offEarned(); offClosed(); offError(); offLoaded(); } catch { /* noop */ }
+        cleanup();
+        resolve(false);
+      }
     });
   }, [cleanup, preload]);
 
