@@ -311,11 +311,14 @@ export default function Dashboard() {
         </Pressable>
 
         {/* Free-tier: watch ad to unlock Hard Lock trial time.
-            Hidden for premium users. Only functional on Android build. */}
-        {deviceId && (
+            Gated at BOTH levels — parent skips instantiation entirely for
+            premium users (avoids initializing the AdMob SDK for no reason)
+            and the component also self-guards via its own isPremium prop
+            as a defense-in-depth. */}
+        {deviceId && !premium?.active && (
           <WatchAdCard
             deviceId={deviceId}
-            isPremium={!!premium?.active}
+            isPremium={false}
           />
         )}
 
