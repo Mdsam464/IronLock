@@ -2,7 +2,7 @@
   "expo": {
     "name": "IronLock",
     "slug": "ironlock",
-    "version": "1.0.26",
+    "version": "1.0.27",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "ironlock",
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.ironlock.app",
-      "versionCode": 26,
+      "versionCode": 27,
       "googleServicesFile": "./google-services.json",
       "allowBackup": false,
       "adaptiveIcon": {
@@ -85,6 +85,7 @@
         {
           "android": {
             "extraProguardRules": "-keep class com.google.android.gms.internal.consent_sdk.** { *; }\n-keep class com.google.android.ump.** { *; }\n-keep class com.google.android.gms.ads.** { *; }\n-keep class com.google.ads.mediation.** { *; }\n-dontwarn com.google.android.gms.**\n-dontwarn com.google.android.ump.**",
+            "useLegacyPackaging": true,
             "packagingOptions": {
               "pickFirst": [
                 "**/libc++_shared.so",
