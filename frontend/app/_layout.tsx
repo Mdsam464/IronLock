@@ -8,6 +8,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { ErrorBoundary } from "@/src/components/ErrorBoundary";
 import { installCrashHandlers, addBreadcrumb } from "@/src/lib/crash-reporter";
+import { getOnboardingStepNumber, getOnboardingStepKey, ONBOARDING_TOTAL_STEPS } from "@/src/lib/analytics/onboarding-steps";
 import {
   crashlyticsEnable,
   crashlyticsSetUserId,
@@ -122,6 +123,10 @@ export default function RootLayout() {
   // where in the funnel users drop off. On every route change we fire a
   // screen_exit with the elapsed ms on the *previous* screen.
   const prevScreenRef = useRef<{ name: string; enteredAt: number } | null>(null);
+  // Track session start + a pending "session_ended" timer that fires 30s
+  // after the app is backgrounded and NOT resumed. Cleared on foreground.
+  const sessionStartRef = useRef<number>(Date.now());
+  const sessionEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (loaded || error) {
@@ -143,17 +148,41 @@ export default function RootLayout() {
       // logging the new screen_enter. That way funnels can slice by dwell.
       const now = Date.now();
       const prev = prevScreenRef.current;
+      const previousScreenName = prev?.name ?? null;
       if (prev && prev.name !== clean) {
         mixpanel.track("screen_exit", {
           screen: prev.name,
           dwell_ms: now - prev.enteredAt,
           next_screen: clean,
         });
+
+        // Onboarding step completion — fire when leaving an onboarding
+        // screen to any other screen (including the next onboarding step).
+        // Enables step-by-step funnel: onboarding_step_completed[step=1] →
+        // onboarding_step_completed[step=2] → ... → paywall_purchase_completed.
+        const prevOnboardingStep = getOnboardingStepNumber(prev.name);
+        const prevStepKey = getOnboardingStepKey(prev.name);
+        if (prevOnboardingStep != null && prevStepKey) {
+          const nextStepKey = getOnboardingStepKey(clean);
+          mixpanel.track("onboarding_step_completed", {
+            step_number: prevOnboardingStep,
+            step_name: prevStepKey,
+            total_steps: ONBOARDING_TOTAL_STEPS,
+            dwell_ms: now - prev.enteredAt,
+            next_screen: clean,
+            // "advanced" = moved forward in onboarding; false = went to
+            // paywall / dashboard / back-button (still useful signal).
+            advanced_to_next_step: nextStepKey != null,
+          });
+        }
       }
       prevScreenRef.current = { name: clean, enteredAt: now };
-      mixpanel.track("screen_enter", { screen: clean });
+      mixpanel.track("screen_enter", {
+        screen: clean,
+        previous_screen: previousScreenName,
+      });
 
-      analytics.logScreenView(clean);
+      analytics.logScreenView(clean, undefined, { previous_screen: previousScreenName });
       addBreadcrumb(`nav ${pathname}`);
     } catch { /* analytics must never crash the app */ }
   }, [pathname]);
@@ -162,29 +191,67 @@ export default function RootLayout() {
   // an abandonment event that includes the current pathname + dwell time.
   // This is our primary signal for "user quit onboarding at screen X" or
   // "user quit paywall at plan Y".
+  //
+  // We ALSO fire a `session_ended` event 30 seconds after backgrounding
+  // (if the app hasn't been resumed by then). That's a cleaner signal
+  // than app_backgrounded — the latter fires on brief interruptions
+  // (Google Sign-in modal, notification tray, quick app switch). A user
+  // who's away for 30+ seconds has meaningfully abandoned the session.
   useEffect(() => {
+    const SESSION_END_DELAY_MS = 30_000;
     const sub = AppState.addEventListener("change", (state) => {
       try {
         const prev = prevScreenRef.current;
         if (!prev) return;
         if (state === "background" || state === "inactive") {
+          const now = Date.now();
           mixpanel.track("app_backgrounded", {
             screen: prev.name,
-            dwell_ms: Date.now() - prev.enteredAt,
+            dwell_ms: now - prev.enteredAt,
             is_onboarding: prev.name.includes("onboarding"),
             is_paywall: prev.name.includes("paywall"),
           });
           // Flush queued events before the OS pauses us — otherwise events
           // might be lost if the process is killed while backgrounded.
           mixpanel.flush();
+
+          // Arm a 30s timer that fires session_ended if not resumed.
+          if (sessionEndTimerRef.current) clearTimeout(sessionEndTimerRef.current);
+          sessionEndTimerRef.current = setTimeout(() => {
+            try {
+              const p = prevScreenRef.current;
+              mixpanel.track("session_ended", {
+                last_screen: p?.name ?? prev.name,
+                session_duration_ms: Date.now() - sessionStartRef.current,
+                background_dwell_ms: SESSION_END_DELAY_MS,
+                is_onboarding_exit: (p?.name ?? prev.name).includes("onboarding"),
+                is_paywall_exit: (p?.name ?? prev.name).includes("paywall"),
+              });
+              mixpanel.flush();
+            } catch { /* noop */ }
+          }, SESSION_END_DELAY_MS);
         } else if (state === "active") {
+          // Cancel the pending session_ended — user came back in time.
+          if (sessionEndTimerRef.current) {
+            clearTimeout(sessionEndTimerRef.current);
+            sessionEndTimerRef.current = null;
+          }
           // Reset the enteredAt so dwell time only counts foreground time.
           prev.enteredAt = Date.now();
+          // If we haven't recorded a session start yet OR it's been a long
+          // time since backgrounding, treat this as a new session so
+          // session_duration_ms stays meaningful.
+          if (Date.now() - sessionStartRef.current > 30 * 60_000) {
+            sessionStartRef.current = Date.now();
+          }
           mixpanel.track("app_foregrounded", { screen: prev.name });
         }
       } catch { /* analytics must never crash the app */ }
     });
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+      if (sessionEndTimerRef.current) clearTimeout(sessionEndTimerRef.current);
+    };
   }, []);
 
   // --- Push notification bootstrap -------------------------------

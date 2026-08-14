@@ -128,9 +128,15 @@ export const analytics = {
   },
 
   /** Track a screen view — called from _layout.tsx's route-change effect. */
-  logScreenView(screenName: string, screenClass?: string): void {
+  logScreenView(screenName: string, screenClass?: string, extras?: EventParams): void {
     // Mirror to Mixpanel as a generic "screen_view" event with the screen name.
-    try { mixpanel.track("screen_view", { screen: screenName, class: screenClass ?? screenName }); } catch { /* noop */ }
+    try {
+      mixpanel.track("screen_view", {
+        screen: screenName,
+        class: screenClass ?? screenName,
+        ...(extras || {}),
+      });
+    } catch { /* noop */ }
     const mod = getModule();
     if (!mod) return;
     try {
