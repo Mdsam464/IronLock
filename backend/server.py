@@ -181,8 +181,8 @@ PRESET_BLOCKLIST = {
 }
 
 PRICING = {
-    "monthly": {"inr": 9900, "usd": 699, "label": "Monthly Momentum", "product_id": "ironlock_monthly"},
-    "annual": {"inr": 99900, "usd": 4999, "label": "Annual Mastery", "product_id": "ironlock_annual", "trial_days": 30},
+    "monthly": {"inr": 9900, "usd": 399, "label": "Monthly Momentum", "product_id": "ironlock_monthly"},
+    "annual": {"inr": 99900, "usd": 1999, "label": "Annual Mastery", "product_id": "ironlock_annual", "trial_days": 30},
     "lifetime": {"inr": 999900, "usd": 9999, "label": "Lifetime Freedom", "product_id": "ironlock_lifetime"},
 }
 
@@ -1898,6 +1898,17 @@ async def get_pricing(currency: Optional[str] = None):
     """Return pricing in requested currency or both."""
     if currency in ("inr", "usd"):
         c = currency
+        # Compute annual savings vs monthly × 12 dynamically so the badge
+        # stays accurate as prices change (e.g., USD dropped from $49.99 to
+        # $19.99 → savings went from ~40% to ~58%).
+        monthly_annualized = PRICING["monthly"][c] * 12
+        annual_price = PRICING["annual"][c]
+        savings_pct = 0
+        if monthly_annualized > 0 and annual_price < monthly_annualized:
+            savings_pct = round((monthly_annualized - annual_price) * 100 / monthly_annualized)
+        annual_badge = (
+            f"Save {savings_pct}% · 1 month free" if savings_pct > 0 else "1 month free"
+        )
         return {
             "currency": c,
             "symbol": "₹" if c == "inr" else "$",
@@ -1917,7 +1928,7 @@ async def get_pricing(currency: Optional[str] = None):
                     "billing": "per year",
                     "trial_days": PRICING["annual"].get("trial_days", 0),
                     "trial_copy": "1 month free, then " + _format_amount(PRICING["annual"][c], c) + "/year",
-                    "badge": "Save 50% · 1 month free",
+                    "badge": annual_badge,
                 },
                 {
                     "tier": "lifetime",
