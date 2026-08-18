@@ -230,13 +230,49 @@ export default function PaywallScreen() {
     setBusy(true);
     setBusyLabel("Opening Play Store…");
     setErrorMsg(null);
-    analytics.logEvent("paywall_purchase_started", { tier: selected });
+    // Capture locale/region once at the top so both success and failure
+    // events tag the transaction with the same locale context.
+    const purchaseContext = (() => {
+      try {
+        const locales = Localization.getLocales?.() ?? [];
+        const l0 = locales[0] || {};
+        return {
+          country: (l0.regionCode || (Localization as any).region || "").toUpperCase() || null,
+          locale: l0.languageTag || (Localization as any).locale || null,
+          device_currency: (l0.currencyCode || (Localization as any).currency || "").toUpperCase() || null,
+        };
+      } catch {
+        return { country: null, locale: null, device_currency: null };
+      }
+    })();
+    analytics.logEvent("paywall_purchase_started", {
+      tier: selected,
+      ...purchaseContext,
+    });
     try {
       const deviceId = await getOrCreateDeviceId();
       const result = await purchaseTier(selected);
       if (!result.ok) {
         setErrorMsg(result.error || "Purchase failed");
-        analytics.logEvent("paywall_purchase_failed", { tier: selected, reason: (result.error || "unknown").slice(0, 40) });
+        // Enriched failure event — include error code (raw exception code
+        // where available), currency/country context, and the tier's
+        // "expected" price so downstream funnels can slice by which tier
+        // + which region fails most often.
+        const failPlan = plans.find((p) => p.tier === selected);
+        const failLive = livePrices[TIER_TO_PRODUCT_ID[selected]];
+        const failEvent = {
+          tier: selected,
+          product_id: TIER_TO_PRODUCT_ID[selected],
+          reason: (result.error || "unknown").slice(0, 80),
+          error_code: result.errorCode || null,
+          // Best-effort price context — helps identify "no one buys $19.99
+          // in country X" style patterns.
+          currency: failLive?.currency || (currency === "inr" ? "INR" : "USD"),
+          price_micros: failLive?.amountMicros ?? (failPlan?.amount_minor ? failPlan.amount_minor * 10_000 : null),
+          ...purchaseContext,
+        };
+        analytics.logEvent("paywall_purchase_failed", failEvent);
+        mixpanel.track("paywall_purchase_failed", failEvent);
         return;
       }
       setBusyLabel("Verifying…");
@@ -260,12 +296,26 @@ export default function PaywallScreen() {
         const live = livePrices[TIER_TO_PRODUCT_ID[selected]];
         const plan = plans.find((p) => p.tier === selected);
         let amountMajor = 0;
+        let priceMicros: number | null = null;
         let currencyCode = (currency === "inr" ? "INR" : "USD");
+        // Try to pull the base-plan offerId + trial info off the Play
+        // receipt. Field names differ across expo-iap versions; probe
+        // several common shapes and fall through gracefully.
+        const rawPurchase = (result as any).raw || {};
+        const offerId: string | null =
+          rawPurchase.obfuscatedAccountIdAndroid ? null : null; // placeholder no-op
+        const offerToken: string | null =
+          rawPurchase.offerToken ||
+          rawPurchase.offerTokenAndroid ||
+          rawPurchase.subscriptionOfferToken ||
+          null;
         if (live?.amountMicros && live.amountMicros > 0) {
           amountMajor = live.amountMicros / 1_000_000;
+          priceMicros = live.amountMicros;
           if (live.currency) currencyCode = live.currency.toUpperCase();
         } else if (plan?.amount_minor && plan.amount_minor > 0) {
           amountMajor = plan.amount_minor / 100;
+          priceMicros = plan.amount_minor * 10_000;
         }
         if (amountMajor > 0) {
           mixpanel.charge(amountMajor, {
@@ -275,19 +325,27 @@ export default function PaywallScreen() {
             verified: !!verify.verified,
           });
         }
-        // Also fire a normal event so we can build funnels on it (charges
-        // do not surface in Insights the same way as regular events).
+        // Enriched success event — this is the one you'll use for
+        // country/currency/offer breakdowns in Mixpanel Insights.
         mixpanel.track("paywall_purchase_completed", {
           tier: selected,
           product_id: result.productId!,
-          amount: amountMajor,
+          amount: amountMajor,           // major units (e.g. 19.99)
+          price_micros: priceMicros,     // e.g. 19_990_000
           currency: currencyCode,
           verified: !!verify.verified,
+          offer_id: offerId,
+          offer_token: offerToken ? offerToken.slice(0, 16) : null, // truncated for privacy
+          has_trial: (live?.trialDays ?? 0) > 0,
+          trial_days: live?.trialDays ?? null,
+          ...purchaseContext,
         });
         // Persist tier as a People property for cohort analysis.
         mixpanel.peopleSet({
           premium_tier: selected,
           premium_verified: !!verify.verified,
+          premium_country: purchaseContext.country,
+          premium_currency: currencyCode,
         });
       } catch { /* revenue reporting is best-effort */ }
       Alert.alert(
@@ -301,7 +359,16 @@ export default function PaywallScreen() {
       const msg = e?.message || "Could not complete purchase.";
       setErrorMsg(msg);
       Alert.alert("Purchase Failed", msg);
-      analytics.logEvent("paywall_purchase_error", { tier: selected });
+      const errEvent = {
+        tier: selected,
+        product_id: TIER_TO_PRODUCT_ID[selected],
+        reason: msg.slice(0, 80),
+        error_code: e?.code || null,
+        stage: "verify_or_finish",
+        ...purchaseContext,
+      };
+      analytics.logEvent("paywall_purchase_error", errEvent);
+      mixpanel.track("paywall_purchase_error", errEvent);
     } finally {
       setBusy(false);
       setBusyLabel("");

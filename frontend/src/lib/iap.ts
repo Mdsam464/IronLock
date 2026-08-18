@@ -220,6 +220,8 @@ export type PurchaseResult = {
   /** Base64 RSA-SHA1 signature Play returned. */
   signature?: string;
   error?: string;
+  /** Raw error code from expo-iap (e.g. "E_USER_CANCELLED"), if any. */
+  errorCode?: string;
 };
 
 export async function purchaseTier(tier: TierKey): Promise<PurchaseResult> {
@@ -287,9 +289,9 @@ export async function purchaseTier(tier: TierKey): Promise<PurchaseResult> {
   } catch (e: any) {
     const code = e?.code || "";
     if (code.includes("CANCEL") || code === "E_USER_CANCELLED") {
-      return { ok: false, error: "Purchase canceled." };
+      return { ok: false, error: "Purchase canceled.", errorCode: code || "E_USER_CANCELLED" };
     }
-    return { ok: false, error: e?.message || "Purchase failed." };
+    return { ok: false, error: e?.message || "Purchase failed.", errorCode: code || null };
   }
 }
 
