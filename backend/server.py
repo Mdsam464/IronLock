@@ -181,8 +181,8 @@ PRESET_BLOCKLIST = {
 }
 
 PRICING = {
-    "monthly": {"inr": 9900, "usd": 399, "label": "Monthly Momentum", "product_id": "ironlock_monthly"},
-    "annual": {"inr": 49900, "usd": 1999, "label": "Annual Mastery", "product_id": "ironlock_annual", "trial_days": 30},
+    "monthly": {"inr": 9900, "usd": 199, "label": "Monthly Momentum", "product_id": "ironlock_monthly"},
+    "annual": {"inr": 49900, "usd": 999, "label": "Annual Mastery", "product_id": "ironlock_annual", "trial_days": 30},
     "lifetime": {"inr": 999900, "usd": 9999, "label": "Lifetime Freedom", "product_id": "ironlock_lifetime"},
 }
 
