@@ -381,10 +381,31 @@ export default function PaywallScreen() {
     setBusyLabel("Restoring…");
     setErrorMsg(null);
     analytics.logEvent("paywall_restore_started");
+    // Capture locale context so restore events are cohortable by country
+    // (parity with the buy() flow).
+    const restoreContext = (() => {
+      try {
+        const locales = Localization.getLocales?.() ?? [];
+        const l0 = locales[0] || {};
+        return {
+          country: (l0.regionCode || (Localization as any).region || "").toUpperCase() || null,
+          locale: l0.languageTag || (Localization as any).locale || null,
+          device_currency: (l0.currencyCode || (Localization as any).currency || "").toUpperCase() || null,
+        };
+      } catch {
+        return { country: null, locale: null, device_currency: null };
+      }
+    })();
     try {
       const deviceId = await getOrCreateDeviceId();
       const results = await restorePurchases();
       let restoredOne = false;
+      // Track each successfully-verified restored purchase as a
+      // `paywall_purchase_completed` event so Mixpanel counts match
+      // Play Console. Reinstalls / device-switches previously showed as
+      // a purchase in Play but a missing event in Mixpanel — this fixes
+      // the gap. `is_restore: true` lets you filter these out of your
+      // "new subscribers" funnel if needed.
       for (const r of results) {
         if (!r.ok || !r.productId || !r.purchaseToken) continue;
         try {
@@ -397,18 +418,60 @@ export default function PaywallScreen() {
             original_json: r.originalJson,
             signature: r.signature,
           });
-          if (v.verified || v.signature_verified) restoredOne = true;
+          if (v.verified || v.signature_verified) {
+            restoredOne = true;
+            // Reverse-lookup tier from productId (buy() has `selected` in
+            // scope; restore doesn't — the user picked nothing).
+            let restoredTier: TierKey = "monthly";
+            if (r.productId === TIER_TO_PRODUCT_ID.annual) restoredTier = "annual";
+            else if (r.productId === TIER_TO_PRODUCT_ID.lifetime) restoredTier = "lifetime";
+
+            const live = livePrices[r.productId];
+            const plan = plans.find((p) => p.tier === restoredTier);
+            let amountMajor = 0;
+            let priceMicros: number | null = null;
+            let currencyCode = (currency === "inr" ? "INR" : "USD");
+            if (live?.amountMicros && live.amountMicros > 0) {
+              amountMajor = live.amountMicros / 1_000_000;
+              priceMicros = live.amountMicros;
+              if (live.currency) currencyCode = live.currency.toUpperCase();
+            } else if (plan?.amount_minor && plan.amount_minor > 0) {
+              amountMajor = plan.amount_minor / 100;
+              priceMicros = plan.amount_minor * 10_000;
+            }
+            // NOTE: we do NOT fire mixpanel.charge() on restore — that
+            // would double-count revenue in Mixpanel Revenue Reports.
+            // Original charge was already recorded when the user first
+            // subscribed. We only fire the regular event so funnel counts
+            // stay accurate.
+            mixpanel.track("paywall_purchase_completed", {
+              tier: restoredTier,
+              product_id: r.productId,
+              amount: amountMajor,
+              price_micros: priceMicros,
+              currency: currencyCode,
+              verified: !!v.verified,
+              is_restore: true,   // ← key distinguisher
+              ...restoreContext,
+            });
+            mixpanel.peopleSet({
+              premium_tier: restoredTier,
+              premium_verified: !!v.verified,
+              premium_country: restoreContext.country,
+              premium_currency: currencyCode,
+            });
+          }
         } catch {}
       }
       if (restoredOne) {
-        analytics.logEvent("paywall_restore_success");
+        analytics.logEvent("paywall_restore_success", restoreContext);
         Alert.alert(
           "Purchase Restored",
           "Your IronLock premium is now active on this device.",
           [{ text: "Let's go", onPress: () => router.replace("/(tabs)") }],
         );
       } else {
-        analytics.logEvent("paywall_restore_none");
+        analytics.logEvent("paywall_restore_none", restoreContext);
         const firstErr = results.find((r) => !r.ok)?.error;
         Alert.alert(
           "No purchases to restore",
@@ -418,7 +481,7 @@ export default function PaywallScreen() {
       }
     } catch (e: any) {
       Alert.alert("Restore failed", e?.message || "Please try again.");
-      analytics.logEvent("paywall_restore_error");
+      analytics.logEvent("paywall_restore_error", restoreContext);
     } finally {
       setBusy(false);
       setBusyLabel("");
