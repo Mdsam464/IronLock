@@ -89,6 +89,16 @@ export default function AdminScreen() {
   // pull-to-refresh and post-broadcast refresh).
   const forceReloadRef = useRef<boolean>(false);
 
+  // Live "· 5s ago" label — ticks every 5s so the freshness indicator
+  // clearly advances even when the underlying numbers don't change.
+  // Prevents the "did the refresh even do anything?" confusion.
+  const [freshnessTick, setFreshnessTick] = useState(0);
+  useEffect(() => {
+    if (!lastRefreshed) return;
+    const id = setInterval(() => setFreshnessTick((n) => n + 1), 5000);
+    return () => clearInterval(id);
+  }, [lastRefreshed]);
+
   // ---- Load current config + verify admin -------------------------------
   const load = useCallback(async (opts?: { silent?: boolean; force?: boolean }) => {
     const silent = !!opts?.silent;
@@ -169,6 +179,12 @@ export default function AdminScreen() {
     try {
       const m = await api.adminBusinessMetrics(metricsCurrency);
       setMetrics(m);
+      // Update the freshness ticker so the "· just now" label re-arms.
+      // Without this the label stayed frozen at the initial load time and
+      // users thought the refresh button was doing nothing.
+      const now = Date.now();
+      lastRefreshedRef.current = now;
+      setLastRefreshed(now);
     } catch (e: any) {
       Alert.alert("Couldn't refresh metrics", e?.message || "Please try again.");
     } finally {
@@ -328,19 +344,12 @@ export default function AdminScreen() {
             </Text>
           </View>
 
-          {config.updated_by && (
-            <Text style={styles.metaLine}>
-              Last updated by {config.updated_by}
-              {config.updated_at ? ` · ${new Date(config.updated_at).toLocaleString()}` : ""}
-            </Text>
-          )}
-
           {/* ==== BUSINESS METRICS (Option B) ==== */}
           <View style={styles.metricsHeader}>
             <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, flex: 1 }}>
               <Text style={styles.sectionLabel}>BUSINESS METRICS</Text>
               {lastRefreshed ? (
-                <Text style={styles.freshnessLabel}>
+                <Text style={styles.freshnessLabel} key={freshnessTick}>
                   · {formatFreshness(Date.now() - lastRefreshed)}
                 </Text>
               ) : null}
@@ -362,12 +371,13 @@ export default function AdminScreen() {
                 onPress={refreshMetrics}
                 disabled={metricsBusy}
                 testID="admin-metrics-refresh"
+                hitSlop={8}
               >
-                <Ionicons
-                  name="refresh"
-                  size={20}
-                  color={metricsBusy ? colors.textTertiary : colors.brand}
-                />
+                {metricsBusy ? (
+                  <ActivityIndicator size="small" color={colors.brand} />
+                ) : (
+                  <Ionicons name="refresh" size={20} color={colors.brand} />
+                )}
               </Pressable>
             </View>
           </View>
@@ -464,6 +474,16 @@ export default function AdminScreen() {
 
           {/* ==== FORCE UPDATE (existing) ==== */}
           <Text style={styles.sectionLabel}>FORCE UPDATE</Text>
+          {config.updated_by ? (
+            <Text style={styles.metaLine} testID="admin-force-update-updated-line">
+              Config last saved by {config.updated_by}
+              {config.updated_at ? ` · ${new Date(config.updated_at).toLocaleString()}` : ""}
+            </Text>
+          ) : (
+            <Text style={styles.metaLine}>
+              No version-gate config saved yet.
+            </Text>
+          )}
 
           <PlatformBlock
             title="Android"
