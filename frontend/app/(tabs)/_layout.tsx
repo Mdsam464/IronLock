@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AppState } from "react-native";
+import { AppState, StyleSheet } from "react-native";
 
 import { colors } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
@@ -36,25 +36,30 @@ export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   usePremiumRefresher();
 
+  const ICON_SIZE = 26;
+
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
+        // Clean look: active tab tinted brand blue for a clear "you are here"
+        // signal; inactive tabs are pure black outlines on a white bar.
         tabBarActiveTintColor: colors.brand,
-        tabBarInactiveTintColor: colors.textTertiary,
+        tabBarInactiveTintColor: "#0F172A",
         tabBarStyle: {
-          backgroundColor: "#0A0A0A",
+          backgroundColor: "#FFFFFF",
           borderTopColor: colors.border,
-          borderTopWidth: 1,
-          height: 56 + insets.bottom,
+          borderTopWidth: StyleSheet.hairlineWidth,
+          height: 64 + insets.bottom,
           paddingBottom: insets.bottom,
-          paddingTop: 6,
+          paddingTop: 8,
         },
         tabBarLabelStyle: {
           fontSize: 10,
           fontWeight: "700",
-          letterSpacing: 1.5,
+          letterSpacing: 1.2,
           textTransform: "uppercase",
+          marginTop: 2,
         },
         sceneStyle: { backgroundColor: colors.bg },
       }}
@@ -64,7 +69,7 @@ export default function TabsLayout() {
         options={{
           title: "Vault",
           tabBarIcon: ({ color }) => (
-            <Ionicons name="lock-closed" size={20} color={color} />
+            <Ionicons name="lock-closed-outline" size={ICON_SIZE} color={color} />
           ),
         }}
       />
@@ -73,7 +78,7 @@ export default function TabsLayout() {
         options={{
           title: "Browser",
           tabBarIcon: ({ color }) => (
-            <Ionicons name="shield-checkmark" size={20} color={color} />
+            <Ionicons name="shield-checkmark-outline" size={ICON_SIZE} color={color} />
           ),
         }}
       />
@@ -82,7 +87,7 @@ export default function TabsLayout() {
         options={{
           title: "Focus",
           tabBarIcon: ({ color }) => (
-            <Ionicons name="bar-chart" size={20} color={color} />
+            <Ionicons name="bar-chart-outline" size={ICON_SIZE} color={color} />
           ),
         }}
       />
@@ -91,7 +96,7 @@ export default function TabsLayout() {
         options={{
           title: "Settings",
           tabBarIcon: ({ color }) => (
-            <Ionicons name="settings" size={20} color={color} />
+            <Ionicons name="settings-outline" size={ICON_SIZE} color={color} />
           ),
         }}
       />
