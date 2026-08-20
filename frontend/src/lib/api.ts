@@ -442,6 +442,21 @@ export const api = {
       ads_per_credit_hour: number;
       enforce_soft_lock: boolean;
     }>(`/lock/entitlements?device_id=${encodeURIComponent(device_id)}`),
+
+  // ---- User feedback / suggestions ----
+  submitFeedback: (payload: {
+    device_id: string;
+    category: "suggestion" | "bug" | "praise" | "other";
+    message: string;
+    contact_email?: string | null;
+    app_version?: string | null;
+    platform?: string | null;
+  }) =>
+    req<{ ok: boolean; id: string }>("/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
 };
 
 export type PushSettings = {

@@ -1094,6 +1094,100 @@ async def auth_logout(user: Dict[str, Any] = Depends(get_current_user)):
     return {"ok": True, "goodbye": user.get("email")}
 
 
+# =============================================================================
+# USER FEEDBACK / SUGGESTIONS
+# =============================================================================
+# Lightweight collector — write-only from the app, read via Admin dashboard.
+# One document per submission. NO auth required (guests can submit too), but
+# we DO stamp the anonymous device_id + optional user session for correlation.
+# =============================================================================
+_FEEDBACK_CATEGORIES = {"suggestion", "bug", "praise", "other"}
+_FEEDBACK_MIN_LEN = 4
+_FEEDBACK_MAX_LEN = 4000
+_FEEDBACK_COOLDOWN_SECONDS = 30   # per device — cheap flood protection
+
+
+class FeedbackIn(BaseModel):
+    device_id: str
+    category: str
+    message: str
+    contact_email: Optional[str] = None
+    app_version: Optional[str] = None
+    platform: Optional[str] = None
+
+
+@api_router.post("/feedback")
+async def submit_feedback(
+    body: FeedbackIn,
+    authorization: Optional[str] = Header(default=None),
+):
+    device_id = (body.device_id or "").strip()
+    if not device_id:
+        raise HTTPException(400, "device_id is required")
+
+    category = (body.category or "").strip().lower()
+    if category not in _FEEDBACK_CATEGORIES:
+        raise HTTPException(
+            400,
+            f"category must be one of {sorted(_FEEDBACK_CATEGORIES)}",
+        )
+
+    message = (body.message or "").strip()
+    if len(message) < _FEEDBACK_MIN_LEN:
+        raise HTTPException(400, "Please share a little more detail (min 4 chars)")
+    if len(message) > _FEEDBACK_MAX_LEN:
+        raise HTTPException(400, f"Message too long (max {_FEEDBACK_MAX_LEN} chars)")
+
+    contact_email = (body.contact_email or "").strip().lower() or None
+    if contact_email and (not _EMAIL_RE.match(contact_email) or len(contact_email) > 254):
+        raise HTTPException(400, "Invalid contact email")
+
+    now = utcnow()
+
+    # Cheap flood protection — one feedback per device per 30s.
+    last = await db.feedback.find_one(
+        {"device_id": device_id},
+        {"_id": 0, "created_at": 1},
+        sort=[("created_at", -1)],
+    )
+    if last and last.get("created_at"):
+        prev = last["created_at"]
+        if isinstance(prev, datetime) and prev.tzinfo is None:
+            prev = prev.replace(tzinfo=timezone.utc)
+        wait_left = _FEEDBACK_COOLDOWN_SECONDS - int((now - prev).total_seconds())
+        if wait_left > 0:
+            raise HTTPException(429, f"Slow down — try again in {wait_left}s")
+
+    # Attach the authenticated user if the caller happens to be signed in.
+    # Non-fatal on failure — anonymous submissions are still allowed.
+    user_ctx: Dict[str, Any] = {}
+    try:
+        maybe_user = await get_current_user_optional(authorization)
+        if maybe_user:
+            user_ctx = {
+                "user_id": maybe_user.get("id"),
+                "user_google_sub": maybe_user.get("google_sub"),
+                "user_email": maybe_user.get("email"),
+            }
+    except Exception:
+        pass
+
+    doc = {
+        "id": str(uuid.uuid4()),
+        "device_id": device_id,
+        "category": category,
+        "message": message,
+        "contact_email": contact_email,
+        "app_version": (body.app_version or "").strip() or None,
+        "platform": (body.platform or "").strip().lower() or None,
+        "status": "new",
+        "created_at": now,
+        **user_ctx,
+    }
+    await db.feedback.insert_one(doc)
+    return {"ok": True, "id": doc["id"]}
+
+
 @api_router.get("/server-time")
 async def server_time():
     """Authoritative server time — used by client for anti-cheat verification."""

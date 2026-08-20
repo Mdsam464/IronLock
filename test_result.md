@@ -170,3 +170,35 @@ Testing focus should be **backend endpoints + settings render logic**. Real-devi
 
 ### Action items
 None — feature works as designed and the Email OTP flow is production-ready from a backend standpoint.
+
+---
+
+## Iteration 17 — Feedback endpoint (POST /api/feedback)
+
+**Test file**: `/app/backend/tests/test_feedback.py`
+**JUnit XML**: `/app/test_reports/pytest/iter17_feedback.xml`
+**Result**: **9/9 PASS**
+
+| # | Case | Result |
+|---|------|--------|
+| 1 | Happy path — `{device_id:"test-fb-happy", category:"suggestion", message:"Please add dark mode", contact_email:"user@example.com", app_version:"1.0.0", platform:"android"}` → 200 `{ok:true, id:<uuid>}`; Mongo doc has all fields + `status="new"` + `created_at` (datetime) | PASS |
+| 2 | Invalid category `"spam"` → 400 with detail listing all four valid categories (`bug`, `other`, `praise`, `suggestion`) | PASS |
+| 3 | Empty `device_id` → 400 `"device_id is required"` | PASS |
+| 4 | Message `"hi"` (2 chars) → 400 min-length message | PASS |
+| 5 | Message 4001 chars → 400 max-length message | PASS |
+| 6 | `contact_email:"not-an-email"` → 400 `"Invalid contact email"` | PASS |
+| 7 | Same `device_id` twice within 30s → second call 429 with "slow down / try again" detail | PASS |
+| 8 | Two DIFFERENT `device_id`s within same 30s window → both 200 (cooldown is per-device) | PASS |
+| 9 | With Bearer JWT (minted from `IRONLOCK_JWT_SECRET`, user pre-seeded in Mongo) → feedback doc has `user_id`, `user_google_sub`, `user_email` populated | PASS |
+| 10 | Teardown — every inserted `feedback` doc + seeded users row deleted (verified via post-run count = 0) | PASS |
+
+### Notes
+- Tests track every `device_id` they submit under and delete matching `feedback` docs both after each test AND on module teardown. Also deletes the single test users row (`authuser@ironlock.dev`).
+- JWT for the auth-attachment test is minted locally using the real `IRONLOCK_JWT_SECRET` with `iss="ironlock"`, `aud="ironlock-app"`, `typ="user"` — matches `_decode_bearer()`'s enforcement.
+- No production data touched. Post-run Mongo scan: `feedback` docs matching `test-fb-*` = 0.
+
+### Minor observation (non-blocking)
+- `server.py` is now well over 4000 lines. Consider splitting into per-feature routers before more endpoints land. Not iter17-blocking.
+
+### Action items
+None — feature works exactly as specified.

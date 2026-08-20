@@ -566,13 +566,13 @@ export default function SettingsScreen() {
               style={styles.row}
               onPress={() => {
                 mixpanel.track("privacy_policy_row_tapped");
-                router.push("/ad-consent" as any);
+                router.push("/privacy-policy" as any);
               }}
               testID="privacy-policy-row"
             >
               <Ionicons name="document-text-outline" size={18} color={colors.textSecondary} />
               <View style={{ flex: 1 }}>
-                <Text style={styles.rowLabel}>Privacy &amp; ad policy</Text>
+                <Text style={styles.rowLabel}>Privacy policy</Text>
                 <Text style={styles.rowSub}>
                   What we collect, who we share it with, and how to opt out.
                 </Text>
@@ -732,6 +732,22 @@ export default function SettingsScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowLabel}>Rate IronLock</Text>
                 <Text style={styles.supportSub}>Enjoying the app? Leave us a review.</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+            </Pressable>
+            <View style={styles.divider} />
+            <Pressable
+              style={styles.row}
+              onPress={() => {
+                mixpanel.track("feedback_row_tapped");
+                router.push("/feedback" as any);
+              }}
+              testID="feedback-row"
+            >
+              <Ionicons name="bulb" size={18} color={colors.brand} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowLabel}>Suggestions &amp; feedback</Text>
+                <Text style={styles.supportSub}>Ideas, bugs, or just say hi.</Text>
               </View>
               <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
             </Pressable>
