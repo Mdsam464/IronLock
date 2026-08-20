@@ -16,7 +16,7 @@
 //       - Soft-nudge only
 //       - Clear/reset the gate (deactivate)
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -28,9 +28,11 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  RefreshControl,
+  AppState,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Stack, useRouter } from "expo-router";
+import { Stack, useRouter, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
 import { colors, typography, space, radii } from "@/src/lib/theme";
@@ -57,9 +59,18 @@ const EMPTY_CONFIG: FullConfig = {
   ios: { min_version: "1.0.0", latest_version: "1.0.0", update_url: null, message: null },
 };
 
+/** Format a "last updated" delta as "just now", "12s ago", "3m ago", etc. */
+function formatFreshness(deltaMs: number): string {
+  if (deltaMs < 3_000) return "just now";
+  if (deltaMs < 60_000) return `${Math.floor(deltaMs / 1000)}s ago`;
+  if (deltaMs < 3_600_000) return `${Math.floor(deltaMs / 60_000)}m ago`;
+  return `${Math.floor(deltaMs / 3_600_000)}h ago`;
+}
+
 export default function AdminScreen() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
@@ -69,10 +80,29 @@ export default function AdminScreen() {
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [metricsBusy, setMetricsBusy] = useState(false);
   const [metricsCurrency, setMetricsCurrency] = useState<"usd" | "inr">("usd");
+  // Track last successful refresh so we can show a "Updated Xs ago" label
+  // and so we can throttle focus-refreshes (avoid hammering the backend if
+  // the user rapidly toggles tabs).
+  const [lastRefreshed, setLastRefreshed] = useState<number | null>(null);
+  const lastRefreshedRef = useRef<number>(0);
+  // Bump this to force `load()` to skip its throttle (used by manual
+  // pull-to-refresh and post-broadcast refresh).
+  const forceReloadRef = useRef<boolean>(false);
 
   // ---- Load current config + verify admin -------------------------------
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (opts?: { silent?: boolean; force?: boolean }) => {
+    const silent = !!opts?.silent;
+    const force = !!opts?.force || forceReloadRef.current;
+    forceReloadRef.current = false;
+
+    // Focus-refresh throttle: don't re-fetch if we successfully loaded
+    // less than 10 seconds ago (prevents thrash when the user quickly
+    // switches tabs). Manual pull-to-refresh bypasses via `force: true`.
+    if (!force && lastRefreshedRef.current && Date.now() - lastRefreshedRef.current < 10_000) {
+      return;
+    }
+
+    if (!silent) setLoading(true);
     try {
       const who = await api.adminWhoami();
       setAuthorized(who.is_admin);
@@ -84,15 +114,54 @@ export default function AdminScreen() {
       ]);
       setConfig(cfg);
       setMetrics(m);
+      const now = Date.now();
+      lastRefreshedRef.current = now;
+      setLastRefreshed(now);
     } catch (e: any) {
-      setAuthorized(false);
-      Alert.alert("Not authorized", e?.message || "Only admins can access this screen.");
+      // Only surface an alert on the initial mount — silent refreshes
+      // (focus / pull-to-refresh) should fail quietly so the UI doesn't
+      // spam the admin every time they open the tab on flaky wifi.
+      if (!silent) {
+        setAuthorized(false);
+        Alert.alert("Not authorized", e?.message || "Only admins can access this screen.");
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [metricsCurrency]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Re-fetch every time the screen regains focus (returning from another
+  // tab, deep-link, back navigation). This is the fix for "data is stale
+  // after reopening the dashboard".
+  useFocusEffect(
+    useCallback(() => {
+      void load({ silent: true });
+    }, [load]),
+  );
+
+  // Also re-fetch when the app comes back to the foreground — covers the
+  // case where the admin puts the phone down for 20 minutes and then
+  // returns. Uses the same throttle so rapid background/foreground swaps
+  // (e.g. notification tray) don't hammer the backend.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void load({ silent: true });
+    });
+    return () => sub.remove();
+  }, [load]);
+
+  // Pull-to-refresh handler. Always forces a fetch (bypasses the 10s
+  // throttle) since the user is explicitly asking for fresh data.
+  const onPullRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await load({ silent: true, force: true });
+    } finally {
+      setRefreshing(false);
+    }
+  }, [load]);
 
   // Refresh just the metrics without re-loading the whole screen.
   const refreshMetrics = useCallback(async () => {
@@ -241,6 +310,16 @@ export default function AdminScreen() {
           style={{ flex: 1 }}
           contentContainerStyle={styles.body}
           keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onPullRefresh}
+              tintColor={colors.brand}
+              colors={[colors.brand]}
+              title="Refreshing metrics…"
+              titleColor={colors.textSecondary}
+            />
+          }
         >
           <View style={styles.banner}>
             <Ionicons name="shield-checkmark" size={16} color={colors.brand} />
@@ -258,7 +337,14 @@ export default function AdminScreen() {
 
           {/* ==== BUSINESS METRICS (Option B) ==== */}
           <View style={styles.metricsHeader}>
-            <Text style={styles.sectionLabel}>BUSINESS METRICS</Text>
+            <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, flex: 1 }}>
+              <Text style={styles.sectionLabel}>BUSINESS METRICS</Text>
+              {lastRefreshed ? (
+                <Text style={styles.freshnessLabel}>
+                  · {formatFreshness(Date.now() - lastRefreshed)}
+                </Text>
+              ) : null}
+            </View>
             <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
               <Pressable
                 onPress={() => setMetricsCurrency("usd")}
@@ -668,6 +754,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginTop: space.md,
     marginBottom: space.sm,
+  },
+  freshnessLabel: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    fontWeight: "500",
   },
   currencyPill: {
     paddingHorizontal: 10,
