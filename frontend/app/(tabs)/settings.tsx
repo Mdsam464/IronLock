@@ -276,6 +276,19 @@ export default function SettingsScreen() {
                 </View>
                 <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
               </Pressable>
+              <View style={styles.divider} />
+              <Pressable
+                style={styles.row}
+                onPress={() => router.push("/ad-diagnostics" as any)}
+                testID="owner-ad-diagnostics-button"
+              >
+                <Ionicons name="megaphone-outline" size={20} color={colors.brand} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rowLabel}>AdMob Diagnostics</Text>
+                  <Text style={styles.rowSub}>Register test devices · Live event log · Force test ads</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+              </Pressable>
             </View>
           </View>
         )}
@@ -283,13 +296,13 @@ export default function SettingsScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>LOCK CONFIGURATION</Text>
           <View style={styles.card}>
-            <Row icon="ban" label="Blocklist" onPress={() => router.push("/blocklist" as any)} testID="settings-blocklist" />
+            <Row icon="ban-outline" label="Blocklist" onPress={() => router.push("/blocklist" as any)} testID="settings-blocklist" />
             <View style={styles.divider} />
-            <Row icon="checkmark-circle" label="Whitelist (3 apps)" onPress={() => router.push("/whitelist" as any)} testID="settings-whitelist" />
+            <Row icon="checkmark-circle-outline" label="Whitelist (3 apps)" onPress={() => router.push("/whitelist" as any)} testID="settings-whitelist" />
             <View style={styles.divider} />
-            <Row icon="shield-checkmark" label="Permissions center" onPress={() => router.push("/(onboarding)/permissions" as any)} testID="settings-permissions" />
+            <Row icon="shield-checkmark-outline" label="Permissions center" onPress={() => router.push("/(onboarding)/permissions" as any)} testID="settings-permissions" />
             <View style={styles.divider} />
-            <Row icon="eye" label="Preview lock screen" onPress={() => router.push("/lock-preview" as any)} testID="settings-preview" />
+            <Row icon="eye-outline" label="Preview lock screen" onPress={() => router.push("/lock-preview" as any)} testID="settings-preview" />
           </View>
         </View>
 

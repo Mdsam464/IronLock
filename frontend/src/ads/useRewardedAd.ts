@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { addBreadcrumb } from "@/src/lib/crash-reporter";
 import { initializeAds } from "./bootstrap";
+import { forceTestAdsSync, recordEvent } from "./diagnostics";
 
 // PRODUCTION Rewarded ad unit — provided by the app owner. Note the `/`
 // separator (App IDs use `~`, Ad Unit IDs use `/`).
@@ -35,9 +36,12 @@ function loadSdk(): any | null {
 }
 
 function pickAdUnitId(sdk: any): string {
-  // Use Google's stable test unit in __DEV__ / expo-go / non-signed builds.
+  // Use Google's stable test unit in __DEV__ / expo-go / non-signed builds
+  // OR when QA has flipped the "Force test ads" toggle in Ad diagnostics.
   // TestIds.REWARDED = ca-app-pub-3940256099942544/5224354917
-  if (__DEV__ || !PRODUCTION_REWARDED_UNIT) return sdk.TestIds.REWARDED;
+  if (__DEV__ || !PRODUCTION_REWARDED_UNIT || forceTestAdsSync()) {
+    return sdk.TestIds.REWARDED;
+  }
   return PRODUCTION_REWARDED_UNIT;
 }
 
@@ -93,11 +97,13 @@ export function useRewardedAd(): UseRewardedAdResult {
         setLoaded(true);
         setLoading(false);
         addBreadcrumb("rewarded loaded");
+        recordEvent("preload_loaded");
       });
       const offError = ad.addAdEventListener(AdEventType.ERROR, (err: any) => {
         setLoaded(false);
         setLoading(false);
         addBreadcrumb(`rewarded load error: ${String(err?.message || err).slice(0, 60)}`);
+        recordEvent("preload_error", String(err?.message || err).slice(0, 120));
       });
       // Track cleanup handles on the ad so we can dispose later.
       (ad as any)._offLoaded = offLoaded;
@@ -152,9 +158,11 @@ export function useRewardedAd(): UseRewardedAdResult {
       const offEarned = claimedAd.addAdEventListener(RewardedAdEventType.EARNED_REWARD, () => {
         earned = true;
         addBreadcrumb("rewarded earned");
+        recordEvent("show_earned");
       });
       const offClosed = claimedAd.addAdEventListener(AdEventType.CLOSED, () => {
         addBreadcrumb(`rewarded closed earned=${earned}`);
+        recordEvent("show_closed", `earned=${earned}`);
         try { offEarned(); offClosed(); offError(); offLoaded(); } catch { /* noop */ }
         cleanup();
         // Re-load the next preload ad in the background.
@@ -163,6 +171,7 @@ export function useRewardedAd(): UseRewardedAdResult {
       });
       const offError = claimedAd.addAdEventListener(AdEventType.ERROR, (err: any) => {
         addBreadcrumb(`rewarded show error: ${String(err?.message || err).slice(0, 60)}`);
+        recordEvent("show_error", String(err?.message || err).slice(0, 120));
         try { offEarned(); offClosed(); offError(); offLoaded(); } catch { /* noop */ }
         cleanup();
         setTimeout(() => { void preload(); }, 500);
