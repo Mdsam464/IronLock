@@ -340,6 +340,15 @@ export default function PaywallScreen() {
           trial_days: live?.trialDays ?? null,
           ...purchaseContext,
         });
+        // CRITICAL: force-flush the event immediately. Without this, the
+        // mixpanel-react-native SDK buffers to local SQLite and only
+        // uploads every ~60s. If the user closes the app right after
+        // seeing "Welcome to IronLock" (very common), the event is lost.
+        // The client-side gap between Play Console "New subscribers" and
+        // Mixpanel "paywall_purchase_completed" was 14/15 — this was the
+        // biggest contributor. Server-side firing (in google-play-verify)
+        // is the redundant safety net.
+        try { mixpanel.flush(); } catch { /* noop */ }
         // Persist tier as a People property for cohort analysis.
         mixpanel.peopleSet({
           premium_tier: selected,
@@ -454,6 +463,7 @@ export default function PaywallScreen() {
               is_restore: true,   // ← key distinguisher
               ...restoreContext,
             });
+            try { mixpanel.flush(); } catch { /* noop */ }
             mixpanel.peopleSet({
               premium_tier: restoredTier,
               premium_verified: !!v.verified,

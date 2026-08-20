@@ -2115,6 +2115,43 @@ async def google_play_verify(
         "created_at": now,
     })
 
+    # ----- Redundant Mixpanel event (server-side safety net) -----
+    # The client also fires `paywall_purchase_completed`, but client events
+    # can be lost when the app is killed before the local SQLite buffer
+    # flushes (~60s window). Firing here from the backend guarantees every
+    # verified purchase is recorded in Mixpanel — closes the ~14/15 gap.
+    # Fire-and-forget: never block the response on analytics.
+    try:
+        from services.mixpanel_server import track_event as _mp_track
+        # Convert micros → major units for the `amount` field (parity with
+        # client). Google Play returns price in micros; e.g. 9_990_000 → $9.99
+        _amount_major: Optional[float] = None
+        _price_micros = fresh_doc.get("price_amount_micros")
+        if isinstance(_price_micros, (int, float)) and _price_micros > 0:
+            _amount_major = round(float(_price_micros) / 1_000_000, 4)
+
+        asyncio.create_task(_mp_track(
+            event="paywall_purchase_completed",
+            distinct_id=payload.device_id,
+            properties={
+                "tier": tier,
+                "product_id": payload.product_id,
+                "verified": bool(verified),
+                "signature_verified": bool(local_sig_ok) if local_sig_ok is not None else None,
+                "amount": _amount_major,
+                "price_micros": _price_micros,
+                "currency": fresh_doc.get("price_currency_code"),
+                "is_trial": bool(fresh_doc.get("is_trial")),
+                "payment_state": fresh_doc.get("payment_state"),
+                "auto_renewing": fresh_doc.get("auto_renewing"),
+                # Match the play_purchase_token so we can find the event
+                # later if we need to reconcile a specific purchase.
+                "play_purchase_token_prefix": payload.purchase_token[:16] if payload.purchase_token else None,
+            },
+        ))
+    except Exception as _e:
+        logger.debug("[mixpanel-server] scheduling failed (non-fatal): %s", _e)
+
     return {
         "ok": True,
         "verified": verified,

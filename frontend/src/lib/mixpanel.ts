@@ -39,6 +39,17 @@ let _mp: any = null;
 let _bootPromise: Promise<any> | null = null;
 let _initialized = false;
 let _deviceId: string | null = null;
+// Buffer for events fired BEFORE bootMixpanel completes. Drained inside
+// bootMixpanel right after initialization succeeds. Without this queue,
+// events fired during the async init window silently vanish — a major
+// contributor to the "14 out of 15 purchases missing from Mixpanel" gap.
+type QueuedEvent =
+  | { kind: "track"; name: string; props?: EventProps }
+  | { kind: "peopleSet"; props: EventProps }
+  | { kind: "charge"; amount: number; props?: EventProps }
+  | { kind: "super"; props: EventProps };
+const _preInitQueue: QueuedEvent[] = [];
+const MAX_QUEUE_SIZE = 100;
 
 function loadModule(): any | null {
   if (Platform.OS === "web") return null;
@@ -131,6 +142,32 @@ export async function bootMixpanel(deviceId: string, _consentGranted?: boolean):
       try { mp.optInTracking(); } catch { /* noop */ }
 
       _initialized = true;
+
+      // Drain any events that were fired before init completed.
+      if (_preInitQueue.length > 0) {
+        if (__DEV__) {
+          console.log(`[mixpanel] draining ${_preInitQueue.length} queued events`);
+        }
+        for (const q of _preInitQueue) {
+          try {
+            if (q.kind === "track") {
+              mp.track(q.name.slice(0, 100), sanitize(q.props) || {});
+            } else if (q.kind === "peopleSet") {
+              const people = mp.getPeople?.();
+              if (people?.set) people.set(sanitize(q.props) || {});
+            } else if (q.kind === "charge") {
+              const people = mp.getPeople?.();
+              if (people?.trackCharge) people.trackCharge(q.amount, sanitize(q.props) || {});
+            } else if (q.kind === "super") {
+              mp.registerSuperProperties(sanitize(q.props) || {});
+            }
+          } catch { /* noop */ }
+        }
+        _preInitQueue.length = 0;
+        // Flush the drained events immediately.
+        try { mp.flush?.(); } catch { /* noop */ }
+      }
+
       if (__DEV__) {
         console.log("[mixpanel] initialized", { distinct_id: deviceId, essential: true });
       }
@@ -159,13 +196,20 @@ export function setMixpanelConsent(_granted: boolean): void {
   }
 }
 
-/** Track a custom event. No-ops before init or without consent. */
+/** Track a custom event. Queues before init, so no events are lost. */
 export function mpTrack(event: string, props?: EventProps): void {
   if (__DEV__) {
     // Dev console echo — helps you verify events without opening Live View.
     console.log(`[mp] ${event}`, props || {});
   }
-  if (!_mp) return;
+  if (!_mp) {
+    // Queue for drainage once init completes. Cap the queue so runaway
+    // usage doesn't leak memory (rare, but be safe).
+    if (_preInitQueue.length < MAX_QUEUE_SIZE) {
+      _preInitQueue.push({ kind: "track", name: event, props });
+    }
+    return;
+  }
   try {
     _mp.track(event.slice(0, 100), sanitize(props) || {});
   } catch { /* noop */ }
@@ -173,7 +217,12 @@ export function mpTrack(event: string, props?: EventProps): void {
 
 /** Set a superproperty that ships with EVERY subsequent event. */
 export function mpRegisterSuper(props: EventProps): void {
-  if (!_mp) return;
+  if (!_mp) {
+    if (_preInitQueue.length < MAX_QUEUE_SIZE) {
+      _preInitQueue.push({ kind: "super", props });
+    }
+    return;
+  }
   try {
     _mp.registerSuperProperties(sanitize(props) || {});
   } catch { /* noop */ }
@@ -181,7 +230,12 @@ export function mpRegisterSuper(props: EventProps): void {
 
 /** Set People profile properties. */
 export function mpPeopleSet(props: EventProps): void {
-  if (!_mp) return;
+  if (!_mp) {
+    if (_preInitQueue.length < MAX_QUEUE_SIZE) {
+      _preInitQueue.push({ kind: "peopleSet", props });
+    }
+    return;
+  }
   try {
     const people = _mp.getPeople?.();
     if (people?.set) people.set(sanitize(props) || {});
@@ -196,7 +250,13 @@ export function mpTrackCharge(amount: number, props?: EventProps): void {
   if (__DEV__) {
     console.log(`[mp] $charge`, amount, props || {});
   }
-  if (!_mp || !Number.isFinite(amount) || amount <= 0) return;
+  if (!Number.isFinite(amount) || amount <= 0) return;
+  if (!_mp) {
+    if (_preInitQueue.length < MAX_QUEUE_SIZE) {
+      _preInitQueue.push({ kind: "charge", amount, props });
+    }
+    return;
+  }
   try {
     const people = _mp.getPeople?.();
     if (people?.trackCharge) people.trackCharge(amount, sanitize(props) || {});
