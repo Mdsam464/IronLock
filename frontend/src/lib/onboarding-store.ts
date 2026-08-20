@@ -3,6 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useEffect, useState } from "react";
 
 const KEY = "ironlock.onboarding.v2";
+const SIGNUP_SEEN_KEY = "ironlock.signup_seen.v1";
 
 export type FocusGoal = "school" | "work" | "me" | "family";
 
@@ -85,6 +86,20 @@ export async function skipToPaywall(
 
 export async function resetOnboarding(): Promise<void> {
   await AsyncStorage.removeItem(KEY);
+  await AsyncStorage.removeItem(SIGNUP_SEEN_KEY);
+}
+
+// -- Signup gate ---------------------------------------------------------
+// The skippable Signup screen shows once per install (or until reset).
+// `markSignupSeen()` flips the flag whether the user signs in, taps Skip,
+// or backs out — we don't want to badger them on every cold-start.
+export async function markSignupSeen(): Promise<void> {
+  try { await AsyncStorage.setItem(SIGNUP_SEEN_KEY, "1"); } catch { /* noop */ }
+}
+
+export async function hasSignupBeenSeen(): Promise<boolean> {
+  try { return (await AsyncStorage.getItem(SIGNUP_SEEN_KEY)) === "1"; }
+  catch { return false; }
 }
 
 // Convenience React hook.

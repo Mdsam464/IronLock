@@ -131,3 +131,42 @@
 Testing focus should be **backend endpoints + settings render logic**. Real-device Google Sign-In cannot be exercised on preview, so please use JWT minting for admin flows.
 
 #====================================================================================================
+---
+
+## Iteration 16 — Email OTP Authentication (backend)
+
+**Task:** Test new email OTP sign-in endpoints (`POST /api/auth/email/request-otp` and `/verify-otp`) plus device-merge and non-regression on `/auth/google` + `/auth/me`.
+
+**Test file:** `/app/backend/tests/test_email_otp_auth.py`
+**JUnit report:** `/app/test_reports/pytest/iter16_email_otp.xml`
+**Result:** **12/12 passing** against live preview URL.
+
+### Verified flows
+
+| # | Flow | Result |
+|---|------|--------|
+| 1 | `request-otp` happy path — 200 with `{ok, email, expires_in=600, cooldown_sec=60}`; inserts `email_otps` doc with `otp_hash`, `expires_at`, `attempts=0`, `last_sent_at` | PASS |
+| 2 | `request-otp` invalid email ("not-an-email") → 400 "Please enter a valid email address" | PASS |
+| 3 | `request-otp` two rapid requests → second returns 429 "Please wait Xs..." | PASS |
+| 4 | `verify-otp` no active code → 400 "No active code for this email..." | PASS |
+| 5 | `verify-otp` malformed OTP ("12") → 400 "Enter the 6-digit code" | PASS |
+| 6 | `verify-otp` wrong OTP decrements — "4/3/2/1/0 attempts left", 6th → 429 "Too many failed attempts. Request a new code." and doc deleted | PASS |
+| 7 | Happy path (`email=happy@ironlock.dev`, seeded OTP via pymongo) → 200 with `access_token`, `token_type=bearer`, `user.google_sub="email:happy@ironlock.dev"`, `auth_provider="email"`, `migration` dict; OTP doc deleted | PASS |
+| 8 | JWT sanity — `GET /api/auth/me` with Bearer → 200 with `email`, `google_sub`, `auth_provider="email"` | PASS |
+| 9 | Device merge — pre-registered `test-happy-device` gets `google_sub="email:happy@ironlock.dev"` and `linked_at` after verify | PASS |
+| 10 | Idempotency — second happy-path with fresh OTP for same email returns SAME `user_id`, no duplicate users doc | PASS |
+| 11 | `/auth/google` still rejects invalid ID tokens with 401 (schema/shape unchanged) | PASS |
+| 12 | `/auth/me` without Bearer → 401 | PASS |
+
+### Notes
+- **Real Emergent Resend transport was exercised** using `delivered@resend.dev` (Resend's sink address). Resend rejects fabricated domains like `@ironlock.dev` with 422 "Undeliverable recipient" and the backend correctly bubbles that up as 502. This is expected/documented behaviour — not a bug.
+- For deterministic OTP verification we injected the OTP directly into Mongo with `otp_hash = sha256("{otp}|{email}|{IRONLOCK_JWT_SECRET}")` — matches the server's `_hash_otp()` exactly.
+- Users of the new email flow are stored with the namespaced sub `google_sub = "email:<lowercase_email>"` on the `users` collection AND on migrated docs (devices/premium_users/lock_sessions/focus_stats). This is intentional per the code comments and preserves the google_sub-keyed queries elsewhere in the codebase.
+
+### Minor code-review observations (non-blocking)
+- `server.py:630` — the local `doc = {**doc, ...}` mutation on hourly-window rollover is dead code; the actual reset is already applied via the `$set` payload below. Suggest cleaning up for clarity.
+- `verify-otp` deletes the OTP doc **before** issuing the JWT. If the users upsert throws mid-flight the OTP is lost, but the client can just request another. Acceptable given single-use semantics.
+- All test data is cleaned up in fixture teardown; no state leaks between runs.
+
+### Action items
+None — feature works as designed and the Email OTP flow is production-ready from a backend standpoint.

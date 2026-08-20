@@ -345,6 +345,16 @@ export default function SettingsScreen() {
                   <Ionicons name="logo-google" size={18} color="#EA4335" />
                   <Text style={styles.googleBtnText}>Continue with Google</Text>
                 </Pressable>
+                <Pressable
+                  style={[styles.smallBtn, { alignSelf: "stretch", backgroundColor: colors.brandDim }]}
+                  onPress={() => router.push("/signup")}
+                  testID="email-signin-button"
+                >
+                  <Ionicons name="mail-outline" size={14} color={colors.brand} />
+                  <Text style={[styles.smallBtnText, { color: colors.brand, marginLeft: 6 }]}>
+                    OR SIGN IN WITH EMAIL
+                  </Text>
+                </Pressable>
                 {Platform.OS === "web" && (
                   <Text style={styles.captionMono}>
                     Google Sign-In requires a native Android build. Use the Publish button to test it on your device.

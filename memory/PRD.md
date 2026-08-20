@@ -77,6 +77,19 @@ only activate in the production Android build.
 - Pop-ups are converted to same-tab navigations so the URL interceptor catches them
 - Pure client-side filter (no backend round trip); curated domain set in `src/lib/url-filter.ts`
 
+### 10. Skippable Signup + Email OTP (added 2026-06)
+- After the last onboarding step the user lands on `/signup` (skippable).
+  Skip = continue as guest with the anonymous device_id; guest lock limits still apply.
+- Two providers, no third-party silos: **Google Sign-In** (native only, Android)
+  and **Email + 6-digit OTP** (works everywhere via Emergent Resend).
+- OTP: 10-min TTL, 60s cooldown between requests, max 5/hour, 5-attempt cap.
+- Email users are stored in `users` with `google_sub = "email:<lowercase_email>"`
+  and `auth_provider = "email"`. Same JWT + `_migrate_device_to_user` merge as Google.
+- Also reachable from Settings → "Or sign in with email" so returning guests can
+  claim their data at any time.
+- White background + IronLock-blue (`#2E7CF6`) buttons; strictly no Facebook / Apple.
+
+
 ## Tech Stack
 - **Frontend:** Expo SDK 54, expo-router, React Native 0.81, react-native-reanimated
 - **Backend:** FastAPI, Motor (async MongoDB)

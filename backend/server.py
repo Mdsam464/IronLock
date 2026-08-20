@@ -26,6 +26,9 @@ from emergentintegrations.llm.chat import LlmChat, UserMessage
 # the module sets `is_available()=False` and every send silently no-ops.
 from services import push as push_service
 
+# Email OTP (Emergent-managed Resend). Only used by /auth/email/*.
+from services.email_otp import send_login_otp as _send_login_otp
+
 # -------- Setup --------
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
@@ -532,6 +535,238 @@ async def auth_google(body: GoogleAuthIn):
     }
 
 
+# =============================================================================
+# EMAIL OTP SIGN-IN (Emergent Resend)
+# =============================================================================
+# Flow:
+#   1. App POSTs {email, device_id?} to /api/auth/email/request-otp
+#   2. We rate-limit (60s cooldown per email, max 5 requests / hour),
+#      generate a fresh 6-digit code, HASH it, store {email, otp_hash,
+#      expires_at, attempts} in `email_otps` (single active doc per email).
+#   3. Email is sent through the Emergent Resend proxy via services/email_otp.py
+#      (all G1-G4 guardrails enforced there).
+#   4. App POSTs {email, otp, device_id?} to /api/auth/email/verify-otp
+#   5. We verify hash + expiry + attempt count, upsert users doc keyed by
+#      `email_sub` = "email:<lowercase_email>", migrate anonymous device
+#      data to that user_sub, issue our HS256 session JWT (30 days).
+#
+# NOTE ON USER_SUB: For email-only users we store `google_sub = "email:<email>"`
+# on the users doc AND on migrated collection docs. This keeps the codebase's
+# existing google_sub-keyed queries (users, premium_users, devices, etc.)
+# working unchanged. Google subs are all-digit strings; the "email:" prefix
+# is a safe namespace collision-free marker.
+# =============================================================================
+import hashlib as _hashlib
+import secrets as _secrets
+import re as _re
+
+# Timing knobs — safe defaults, tunable via env if we hit abuse.
+_OTP_TTL_SECONDS = 10 * 60          # 10 minutes
+_OTP_COOLDOWN_SECONDS = 60           # anti-abuse: wait 60s between requests
+_OTP_MAX_REQUESTS_PER_HOUR = 5       # per email
+_OTP_MAX_ATTEMPTS = 5                # per issued OTP
+
+_EMAIL_RE = _re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _normalize_email(raw: str) -> str:
+    """Lowercase + trim. Downstream email_sub is deterministic so users can
+    sign in from any device with the same email string."""
+    return (raw or "").strip().lower()
+
+
+def _email_sub(email_norm: str) -> str:
+    """Namespaced subject for email-only users. Kept short and stable."""
+    return f"email:{email_norm}"
+
+
+def _hash_otp(otp_code: str, email_norm: str) -> str:
+    """SHA-256(otp | email | server_secret). We never store the raw OTP."""
+    salt = IRONLOCK_JWT_SECRET or "ironlock-otp-salt"
+    return _hashlib.sha256(f"{otp_code}|{email_norm}|{salt}".encode()).hexdigest()
+
+
+class EmailOtpRequestIn(BaseModel):
+    email: str
+    device_id: Optional[str] = None
+
+
+class EmailOtpVerifyIn(BaseModel):
+    email: str
+    otp: str
+    device_id: Optional[str] = None
+
+
+@api_router.post("/auth/email/request-otp")
+async def auth_email_request_otp(body: EmailOtpRequestIn):
+    email = _normalize_email(body.email)
+    if not _EMAIL_RE.match(email) or len(email) > 254:
+        raise HTTPException(400, "Please enter a valid email address")
+    if not IRONLOCK_JWT_SECRET or IRONLOCK_JWT_SECRET.startswith("change-me"):
+        raise HTTPException(500, "IRONLOCK_JWT_SECRET not configured on server")
+
+    now = utcnow()
+    doc = await db.email_otps.find_one({"email": email}, {"_id": 0})
+
+    # 60s cooldown between requests (soft-limit abuse).
+    if doc and doc.get("last_sent_at"):
+        last = doc["last_sent_at"]
+        if isinstance(last, datetime) and last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        cooldown_left = _OTP_COOLDOWN_SECONDS - int((now - last).total_seconds())
+        if cooldown_left > 0:
+            raise HTTPException(429, f"Please wait {cooldown_left}s before requesting a new code")
+
+    # Sliding hourly cap.
+    if doc and (doc.get("hourly_window_started_at") or None):
+        hstart = doc["hourly_window_started_at"]
+        if isinstance(hstart, datetime) and hstart.tzinfo is None:
+            hstart = hstart.replace(tzinfo=timezone.utc)
+        if (now - hstart) < timedelta(hours=1):
+            if int(doc.get("hourly_sent", 0)) >= _OTP_MAX_REQUESTS_PER_HOUR:
+                raise HTTPException(429, "Too many codes sent. Try again in 1 hour.")
+        else:
+            # window has rolled over
+            doc = {**doc, "hourly_window_started_at": now, "hourly_sent": 0}
+
+    # Fresh 6-digit code (secrets.randbelow avoids modulo bias).
+    otp_code = f"{_secrets.randbelow(1_000_000):06d}"
+    otp_hash = _hash_otp(otp_code, email)
+
+    hourly_started = doc.get("hourly_window_started_at") if doc else None
+    if not hourly_started:
+        hourly_started = now
+    hourly_sent = int(doc.get("hourly_sent", 0)) + 1 if doc else 1
+
+    await db.email_otps.update_one(
+        {"email": email},
+        {"$set": {
+            "email": email,
+            "otp_hash": otp_hash,
+            "expires_at": now + timedelta(seconds=_OTP_TTL_SECONDS),
+            "attempts": 0,
+            "last_sent_at": now,
+            "hourly_window_started_at": hourly_started,
+            "hourly_sent": hourly_sent,
+            "device_id_hint": body.device_id,
+            "updated_at": now,
+        }, "$setOnInsert": {"created_at": now}},
+        upsert=True,
+    )
+
+    # Send via Emergent Resend. If EMERGENT_EMAIL_KEY is unset this silently
+    # returns None (dev preview) — the OTP is still valid in Mongo.
+    try:
+        await _send_login_otp(email, otp_code)
+    except HTTPException:
+        # Bubble up transport failures so the client can retry cleanly.
+        raise
+    except Exception as e:
+        logger.error("[otp] send failed: %s", e)
+        raise HTTPException(502, "Failed to send verification code. Please try again.")
+
+    return {
+        "ok": True,
+        "email": email,
+        "expires_in": _OTP_TTL_SECONDS,
+        "cooldown_sec": _OTP_COOLDOWN_SECONDS,
+    }
+
+
+@api_router.post("/auth/email/verify-otp")
+async def auth_email_verify_otp(body: EmailOtpVerifyIn):
+    email = _normalize_email(body.email)
+    if not _EMAIL_RE.match(email):
+        raise HTTPException(400, "Invalid email")
+    otp_code = (body.otp or "").strip()
+    if not otp_code.isdigit() or len(otp_code) != 6:
+        raise HTTPException(400, "Enter the 6-digit code")
+    if not IRONLOCK_JWT_SECRET or IRONLOCK_JWT_SECRET.startswith("change-me"):
+        raise HTTPException(500, "IRONLOCK_JWT_SECRET not configured on server")
+
+    doc = await db.email_otps.find_one({"email": email})
+    if not doc:
+        raise HTTPException(400, "No active code for this email. Request a new one.")
+
+    # Attempts cap (defense against brute-force).
+    attempts = int(doc.get("attempts", 0))
+    if attempts >= _OTP_MAX_ATTEMPTS:
+        await db.email_otps.delete_one({"email": email})
+        raise HTTPException(429, "Too many failed attempts. Request a new code.")
+
+    # Expiry.
+    exp = doc.get("expires_at")
+    if isinstance(exp, datetime) and exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if not exp or exp < utcnow():
+        await db.email_otps.delete_one({"email": email})
+        raise HTTPException(400, "This code has expired. Request a new one.")
+
+    if _hash_otp(otp_code, email) != doc.get("otp_hash"):
+        await db.email_otps.update_one({"email": email}, {"$inc": {"attempts": 1}})
+        remaining = max(0, _OTP_MAX_ATTEMPTS - (attempts + 1))
+        raise HTTPException(400, f"Incorrect code. {remaining} attempts left.")
+
+    # Success — burn the OTP so it can never be replayed.
+    await db.email_otps.delete_one({"email": email})
+
+    now = utcnow()
+    user_sub = _email_sub(email)
+
+    # Upsert users doc. If the same email had earlier linked via
+    # /account/link → we may already have a users row; we keep its id.
+    existing = await db.users.find_one({"google_sub": user_sub}, {"_id": 0})
+    if existing:
+        await db.users.update_one(
+            {"google_sub": user_sub},
+            {"$set": {
+                "email": email,
+                "last_login_at": now,
+                "updated_at": now,
+                "auth_provider": "email",
+            },
+             "$addToSet": {"device_ids": body.device_id} if body.device_id else {}},
+        )
+        user_id = existing["id"]
+    else:
+        user_id = str(uuid.uuid4())
+        await db.users.insert_one({
+            "id": user_id,
+            "google_sub": user_sub,
+            "auth_provider": "email",
+            "email": email,
+            "name": None,
+            "picture": None,
+            "device_ids": [body.device_id] if body.device_id else [],
+            "created_at": now,
+            "updated_at": now,
+            "last_login_at": now,
+        })
+
+    # Merge anonymous device data (idempotent).
+    migration_summary: Dict[str, int] = {}
+    if body.device_id:
+        migration_summary = await _migrate_device_to_user(body.device_id, user_sub)
+
+    session_token = _issue_session_jwt(user_sub, user_id)
+
+    return {
+        "access_token": session_token,
+        "token_type": "bearer",
+        "user": {
+            "id": user_id,
+            "google_sub": user_sub,
+            "email": email,
+            "name": None,
+            "picture": None,
+            "auth_provider": "email",
+        },
+        "migration": migration_summary,
+    }
+
+
+
+
 # -------- Auth dependency (for protected endpoints) --------
 async def get_current_user_optional(
     authorization: Optional[str] = Header(default=None),
@@ -846,6 +1081,9 @@ async def auth_me(user: Dict[str, Any] = Depends(get_current_user)):
         "email": user.get("email"),
         "name": user.get("name"),
         "picture": user.get("picture"),
+        "auth_provider": user.get("auth_provider") or (
+            "email" if (user.get("google_sub") or "").startswith("email:") else "google"
+        ),
     }
 
 

@@ -89,10 +89,9 @@ export default function Permissions() {
     await markCompleted();
     const granted = PERMS.filter((p) => status[p.key]).length;
     analytics.logEvent("onboarding_complete", { permissions_granted: granted, permissions_total: PERMS.length });
-    // Hard paywall — every user hits /paywall after onboarding. If they've
-    // already purchased on this Google account, the paywall auto-detects
-    // active premium and bounces them to /(tabs).
-    router.replace("/paywall");
+    // Skippable Signup screen — one-shot before paywall. If the user
+    // taps Skip we land at /paywall as before (existing behavior).
+    router.replace("/signup?from=onboarding");
   };
 
   // Show a pre-permission primer, then launch the native system dialog / settings intent.

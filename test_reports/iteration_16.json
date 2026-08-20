@@ -1,0 +1,46 @@
+{
+  "summary": "Backend-only test of new Email OTP authentication endpoints (POST /api/auth/email/request-otp, /verify-otp) plus JWT + device-merge + non-regression on /auth/google and /auth/me. 12/12 tests passing against the live preview URL. Real Emergent Resend transport is exercised (using resend.dev sink address). Happy path uses direct pymongo OTP injection (as instructed) to bypass real email delivery for deterministic verification.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_email_otp_auth.py",
+    "/app/test_reports/pytest/iter16_email_otp.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py line 630: `doc = {**doc, ...}` overwrites the local `doc` when the hourly window has rolled over, but the subsequent code at line 636-639 reads `doc.get('hourly_window_started_at')` and `doc.get('hourly_sent', 0)`. This mutation only affects the local variable — the actual reset is applied via the `$set` on line 649 with `hourly_started=now` (recomputed correctly). Behavior is correct but the intermediate mutation is dead code and confusing — recommend removing.",
+    "server.py line 639: `int(doc.get('hourly_sent', 0)) + 1 if doc else 1` — since we already guarded on `doc` several lines above, both branches evaluate `doc` truthy on rollover-with-existing-doc; logic is correct but readability could improve.",
+    "server.py `_hash_otp`: If IRONLOCK_JWT_SECRET is ever accidentally unset the fallback salt \"ironlock-otp-salt\" would be used — but request-otp/verify-otp already 500 in that case, so it's defense-in-depth. OK.",
+    "verify-otp: On success we delete the OTP doc BEFORE issuing the JWT. If the subsequent users.insert_one/update_one throws, the OTP is gone but the client sees an error and re-requests — acceptable given single-use semantics. Minor.",
+    "clean() docstring says it excludes _id but users.find_one uses projection {'_id':0} explicitly — no risk of leakage in the two OTP endpoints."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_email_otp_auth.py (new)"
+  ],
+  "success_rate": {
+    "backend": "100%",
+    "frontend": "not_tested"
+  },
+  "seed_data_creation": "Injected known-hash OTPs into `email_otps` for happy-path (email='happy@ironlock.dev', otp='123456' and '654321'). Also created a test device 'test-happy-device' via /api/devices/register. All test data is cleaned up in fixture teardown (email_otps, users, devices, focus_stats).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "The new email OTP endpoints work end-to-end. Emergent Resend rejects fake domains (e.g. @ironlock.dev) with 422 'Undeliverable recipient' — use `delivered@resend.dev` when testing the real send path. For determinism, insert a Mongo doc with `otp_hash = sha256(f'{otp}|{email}|{IRONLOCK_JWT_SECRET}')` directly. Users are keyed by `google_sub = 'email:<email>'` (namespaced). Device merge updates devices.google_sub + linked_at.",
+  "verified_flows": [
+    "POST /api/auth/email/request-otp — 200 with {ok, email, expires_in=600, cooldown_sec=60}; inserts email_otps doc with otp_hash, expires_at, attempts=0, last_sent_at",
+    "request-otp validation: invalid email → 400, rapid double request → 429 cooldown",
+    "verify-otp validation: no active code → 400, malformed OTP '12' → 400 '6-digit', wrong OTP decrements 'X attempts left', 5 fails then 429 lockout",
+    "Happy path: seeded OTP → 200 with access_token (bearer), user.google_sub='email:happy@ironlock.dev', auth_provider='email', migration dict returned; OTP doc deleted (single-use); users row created",
+    "JWT sanity: GET /api/auth/me with Bearer token → 200 with correct email/google_sub/auth_provider='email'",
+    "Device merge: pre-registered device 'test-happy-device' gets google_sub='email:happy@ironlock.dev' and linked_at after verify-otp",
+    "Idempotency: second happy-path with fresh OTP returns SAME user_id, only ONE users doc for the email_sub",
+    "Non-regression: /api/auth/google still rejects invalid tokens with 401 (schema unchanged); /api/auth/me without Bearer → 401"
+  ]
+}
