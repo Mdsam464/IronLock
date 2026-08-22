@@ -1,0 +1,64 @@
+diff --git a/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/NotificationForwarderActivity.kt b/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/NotificationForwarderActivity.kt
+index cefcccf..6c6eec5 100644
+--- a/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/NotificationForwarderActivity.kt
++++ b/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/service/NotificationForwarderActivity.kt
+@@ -3,6 +3,7 @@ package expo.modules.notifications.service
+ import android.app.Activity
+ import android.content.Intent
+ import android.os.Bundle
++import android.util.Log
+ import expo.modules.notifications.BuildConfig
+ import expo.modules.notifications.service.delegates.ExpoHandlingDelegate
+ 
+@@ -10,16 +11,45 @@ import expo.modules.notifications.service.delegates.ExpoHandlingDelegate
+  * An internal Activity that passes given Intent extras from
+  * [NotificationsService.createNotificationResponseIntent]
+  * and send broadcasts to [NotificationsService].
++ *
++ * IRONLOCK PATCH (via patch-package): On some Android OEMs (Xiaomi/MIUI,
++ * older Samsung One UI) and after force-stop, the OS may relaunch this
++ * activity with a stale PendingIntent whose Parcelable extras have been
++ * lost — leaving both "notification" and "action" null. The upstream code
++ * then crashes with `IllegalArgumentException: notification (null) and
++ * action (null) should not be null` in `createNotificationResponseBroadcastIntent`.
++ *
++ * We wrap the forwarding logic in try/catch and gracefully finish() when
++ * we detect the null-extras case. The user simply lands on the launcher
++ * (correct behavior — there is no notification to respond to) instead of
++ * seeing the app crash.
++ *
++ * Upstream: expo/expo issue #38908 + PR #43203 (byte-array fallback).
+  */
+ class NotificationForwarderActivity : Activity() {
++  companion object {
++    private const val TAG = "IronNotifForwarder"
++  }
++
+   override fun onCreate(savedInstanceState: Bundle?) {
+     super.onCreate(savedInstanceState)
+-    val broadcastIntent =
+-      NotificationsService.createNotificationResponseBroadcastIntent(applicationContext, intent)
+-    val notificationResponse = NotificationsService.getNotificationResponseFromBroadcastIntent(intent)
+-    ExpoHandlingDelegate.openAppToForeground(this, notificationResponse)
+-    sendBroadcast(broadcastIntent)
+-    finish()
++    try {
++      val broadcastIntent =
++        NotificationsService.createNotificationResponseBroadcastIntent(applicationContext, intent)
++      val notificationResponse = NotificationsService.getNotificationResponseFromBroadcastIntent(intent)
++      ExpoHandlingDelegate.openAppToForeground(this, notificationResponse)
++      sendBroadcast(broadcastIntent)
++    } catch (e: IllegalArgumentException) {
++      // Null notification + null action → stale PendingIntent relaunch.
++      // Swallow so we don't crash; app will simply open to its launcher.
++      Log.w(TAG, "Skipping notification-response broadcast (stale intent): ${e.message}")
++    } catch (e: Throwable) {
++      // Any other unexpected failure — log and continue rather than crashing
++      // the entire process on a notification tap.
++      Log.e(TAG, "Failed to forward notification response", e)
++    } finally {
++      finish()
++    }
+   }
+ 
+   override fun onNewIntent(intent: Intent?) {
