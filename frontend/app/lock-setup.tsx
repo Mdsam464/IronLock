@@ -37,6 +37,7 @@ const CATEGORIES = [
   { id: "social_media", label: "Social Media", desc: "Instagram, TikTok, Facebook, X, Reddit, YouTube" },
   { id: "adult", label: "Adult Content", desc: "DNS-level sinkhole, every browser" },
   { id: "gambling", label: "Gambling", desc: "All major gambling and betting domains" },
+  { id: "trading", label: "Trading Apps", desc: "Robinhood, Coinbase, Zerodha, TradingView & more" },
 ];
 
 export default function LockSetup() {
@@ -412,7 +413,8 @@ export default function LockSetup() {
 
           {(categories.includes("adult") ||
             categories.includes("gambling") ||
-            categories.includes("social_media")) && (
+            categories.includes("social_media") ||
+            categories.includes("trading")) && (
             <View style={styles.strictNotice} testID="strict-mode-notice">
               <View style={styles.strictHeader}>
                 <Ionicons name="shield-checkmark" size={14} color={colors.brand} />

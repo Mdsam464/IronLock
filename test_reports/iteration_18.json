@@ -1,0 +1,38 @@
+{
+  "summary": "Verified the new 'trading' blocklist category end-to-end (backend only, per request). Created /app/backend/tests/test_trading_blocklist.py with 8 pytest tests covering GET /api/blocklist/preset (schema + key packages/domains + browser/store lockdown) and POST /api/lock/start (trading-only, trading+social_media, and social_media regression). ALL 8 TESTS PASSED. Verified live: trading category has exactly 184 entries (122 packages including Robinhood/Coinbase/Zerodha Kite/MetaTrader 4/TradingView + all browsers + all app stores, and 62 domain fallbacks including robinhood.com, tradingview.com, kite.zerodha.com). Lock sessions with categories=['trading'] and categories=['trading','social_media'] succeed and persist correctly; social_media-only regression still works. Cleanup via direct MongoDB deletion was successful — no residual test_trading_device data remains.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/lock/end", "issue": "Review request references /api/lock/end for cleanup but this endpoint does NOT exist in server.py (only /lock/start, /lock/status, /lock/extend, /lock/entitlements). Not a real bug — tests worked around it with direct Mongo cleanup — but E1 may want to add /lock/end if it was intended to be part of the public API."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_trading_blocklist.py",
+    "/app/test_reports/pytest/iter18_trading_blocklist.xml"
+  ],
+  "action_items": [
+    "No code changes required — 'trading' category is wired correctly end-to-end on the backend.",
+    "Optional: consider adding a POST /api/lock/end endpoint if it was implied by the review request; currently tests rely on direct Mongo cleanup or waiting for /lock/status expiry.",
+    "Frontend was intentionally not tested per E1's request; recommend a manual smoke of app/lock-setup.tsx to confirm the fourth 'Trading Apps' chip renders and starts a lock via the new category."
+  ],
+  "critical_code_review_comments": [
+    "PRESET_BLOCKLIST['trading'] correctly mirrors the pattern used by social_media/adult/gambling (curated packages + domain fallbacks + browser lockdown + app-store lockdown for bypass prevention). Good consistency.",
+    "LockStart.categories docstring updated to include 'trading' — matches the accepted values.",
+    "server.py is 4073 lines — well past the 700-line guideline. Not a new regression from this change, but flagging for future refactor (split into routers per feature area)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_trading_blocklist.py (new)"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "not tested (per request)"},
+  "seed_data_creation": "Test device 'test-trading-device' was registered and cleaned up via module-scoped fixtures. No residual data.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Trading blocklist category is verified working. Regression suite for this feature lives at /app/backend/tests/test_trading_blocklist.py (8 tests, ~0.6s runtime). Note: no /lock/end endpoint exists — use direct Mongo cleanup on db.lock_sessions if a test creates an active lock.",
+  "rca_of_issue": "Not applicable — this was a feature verification, not a bug fix. All assertions passed on the first run."
+}

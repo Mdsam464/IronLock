@@ -14,6 +14,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   social_media: "Social Media",
   adult: "Adult Content",
   gambling: "Gambling",
+  trading: "Trading Apps",
 };
 
 export default function BlocklistScreen() {
@@ -79,7 +80,8 @@ export default function BlocklistScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.catLabel}>{CATEGORY_LABELS[cat] || cat}</Text>
                   <Text style={styles.catCount}>
-                    {items.length} {cat === "social_media" ? "apps" : "domains"} included
+                    {items.length}{" "}
+                    {cat === "social_media" || cat === "trading" ? "apps" : "domains"} included
                   </Text>
                   <Text style={styles.catPreview} numberOfLines={1}>
                     {items

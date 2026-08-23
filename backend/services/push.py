@@ -26,6 +26,8 @@
 #     locale_in / _us      — country segments
 #     category_social      — devices with a Social lock category enabled
 #     category_adult       — devices with Adult content lock active
+#     category_gambling    — devices with Gambling lock active
+#     category_trading     — devices with Trading Apps lock active
 #   Topics are subscribed/unsubscribed via /api/push/topic-subscribe.
 
 from __future__ import annotations

@@ -12,7 +12,7 @@
 //   - Force HTTPS-only by rejecting http:// schemes.
 //   - Inject SafeSearch params on Google / Bing / DuckDuckGo / YouTube.
 
-export type BlockCategory = "adult" | "gambling" | "social_media" | "insecure";
+export type BlockCategory = "adult" | "gambling" | "social_media" | "trading" | "insecure";
 
 export interface FilterDecision {
   allowed: boolean;
@@ -151,10 +151,88 @@ const SOCIAL_MEDIA_DOMAINS: string[] = [
   "truthsocial.com",
 ];
 
+// Trading — brokers + crypto exchanges + charting apps. Blocking these
+// via the Safe Browser (and DNS sinkhole) closes the "just log in on the
+// web" bypass path for traders trying to over-trade around an app block.
+const TRADING_DOMAINS: string[] = [
+  // Stock brokers — US
+  "robinhood.com",
+  "webull.com",
+  "etrade.com",
+  "fidelity.com",
+  "schwab.com",
+  "tdameritrade.com",
+  "interactivebrokers.com",
+  "m1.com",
+  "public.com",
+  "sofi.com",
+  "cash.app",
+  // Stock brokers — EU / UK / Global
+  "trading212.com",
+  "etoro.com",
+  "freetrade.io",
+  "degiro.com",
+  "home.saxo",
+  "revolut.com",
+  // Stock brokers — India
+  "zerodha.com",
+  "kite.zerodha.com",
+  "groww.in",
+  "upstox.com",
+  "angelone.in",
+  "icicidirect.com",
+  "hdfcsec.com",
+  "5paisa.com",
+  "sharekhan.com",
+  "motilaloswal.com",
+  "iifl.com",
+  "paytmmoney.com",
+  // Crypto exchanges
+  "coinbase.com",
+  "binance.com",
+  "binance.us",
+  "kraken.com",
+  "crypto.com",
+  "kucoin.com",
+  "gemini.com",
+  "bybit.com",
+  "okx.com",
+  "gate.io",
+  "mexc.com",
+  "bitfinex.com",
+  "bitstamp.net",
+  "wazirx.com",
+  "coindcx.com",
+  "coinswitch.co",
+  "zebpay.com",
+  "delta.exchange",
+  "bitbns.com",
+  // Forex / CFD
+  "oanda.com",
+  "forex.com",
+  "ig.com",
+  "plus500.com",
+  "xm.com",
+  "pepperstone.com",
+  "fxtm.com",
+  "metatrader4.com",
+  "metatrader5.com",
+  "mql5.com",
+  // Charting / market data (fuels over-trading)
+  "tradingview.com",
+  "investing.com",
+  "finance.yahoo.com",
+  "bloomberg.com",
+  "moneycontrol.com",
+  "seekingalpha.com",
+  "marketwatch.com",
+];
+
 const BLOCKLIST: { category: BlockCategory; domains: Set<string> }[] = [
   { category: "adult", domains: new Set(ADULT_DOMAINS) },
   { category: "gambling", domains: new Set(GAMBLING_DOMAINS) },
   { category: "social_media", domains: new Set(SOCIAL_MEDIA_DOMAINS) },
+  { category: "trading", domains: new Set(TRADING_DOMAINS) },
 ];
 
 // ---------- Core helpers ----------
@@ -280,6 +358,8 @@ export function categoryLabel(cat: BlockCategory): string {
       return "Gambling";
     case "social_media":
       return "Social media";
+    case "trading":
+      return "Trading";
     case "insecure":
       return "Insecure connection";
   }
