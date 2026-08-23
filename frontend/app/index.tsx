@@ -31,7 +31,7 @@ export default function Index() {
         } catch {}
         const ob = await loadOnboarding();
         if (!ob.completed) {
-          router.replace("/(onboarding)/welcome");
+          router.replace("/(onboarding)/intent");
           return;
         }
         // Onboarding done. Freemium routing:
@@ -59,7 +59,7 @@ export default function Index() {
         router.replace("/paywall");
       } catch (e) {
         console.warn("Init error", e);
-        router.replace("/(onboarding)/welcome");
+        router.replace("/(onboarding)/intent");
       }
     })();
   }, [router]);

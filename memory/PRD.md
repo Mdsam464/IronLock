@@ -231,3 +231,12 @@ only activate in the production Android build.
   `status="completed"` in the last 7 days. Accepts `tz_offset_minutes` so day
   buckets stay accurate across timezones.
 - Hidden on Day 1 (no sessions yet) — never renders a de-motivating "0".
+
+### Intent-Based Onboarding Fork (2026-08-23)
+- New first screen (`/(onboarding)/intent`) — 3 cards: **For trading**, **For productivity**, **For both**.
+- Choice persists in `onboarding-store.ts` as `intent: 'trading' | 'productivity' | 'both'`.
+- **Trading path**: intent → `trader-1` (97% Brazil study) → `trader-2` (Barber/Odean -6.5%) → `trader-3` (ESMA 74-89%) → paywall (skips productivity funnel).
+- **Productivity path**: intent → existing welcome → classic funnel → paywall.
+- **Both path**: intent → 3 trader screens → welcome → classic funnel → paywall.
+- Every screen is skippable via the top-right SKIP button (→ straight to paywall).
+- All statistics link out to verified academic / regulatory sources (SSRN, Berkeley Haas paper, ESMA).

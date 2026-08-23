@@ -7,6 +7,15 @@ const SIGNUP_SEEN_KEY = "ironlock.signup_seen.v1";
 
 export type FocusGoal = "school" | "work" | "me" | "family";
 
+// What the user came here to fix. Drives onboarding branching:
+//  * "trading"     — skips the productivity-oriented welcome flow;
+//                    only the trader stats + Market-Hours CTA are shown.
+//  * "productivity"— the classic funnel (welcome → guess-hours → …).
+//  * "both"        — trader stats first, then the productivity funnel.
+// Persisted so we can also tune CTAs elsewhere in the app (e.g. show
+// Market Hours row above JIT lock when intent = "trading").
+export type UserIntent = "trading" | "productivity" | "both";
+
 export interface TopApp {
   package: string;
   appName: string;
@@ -35,6 +44,9 @@ export interface OnboardingState {
   // User picks
   focusGoal: FocusGoal | null;
   blockedPackages: string[];
+  // Which onboarding funnel the user chose. Null until they tap a card
+  // on the intent picker (or skip past it).
+  intent: UserIntent | null;
 }
 
 const defaultState: OnboardingState = {
@@ -48,6 +60,7 @@ const defaultState: OnboardingState = {
   topApps: [],
   focusGoal: null,
   blockedPackages: [],
+  intent: null,
 };
 
 export async function loadOnboarding(): Promise<OnboardingState> {
