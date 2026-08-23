@@ -263,3 +263,8 @@ only activate in the production Android build.
 - **Day-Pass Countdown**: Vault renders "N days · Xh · Ym left" chip while a day1/day3/day7 pass is active. Auto-refreshes every 30s. Warn variant (red border, hourglass icon) fires under 24h remaining. Includes "EXTEND" button → paywall.
 - **Long-Press Reorder**: Preset chip row in `/market-lock` now uses `react-native-draggable-flatlist`. Long-press → chip lifts + scales; drag to reorder; release commits new order via `reorderCustomPresets()`. Root now wraps `GestureHandlerRootView`.
 - **Preset Timezones**: Each named preset carries an optional IANA `timezone` (e.g. `Asia/Tokyo`). Times are then interpreted in that zone — Tokyo open shows 09:00 JST even if the device is in NYC. New TZ picker modal offers 15 common trader zones. Bundled with `Intl.DateTimeFormat` for TZ-aware math (no moment/luxon needed).
+
+### Extend Pass in One Tap (2026-08-23)
+- Countdown chip's "EXTEND" button now opens a bottom-sheet with the 3 day-pass SKUs (+1d $0.25, +3d $0.50, +7d $0.75) — buys directly without a paywall detour.
+- Shared purchase helper (`src/lib/day-pass.ts`) reused by both the paywall Day-Pass section and the Vault extend modal.
+- After a successful buy, Vault refreshes `premium/status` so the countdown chip updates instantly with the additive days.

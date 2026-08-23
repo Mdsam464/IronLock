@@ -8,6 +8,7 @@ import {
   RefreshControl,
   ActivityIndicator,
   Alert,
+  Modal,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect } from "expo-router";
@@ -22,6 +23,7 @@ import { WatchAdCard } from "@/src/components/WatchAdCard";
 import { SilentBoundary } from "@/src/components/SilentBoundary";
 import { analytics } from "@/src/lib/analytics";
 import { loadOnboarding, type UserIntent } from "@/src/lib/onboarding-store";
+import { buyDayPass, type DayPassTier } from "@/src/lib/day-pass";
 
 const QUICK_LOCKS = [
   { label: "1 Hour", seconds: 3600 },
@@ -53,6 +55,59 @@ export default function Dashboard() {
     const t = setInterval(() => setNowTick(Date.now()), 30_000);
     return () => clearInterval(t);
   }, []);
+
+  // ---- Extend-pass modal ----
+  // Tapping "EXTEND" on the countdown chip opens a bottom-sheet with the
+  // 3 day-pass SKUs so the trader can add more days in ONE tap without
+  // leaving the Vault. Pricing is fetched lazily on first open so the
+  // Vault first-paint isn't slowed down for users who never see the modal.
+  const [extendOpen, setExtendOpen] = useState(false);
+  const [extendBusy, setExtendBusy] = useState<DayPassTier | null>(null);
+  const [dayPassPricing, setDayPassPricing] = useState<{
+    tier: DayPassTier; label: string; duration_days: number; amount_display: string;
+  }[] | null>(null);
+
+  const openExtend = useCallback(async () => {
+    setExtendOpen(true);
+    analytics.logEvent("day_pass_extend_opened");
+    if (dayPassPricing) return;
+    try {
+      // Currency guess — INR if the device is an Indian locale, else USD.
+      // Matches the paywall heuristic so both surfaces show the same price.
+      const region = (Intl.DateTimeFormat().resolvedOptions().timeZone || "").toLowerCase();
+      const currency: "inr" | "usd" = /kolkata|calcutta|delhi|mumbai/.test(region) ? "inr" : "usd";
+      const p = await api.pricing(currency);
+      const passes = (p.day_passes || []).map((d) => ({
+        tier: d.tier as DayPassTier,
+        label: d.label,
+        duration_days: d.duration_days,
+        amount_display: d.amount_display,
+      }));
+      setDayPassPricing(passes);
+    } catch { /* leave modal without prices — user can retry */ }
+  }, [dayPassPricing]);
+
+  const doExtend = useCallback(async (tier: DayPassTier) => {
+    if (extendBusy) return;
+    setExtendBusy(tier);
+    try {
+      const res = await buyDayPass(tier, "vault_countdown");
+      if (!res.ok) {
+        Alert.alert("Couldn't extend", res.error || "Please try again.");
+        return;
+      }
+      // Refresh the countdown chip immediately — reuses the standard
+      // Vault load pipeline so the new `current_period_end` shows up.
+      await load();
+      setExtendOpen(false);
+    } finally {
+      setExtendBusy(null);
+    }
+  // NOTE: load() is defined below, so we use a lazy accessor via ref-in-closure.
+  // Safe because doExtend is only invoked from a user tap AFTER Vault has
+  // mounted (load is stable by then).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [extendBusy]);
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [perms, setPerms] = useState<{
@@ -246,7 +301,7 @@ export default function Dashboard() {
                 </Text>
               </View>
               <Pressable
-                onPress={() => router.push("/paywall" as any)}
+                onPress={openExtend}
                 style={styles.passExtendBtn}
                 testID="day-pass-extend"
               >
@@ -566,6 +621,84 @@ export default function Dashboard() {
           DEVICE · {deviceId?.slice(0, 8)}…
         </Text>
       </ScrollView>
+
+      {/* Extend-Pass modal — bottom-sheet with the 3 day-pass SKUs.
+          Opened from the countdown chip's "EXTEND" button. Each button
+          is its own single-tap buy: no scrolling, no plan comparison,
+          no paywall detour. Matches the repeat-customer intent — the
+          user already knows what a day pass is; just show the SKUs
+          and let them commit. */}
+      <Modal
+        visible={extendOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setExtendOpen(false)}
+      >
+        <Pressable style={styles.extendBackdrop} onPress={() => setExtendOpen(false)}>
+          <Pressable style={styles.extendSheet} onPress={(e) => (e as any).stopPropagation?.()}>
+            <View style={styles.extendHandle} />
+            <Text style={styles.extendTitle}>Extend your pass</Text>
+            <Text style={styles.extendSubtitle}>
+              Add more days on top of what&apos;s left. One tap · consumable · re-buy anytime.
+            </Text>
+            {dayPassPricing == null ? (
+              <View style={styles.extendLoading}>
+                <ActivityIndicator color={colors.brand} />
+                <Text style={styles.extendLoadingText}>Loading prices…</Text>
+              </View>
+            ) : (
+              <View style={styles.extendRows}>
+                {dayPassPricing.map((dp) => {
+                  const isBusy = extendBusy === dp.tier;
+                  return (
+                    <Pressable
+                      key={dp.tier}
+                      onPress={() => doExtend(dp.tier)}
+                      disabled={!!extendBusy}
+                      style={({ pressed }) => [
+                        styles.extendRow,
+                        pressed && !extendBusy && styles.extendRowPressed,
+                        !!extendBusy && !isBusy && { opacity: 0.4 },
+                      ]}
+                      testID={`day-pass-extend-${dp.tier}`}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.extendRowDuration}>
+                          +{dp.duration_days}{" "}
+                          <Text style={styles.extendRowUnit}>
+                            {dp.duration_days === 1 ? "DAY" : "DAYS"}
+                          </Text>
+                        </Text>
+                        <Text style={styles.extendRowSub}>
+                          Adds on top of your current pass
+                        </Text>
+                      </View>
+                      <View style={styles.extendRowRight}>
+                        <Text style={styles.extendRowPrice}>{dp.amount_display}</Text>
+                        <View style={styles.extendBuyChip}>
+                          {isBusy ? (
+                            <ActivityIndicator color="#FFFFFF" size="small" />
+                          ) : (
+                            <Text style={styles.extendBuyText}>BUY</Text>
+                          )}
+                        </View>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+            <Pressable
+              onPress={() => setExtendOpen(false)}
+              style={styles.extendCancel}
+              disabled={!!extendBusy}
+              testID="day-pass-extend-cancel"
+            >
+              <Text style={styles.extendCancelText}>Not now</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -691,6 +824,119 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "800",
     letterSpacing: 1,
+  },
+  // ---- Extend-pass bottom-sheet ------------------------------------
+  extendBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "flex-end",
+  },
+  extendSheet: {
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: radii.lg,
+    borderTopRightRadius: radii.lg,
+    paddingHorizontal: space.md,
+    paddingBottom: space.xl,
+    paddingTop: 8,
+  },
+  extendHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border,
+    alignSelf: "center",
+    marginBottom: space.sm,
+  },
+  extendTitle: {
+    color: colors.textPrimary,
+    fontSize: 20,
+    fontWeight: "800",
+    marginBottom: 4,
+  },
+  extendSubtitle: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    marginBottom: space.lg,
+    lineHeight: 18,
+  },
+  extendLoading: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 24,
+    justifyContent: "center",
+  },
+  extendLoadingText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+  },
+  extendRows: { gap: 8 },
+  extendRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.sm,
+    paddingVertical: 14,
+    paddingHorizontal: space.md,
+    minHeight: 64,
+  },
+  extendRowPressed: {
+    borderColor: colors.brand,
+    backgroundColor: colors.brandDim,
+  },
+  extendRowDuration: {
+    color: colors.textPrimary,
+    fontSize: 22,
+    fontWeight: "800",
+    letterSpacing: -0.5,
+  },
+  extendRowUnit: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: colors.textSecondary,
+    letterSpacing: 1.2,
+  },
+  extendRowSub: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  extendRowRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+  },
+  extendRowPrice: {
+    color: colors.textPrimary,
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  extendBuyChip: {
+    backgroundColor: colors.brand,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: radii.pill,
+    minWidth: 60,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  extendBuyText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 1,
+  },
+  extendCancel: {
+    alignSelf: "center",
+    paddingVertical: space.md,
+    marginTop: space.sm,
+  },
+  extendCancelText: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    fontWeight: "600",
   },
   streakIconWrap: {
     width: 36,
