@@ -13,7 +13,9 @@ import { openSupportEmail, SUPPORT_EMAIL } from "@/src/lib/support";
 import { registerPush, getPermissionState, getDiagnostics, type PermissionState, type PushDiagnostics } from "@/src/lib/push";
 import { rateFromSettings } from "@/src/lib/rating";
 import { mixpanel } from "@/src/lib/mixpanel";
+import { analytics } from "@/src/lib/analytics";
 import { showPrivacyOptionsForm, shouldShowPrivacyOptions } from "@/src/ads/consent";
+import { loadOnboarding, saveOnboarding, type UserIntent } from "@/src/lib/onboarding-store";
 import * as Clipboard from "expo-clipboard";
 import type { PushSettings } from "@/src/lib/api";
 
@@ -105,6 +107,17 @@ export default function SettingsScreen() {
   }, []);
   useEffect(() => { refreshPushState(); }, [refreshPushState]);
   const [busy, setBusy] = useState(false);
+  // Current onboarding intent — drives the Vault CTA ordering and can
+  // now be flipped from Settings at any time. Loaded on focus.
+  const [intent, setIntent] = useState<UserIntent | null>(null);
+
+  const setUserIntent = useCallback(async (next: UserIntent) => {
+    setIntent(next);
+    try {
+      await saveOnboarding({ intent: next });
+      analytics.logEvent("settings_intent_changed", { intent: next });
+    } catch { /* non-fatal */ }
+  }, []);
 
   const load = useCallback(async () => {
     const id = await getOrCreateDeviceId();
@@ -120,6 +133,12 @@ export default function SettingsScreen() {
     // the session-change effect missed it (e.g., app cold-started already
     // signed in, so session state was populated before the effect ran).
     void refreshAdminStatus();
+    // Refresh the current onboarding-intent so switching modes from
+    // Settings feels instant (and any external mutation is picked up).
+    try {
+      const ob = await loadOnboarding();
+      setIntent(ob.intent ?? null);
+    } catch { /* non-fatal */ }
   }, [refreshAdminStatus]);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -254,6 +273,49 @@ export default function SettingsScreen() {
                   <Text style={styles.upgradeBtnText}>UPGRADE</Text>
                 </Pressable>
               )}
+            </View>
+          </View>
+        </View>
+
+        {/* ==== MODE — Which mode? ============================================
+             Lets the user flip between Trader / Productivity / Both AFTER
+             onboarding. Drives Vault CTA ordering. Persisted immediately;
+             takes effect on next Vault focus (useFocusEffect refetch). */}
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>WHICH MODE?</Text>
+          <View style={styles.card}>
+            <Text style={styles.modeHelp}>
+              Tailors the Vault CTAs and future nudges. You can change this any time.
+            </Text>
+            <View style={styles.modeRow}>
+              {([
+                { key: "trading", label: "Trading", icon: "trending-up-outline" as const },
+                { key: "productivity", label: "Productivity", icon: "briefcase-outline" as const },
+                { key: "both", label: "Both", icon: "layers-outline" as const },
+              ]).map((opt) => {
+                const active = intent === opt.key;
+                return (
+                  <Pressable
+                    key={opt.key}
+                    onPress={() => setUserIntent(opt.key as UserIntent)}
+                    style={({ pressed }) => [
+                      styles.modeChip,
+                      active && styles.modeChipActive,
+                      pressed && { opacity: 0.85 },
+                    ]}
+                    testID={`settings-mode-${opt.key}`}
+                  >
+                    <Ionicons
+                      name={opt.icon}
+                      size={16}
+                      color={active ? "#FFFFFF" : colors.textSecondary}
+                    />
+                    <Text style={[styles.modeChipText, active && styles.modeChipTextActive]}>
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
         </View>
@@ -849,6 +911,48 @@ const styles = StyleSheet.create({
   subtitle: { ...typography.caption, color: colors.textSecondary, marginTop: 4, marginBottom: space.lg },
   section: { marginBottom: space.md },
   sectionLabel: { ...typography.label, color: colors.textSecondary, marginBottom: space.sm },
+  modeHelp: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    paddingHorizontal: space.md,
+    paddingTop: space.md,
+    paddingBottom: space.sm,
+    lineHeight: 16,
+  },
+  modeRow: {
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: space.md,
+    paddingBottom: space.md,
+    paddingTop: 2,
+  },
+  modeChip: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    borderRadius: radii.pill,
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    minHeight: 40,
+  },
+  modeChipActive: {
+    backgroundColor: colors.brand,
+    borderColor: colors.brand,
+  },
+  modeChipText: {
+    color: colors.textPrimary,
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 0.3,
+  },
+  modeChipTextActive: {
+    color: "#FFFFFF",
+  },
   card: {
     backgroundColor: colors.surface,
     borderWidth: 1,

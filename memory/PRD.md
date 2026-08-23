@@ -245,3 +245,9 @@ only activate in the production Android build.
 - **Vault reorder**: when `onboarding.intent === "trading"`, the "SEAL FOR MARKET HOURS" CTA is promoted to the first primary action on the Vault (above CUSTOM LOCK) with a brand-blue filled treatment. Other intents keep the classic order.
 - **Named presets**: users can save up to 8 named custom schedules (e.g. "Tokyo open", "Crypto weekend") and switch between them from a horizontal chip row inside the CUSTOM editor. Rename via inline input, delete via trash icon (with Alert.confirm; window.confirm fallback on web).
 - Persistence: `ironlock.market_custom_presets.v1` in AsyncStorage. Backwards-compat with the v1 single-slot doc — seeded as "My Schedule" on first read.
+
+### Change Mode from Settings (2026-08-23)
+- New "WHICH MODE?" section in Settings (`/(tabs)/settings`), placed right below PREMIUM.
+- Three chips: Trading / Productivity / Both. Selecting persists to `onboarding.intent` immediately.
+- Vault re-orders its CTAs on next focus (uses `useFocusEffect` to reload the intent).
+- Enables users who mis-selected during onboarding, or whose focus shifts over time, to flip modes without resetting the whole app.
