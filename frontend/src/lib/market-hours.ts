@@ -114,7 +114,23 @@ export function makeCustomRegion(h: CustomHours): RegionInfo {
 
 const CUSTOM_HOURS_KEY = "ironlock.market_custom_hours.v1";
 export async function loadCustomHours(): Promise<CustomHours> {
+  // Backwards-compat helper: returns the ACTIVE preset's hours (or the
+  // v1 legacy single-slot doc if that's all we have). New code should
+  // prefer `loadCustomPresets()` + `loadActiveCustomPresetId()`.
   try {
+    const bundle = await loadCustomPresetsBundle();
+    const active = bundle.presets.find((p) => p.id === bundle.activeId)
+      || bundle.presets[0];
+    if (active) {
+      return {
+        openHour: active.openHour,
+        openMinute: active.openMinute,
+        closeHour: active.closeHour,
+        closeMinute: active.closeMinute,
+        includeWeekends: active.includeWeekends,
+        label: active.name,
+      };
+    }
     const raw = await AsyncStorage.getItem(CUSTOM_HOURS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
@@ -136,8 +152,205 @@ export async function loadCustomHours(): Promise<CustomHours> {
   return { ...DEFAULT_CUSTOM_HOURS };
 }
 export async function saveCustomHours(h: CustomHours): Promise<void> {
-  try { await AsyncStorage.setItem(CUSTOM_HOURS_KEY, JSON.stringify(h)); } catch { /* noop */ }
+  // Persists to both the legacy single-slot doc (for older readers) AND
+  // updates the active preset's fields in the multi-preset bundle so
+  // the two stores stay in sync while we migrate away from the v1 key.
+  try {
+    await AsyncStorage.setItem(CUSTOM_HOURS_KEY, JSON.stringify(h));
+  } catch { /* noop */ }
+  try {
+    const bundle = await loadCustomPresetsBundle();
+    const activeIdx = bundle.presets.findIndex((p) => p.id === bundle.activeId);
+    if (activeIdx >= 0) {
+      bundle.presets[activeIdx] = {
+        ...bundle.presets[activeIdx],
+        openHour: clampHour(h.openHour),
+        openMinute: clampMinute(h.openMinute),
+        closeHour: clampHour(h.closeHour),
+        closeMinute: clampMinute(h.closeMinute),
+        includeWeekends: !!h.includeWeekends,
+        // Only overwrite the display name when the caller passed one —
+        // otherwise editing hours would silently rename the preset.
+        name: typeof h.label === "string" && h.label.trim().length
+          ? h.label
+          : bundle.presets[activeIdx].name,
+      };
+      await saveCustomPresetsBundle(bundle);
+    }
+  } catch { /* noop */ }
 }
+
+// ---------------------------------------------------------------------------
+// Named custom presets — a trader can save multiple schedules and switch
+// between them from one row. Shape lives in AsyncStorage as
+// `ironlock.market_custom_presets.v1`.
+// ---------------------------------------------------------------------------
+export interface CustomPreset {
+  id: string;
+  name: string;
+  openHour: number;
+  openMinute: number;
+  closeHour: number;
+  closeMinute: number;
+  includeWeekends: boolean;
+}
+
+interface CustomPresetsBundle {
+  presets: CustomPreset[];
+  activeId: string | null;
+}
+
+const CUSTOM_PRESETS_KEY = "ironlock.market_custom_presets.v1";
+export const MAX_CUSTOM_PRESETS = 8;
+
+function _uid(): string {
+  // Preset IDs only need to be unique inside a single device. Cheap.
+  return `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+// Seed a default preset from either the legacy v1 hours or the default.
+async function _seedInitialPresets(): Promise<CustomPresetsBundle> {
+  let seed: CustomPreset;
+  try {
+    const raw = await AsyncStorage.getItem(CUSTOM_HOURS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      seed = {
+        id: _uid(),
+        name: (typeof parsed?.label === "string" && parsed.label.trim().length ? parsed.label : "My Schedule").slice(0, 40),
+        openHour: clampHour(parsed.openHour),
+        openMinute: clampMinute(parsed.openMinute),
+        closeHour: clampHour(parsed.closeHour),
+        closeMinute: clampMinute(parsed.closeMinute),
+        includeWeekends: !!parsed.includeWeekends,
+      };
+    } else {
+      seed = {
+        id: _uid(),
+        name: "My Schedule",
+        openHour: DEFAULT_CUSTOM_HOURS.openHour,
+        openMinute: DEFAULT_CUSTOM_HOURS.openMinute,
+        closeHour: DEFAULT_CUSTOM_HOURS.closeHour,
+        closeMinute: DEFAULT_CUSTOM_HOURS.closeMinute,
+        includeWeekends: DEFAULT_CUSTOM_HOURS.includeWeekends,
+      };
+    }
+  } catch {
+    seed = {
+      id: _uid(),
+      name: "My Schedule",
+      openHour: DEFAULT_CUSTOM_HOURS.openHour,
+      openMinute: DEFAULT_CUSTOM_HOURS.openMinute,
+      closeHour: DEFAULT_CUSTOM_HOURS.closeHour,
+      closeMinute: DEFAULT_CUSTOM_HOURS.closeMinute,
+      includeWeekends: DEFAULT_CUSTOM_HOURS.includeWeekends,
+    };
+  }
+  const bundle = { presets: [seed], activeId: seed.id };
+  await saveCustomPresetsBundle(bundle);
+  return bundle;
+}
+
+async function loadCustomPresetsBundle(): Promise<CustomPresetsBundle> {
+  try {
+    const raw = await AsyncStorage.getItem(CUSTOM_PRESETS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed?.presets)) {
+        const presets: CustomPreset[] = parsed.presets
+          .map((p: any) => (
+            typeof p?.id === "string" && typeof p?.name === "string"
+              ? {
+                id: p.id,
+                name: String(p.name).slice(0, 40),
+                openHour: clampHour(p.openHour),
+                openMinute: clampMinute(p.openMinute),
+                closeHour: clampHour(p.closeHour),
+                closeMinute: clampMinute(p.closeMinute),
+                includeWeekends: !!p.includeWeekends,
+              }
+              : null
+          ))
+          .filter(Boolean) as CustomPreset[];
+        const activeId = presets.some((p) => p.id === parsed.activeId)
+          ? parsed.activeId
+          : presets[0]?.id ?? null;
+        if (presets.length > 0) return { presets, activeId };
+      }
+    }
+  } catch { /* noop */ }
+  return _seedInitialPresets();
+}
+
+async function saveCustomPresetsBundle(b: CustomPresetsBundle): Promise<void> {
+  try { await AsyncStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(b)); } catch { /* noop */ }
+}
+
+export async function loadCustomPresets(): Promise<{ presets: CustomPreset[]; activeId: string | null }> {
+  return loadCustomPresetsBundle();
+}
+
+// Create a new preset. Returns the new preset's id.
+export async function createCustomPreset(input: Partial<CustomPreset> & { name?: string }): Promise<CustomPreset | null> {
+  const bundle = await loadCustomPresetsBundle();
+  if (bundle.presets.length >= MAX_CUSTOM_PRESETS) return null;
+  const p: CustomPreset = {
+    id: _uid(),
+    name: (input.name && input.name.trim().length ? input.name.trim() : `Preset ${bundle.presets.length + 1}`).slice(0, 40),
+    openHour: clampHour(input.openHour ?? DEFAULT_CUSTOM_HOURS.openHour),
+    openMinute: clampMinute(input.openMinute ?? DEFAULT_CUSTOM_HOURS.openMinute),
+    closeHour: clampHour(input.closeHour ?? DEFAULT_CUSTOM_HOURS.closeHour),
+    closeMinute: clampMinute(input.closeMinute ?? DEFAULT_CUSTOM_HOURS.closeMinute),
+    includeWeekends: !!input.includeWeekends,
+  };
+  bundle.presets.push(p);
+  bundle.activeId = p.id;
+  await saveCustomPresetsBundle(bundle);
+  return p;
+}
+
+// Rename a preset. Returns updated bundle.
+export async function renameCustomPreset(id: string, name: string): Promise<void> {
+  const bundle = await loadCustomPresetsBundle();
+  const idx = bundle.presets.findIndex((p) => p.id === id);
+  if (idx < 0) return;
+  bundle.presets[idx] = { ...bundle.presets[idx], name: name.trim().slice(0, 40) || bundle.presets[idx].name };
+  await saveCustomPresetsBundle(bundle);
+}
+
+// Delete a preset. If it was active, the next surviving preset takes over.
+// The very last preset cannot be deleted — we always keep at least one so
+// the "Custom" region always has something to render.
+export async function deleteCustomPreset(id: string): Promise<{ presets: CustomPreset[]; activeId: string | null }> {
+  const bundle = await loadCustomPresetsBundle();
+  if (bundle.presets.length <= 1) return bundle;
+  const remaining = bundle.presets.filter((p) => p.id !== id);
+  const activeId = bundle.activeId === id ? remaining[0].id : bundle.activeId;
+  const next = { presets: remaining, activeId };
+  await saveCustomPresetsBundle(next);
+  return next;
+}
+
+export async function setActiveCustomPreset(id: string): Promise<void> {
+  const bundle = await loadCustomPresetsBundle();
+  if (!bundle.presets.some((p) => p.id === id)) return;
+  bundle.activeId = id;
+  await saveCustomPresetsBundle(bundle);
+}
+
+export function presetToRegionInfo(p: CustomPreset): RegionInfo {
+  return {
+    id: "custom",
+    label: p.name,
+    flag: "⚙️",
+    openHour: p.openHour,
+    openMinute: p.openMinute,
+    closeHour: p.closeHour,
+    closeMinute: p.closeMinute,
+    includeWeekends: p.includeWeekends,
+  };
+}
+
 
 function clampHour(n: any): number { const x = Number(n) || 0; return Math.min(23, Math.max(0, Math.floor(x))); }
 function clampMinute(n: any): number { const x = Number(n) || 0; return Math.min(59, Math.max(0, Math.floor(x))); }

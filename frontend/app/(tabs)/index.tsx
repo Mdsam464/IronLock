@@ -21,6 +21,7 @@ import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 import { WatchAdCard } from "@/src/components/WatchAdCard";
 import { SilentBoundary } from "@/src/components/SilentBoundary";
 import { analytics } from "@/src/lib/analytics";
+import { loadOnboarding, type UserIntent } from "@/src/lib/onboarding-store";
 
 const QUICK_LOCKS = [
   { label: "1 Hour", seconds: 3600 },
@@ -44,6 +45,7 @@ export default function Dashboard() {
     clean_sessions_today: number;
     current_streak_days: number;
   } | null>(null);
+  const [intent, setIntent] = useState<UserIntent | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [perms, setPerms] = useState<{
@@ -76,17 +78,19 @@ export default function Dashboard() {
       // JS `getTimezoneOffset` returns MINUTES-WEST-of-UTC (i.e. IST is
       // -330). The backend expects minutes-EAST, so we invert the sign.
       const tzOffset = -new Date().getTimezoneOffset();
-      const [s, p, q, status, st] = await Promise.all([
+      const [s, p, q, status, st, ob] = await Promise.all([
         api.stats(id).catch(() => null),
         api.premiumStatus(id).catch(() => null),
         api.randomQuote().catch(() => ({ quote: "" })),
         api.lockStatus(id).catch(() => null),
         api.lockStreak(id, tzOffset).catch(() => null),
+        loadOnboarding().catch(() => null),
       ]);
       if (s) setStats(s);
       if (p) setPremium(p);
       if (q) setQuote(q.quote || "");
       if (st) setStreak(st);
+      if (ob) setIntent(ob.intent ?? null);
       if (status && (status as any).active) {
         router.replace("/lock-active");
       }
@@ -344,61 +348,90 @@ export default function Dashboard() {
           </View>
         </View>
 
-        {/* Primary CTA */}
-        <Pressable
-          style={styles.bigBtn}
-          onPress={() => router.push("/lock-setup" as any)}
-          testID="custom-lock-button"
-        >
-          <Text style={styles.bigBtnText}>CUSTOM LOCK</Text>
-          <Ionicons name="arrow-forward" size={18} color={colors.bg} />
-        </Pressable>
+        {/* Primary CTAs — order depends on the user's onboarding intent.
+            For traders, the Market-Hours seal is THE feature — put it
+            first with a brand-accented treatment so their session-seal
+            shortcut is the first thing on the Vault. For everyone else,
+            the classic CUSTOM LOCK stays primary. */}
+        {(() => {
+          const traderMode = intent === "trading";
 
-        {/* Market-Hours Preset — one-tap "seal until close" for traders.
-            Sits right below the JIT card. Shown to everyone since it's
-            a workflow shortcut, not a paywall gate. Free-tier users still
-            need to hit the ad flow on the setup screen for durations > 60m. */}
-        <Pressable
-          style={styles.marketLockBtn}
-          onPress={() => {
-            analytics.logEvent("market_lock_cta_tapped");
-            router.push("/market-lock" as any);
-          }}
-          testID="market-lock-button"
-        >
-          <View style={styles.marketLockIconWrap}>
-            <Ionicons name="trending-up-outline" size={20} color={colors.textPrimary} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.marketLockTitle}>MARKET HOURS LOCK</Text>
-            <Text style={styles.marketLockSub}>Seal trading apps 9:30 – 4 · beat FOMO</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
-        </Pressable>
+          const marketHoursCTA = (
+            <Pressable
+              key="market-hours"
+              style={traderMode ? styles.marketLockBtnPrimary : styles.marketLockBtn}
+              onPress={() => {
+                analytics.logEvent("market_lock_cta_tapped", { trader_mode: traderMode });
+                router.push("/market-lock" as any);
+              }}
+              testID="market-lock-button"
+            >
+              <View style={traderMode ? styles.marketLockIconWrapPrimary : styles.marketLockIconWrap}>
+                <Ionicons
+                  name="trending-up-outline"
+                  size={22}
+                  color={traderMode ? "#FFFFFF" : colors.textPrimary}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={traderMode ? styles.marketLockTitlePrimary : styles.marketLockTitle}>
+                  {traderMode ? "SEAL FOR MARKET HOURS" : "MARKET HOURS LOCK"}
+                </Text>
+                <Text style={traderMode ? styles.marketLockSubPrimary : styles.marketLockSub}>
+                  {traderMode
+                    ? "One tap · lock all brokers until close"
+                    : "Seal trading apps 9:30 – 4 · beat FOMO"}
+                </Text>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={20}
+                color={traderMode ? "#FFFFFF" : colors.textSecondary}
+              />
+            </Pressable>
+          );
 
-        {/* Free-tier JIT shortcut: one tap → watch ad → 1-hour lock starts.
-            Sits directly below CUSTOM LOCK so it reads as a companion
-            action, not a competing primary. Premium users don't need it —
-            they can already lock any duration without ads. */}
-        {!premium?.active && (
-          <Pressable
-            style={styles.jitLockBtn}
-            onPress={() => {
-              analytics.logEvent("jit_lock_cta_tapped");
-              router.push({ pathname: "/lock-setup" as any, params: { seconds: "3600", jit: "1" } });
-            }}
-            testID="jit-lock-1hr-button"
-          >
-            <View style={styles.jitLockIconWrap}>
-              <Ionicons name="play-circle" size={20} color={colors.brand} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.jitLockTitle}>LOCK 1 HOUR NOW</Text>
-              <Text style={styles.jitLockSub}>Watch a short ad · repeat any time</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={colors.brand} />
-          </Pressable>
-        )}
+          const customLockCTA = (
+            <Pressable
+              key="custom-lock"
+              style={styles.bigBtn}
+              onPress={() => router.push("/lock-setup" as any)}
+              testID="custom-lock-button"
+            >
+              <Text style={styles.bigBtnText}>CUSTOM LOCK</Text>
+              <Ionicons name="arrow-forward" size={18} color={colors.bg} />
+            </Pressable>
+          );
+
+          // JIT card — free-tier only. Kept below regardless of intent,
+          // since traders who go premium won't see it anyway.
+          const jitCTA = !premium?.active ? (
+            <Pressable
+              key="jit-lock"
+              style={styles.jitLockBtn}
+              onPress={() => {
+                analytics.logEvent("jit_lock_cta_tapped");
+                router.push({ pathname: "/lock-setup" as any, params: { seconds: "3600", jit: "1" } });
+              }}
+              testID="jit-lock-1hr-button"
+            >
+              <View style={styles.jitLockIconWrap}>
+                <Ionicons name="play-circle" size={20} color={colors.brand} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.jitLockTitle}>LOCK 1 HOUR NOW</Text>
+                <Text style={styles.jitLockSub}>Watch a short ad · repeat any time</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.brand} />
+            </Pressable>
+          ) : null;
+
+          const order = traderMode
+            ? [marketHoursCTA, customLockCTA, jitCTA]
+            : [customLockCTA, marketHoursCTA, jitCTA];
+
+          return <>{order.filter(Boolean)}</>;
+        })()}
 
         {/* Free-tier: watch ad to unlock Hard Lock trial time.
             Gated at BOTH levels — parent skips instantiation entirely for
@@ -745,6 +778,40 @@ const styles = StyleSheet.create({
   },
   marketLockSub: {
     color: colors.textSecondary,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  // Trader-mode variant — brand-blue filled treatment so the seal
+  // shortcut reads as the primary CTA when intent = "trading".
+  marketLockBtnPrimary: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    backgroundColor: colors.brand,
+    borderColor: colors.brand,
+    borderWidth: 1,
+    borderRadius: radii.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: 16,
+    marginVertical: space.md,
+    minHeight: 68,
+  },
+  marketLockIconWrapPrimary: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "rgba(255,255,255,0.15)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  marketLockTitlePrimary: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "800",
+    letterSpacing: 1.4,
+  },
+  marketLockSubPrimary: {
+    color: "rgba(255,255,255,0.85)",
     fontSize: 11,
     marginTop: 2,
   },

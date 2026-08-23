@@ -16,6 +16,8 @@ import {
   Pressable,
   Switch,
   TextInput,
+  Alert,
+  Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -30,10 +32,14 @@ import {
   formatHms,
   humanTime,
   humanDay,
-  loadCustomHours,
-  saveCustomHours,
-  makeCustomRegion,
-  type CustomHours,
+  loadCustomPresets,
+  createCustomPreset,
+  renameCustomPreset,
+  deleteCustomPreset,
+  setActiveCustomPreset,
+  presetToRegionInfo,
+  MAX_CUSTOM_PRESETS,
+  type CustomPreset,
   type MarketRegion,
   type MarketWindow,
   type RegionInfo,
@@ -43,29 +49,39 @@ import { mixpanel } from "@/src/lib/mixpanel";
 export default function MarketLockScreen() {
   const router = useRouter();
   const [region, setRegion] = useState<MarketRegion>("us");
-  const [customHours, setCustomHours] = useState<CustomHours | null>(null);
+  // Named custom presets — a trader can save multiple schedules and
+  // switch between them from the horizontal chip row.
+  const [presets, setPresets] = useState<CustomPreset[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [window, setWindow] = useState<MarketWindow | null>(null);
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const activePreset = useMemo(
+    () => presets.find((p) => p.id === activeId) || presets[0] || null,
+    [presets, activeId],
+  );
 
   // Effective info depends on whether "custom" is selected. Recomputed
   // on every render so the status card stays in sync with edits.
   const info: RegionInfo = useMemo(() => {
-    if (region === "custom" && customHours) return makeCustomRegion(customHours);
+    if (region === "custom" && activePreset) return presetToRegionInfo(activePreset);
     return REGIONS[region];
-  }, [region, customHours]);
+  }, [region, activePreset]);
 
-  const refresh = useCallback((r: MarketRegion, ch: CustomHours | null) => {
-    const inf: RegionInfo = r === "custom" && ch ? makeCustomRegion(ch) : REGIONS[r];
+  const refresh = useCallback((r: MarketRegion, ap: CustomPreset | null) => {
+    const inf: RegionInfo = r === "custom" && ap ? presetToRegionInfo(ap) : REGIONS[r];
     setWindow(computeMarketWindow(inf));
   }, []);
 
   useEffect(() => {
     (async () => {
-      const [r, ch] = await Promise.all([loadRegion(), loadCustomHours()]);
+      const [r, bundle] = await Promise.all([loadRegion(), loadCustomPresets()]);
       setRegion(r);
-      setCustomHours(ch);
-      refresh(r, ch);
-      mixpanel.track("market_lock_screen_view", { region: r });
+      setPresets(bundle.presets);
+      setActiveId(bundle.activeId);
+      const ap = bundle.presets.find((p) => p.id === bundle.activeId) || bundle.presets[0] || null;
+      refresh(r, ap);
+      mixpanel.track("market_lock_screen_view", { region: r, preset_count: bundle.presets.length });
     })();
   }, [refresh]);
 
@@ -73,27 +89,115 @@ export default function MarketLockScreen() {
   // stays live without needing pull-to-refresh.
   useEffect(() => {
     if (tickRef.current) clearInterval(tickRef.current);
-    tickRef.current = setInterval(() => refresh(region, customHours), 1000);
+    tickRef.current = setInterval(() => refresh(region, activePreset), 1000);
     return () => {
       if (tickRef.current) clearInterval(tickRef.current);
     };
-  }, [region, customHours, refresh]);
+  }, [region, activePreset, refresh]);
 
   const pickRegion = useCallback(async (r: MarketRegion) => {
     setRegion(r);
     await saveRegion(r);
-    refresh(r, customHours);
+    refresh(r, activePreset);
     mixpanel.track("market_lock_region_changed", { region: r });
-  }, [refresh, customHours]);
+  }, [refresh, activePreset]);
 
-  const updateCustom = useCallback(async (patch: Partial<CustomHours>) => {
-    const next: CustomHours = { ...(customHours || {
-      openHour: 9, openMinute: 0, closeHour: 17, closeMinute: 0, includeWeekends: false,
-    }), ...patch };
-    setCustomHours(next);
-    await saveCustomHours(next);
+  // Update the currently-active preset (hours / weekend flag / name).
+  // The persistence layer clamps and syncs to the legacy v1 store.
+  const updateActivePreset = useCallback(async (patch: Partial<CustomPreset>) => {
+    if (!activePreset) return;
+    const next: CustomPreset = { ...activePreset, ...patch };
+    setPresets((cur) => cur.map((p) => (p.id === activePreset.id ? next : p)));
+    if (typeof patch.name === "string") {
+      await renameCustomPreset(activePreset.id, patch.name);
+    } else {
+      // saveCustomHours updates the active preset's fields in the bundle
+      // AND the legacy single-slot doc.
+      const { saveCustomHours } = await import("@/src/lib/market-hours");
+      await saveCustomHours({
+        openHour: next.openHour,
+        openMinute: next.openMinute,
+        closeHour: next.closeHour,
+        closeMinute: next.closeMinute,
+        includeWeekends: next.includeWeekends,
+        label: next.name,
+      });
+    }
     if (region === "custom") refresh("custom", next);
-  }, [customHours, region, refresh]);
+  }, [activePreset, region, refresh]);
+
+  const switchPreset = useCallback(async (id: string) => {
+    await setActiveCustomPreset(id);
+    setActiveId(id);
+    const p = presets.find((x) => x.id === id) || null;
+    if (region === "custom") refresh("custom", p);
+    mixpanel.track("market_lock_preset_switched", { preset_name: p?.name });
+  }, [presets, region, refresh]);
+
+  const addPreset = useCallback(async () => {
+    if (presets.length >= MAX_CUSTOM_PRESETS) {
+      Alert.alert("Limit reached", `You can save up to ${MAX_CUSTOM_PRESETS} custom schedules. Delete one to add a new one.`);
+      return;
+    }
+    // Seed a new preset from the currently-active one so users can
+    // fine-tune a copy without rebuilding from scratch.
+    const seed = activePreset || {
+      openHour: 9, openMinute: 0, closeHour: 17, closeMinute: 0, includeWeekends: false,
+    };
+    const created = await createCustomPreset({
+      name: `Preset ${presets.length + 1}`,
+      openHour: seed.openHour,
+      openMinute: seed.openMinute,
+      closeHour: seed.closeHour,
+      closeMinute: seed.closeMinute,
+      includeWeekends: seed.includeWeekends,
+    });
+    if (!created) return;
+    const next = await loadCustomPresets();
+    setPresets(next.presets);
+    setActiveId(next.activeId);
+    // Auto-select the new preset AND enter "custom" region so the user
+    // lands right on the editor for their new schedule.
+    if (region !== "custom") {
+      setRegion("custom");
+      await saveRegion("custom");
+    }
+    refresh("custom", created);
+    mixpanel.track("market_lock_preset_created", { preset_name: created.name });
+  }, [presets, activePreset, region, refresh]);
+
+  const removeActivePreset = useCallback(async () => {
+    if (!activePreset) return;
+    if (presets.length <= 1) {
+      Alert.alert("Can't delete", "You need at least one custom schedule. Rename this one or create a new one first.");
+      return;
+    }
+    const confirmAndDelete = async () => {
+      const next = await deleteCustomPreset(activePreset.id);
+      setPresets(next.presets);
+      setActiveId(next.activeId);
+      const ap = next.presets.find((p) => p.id === next.activeId) || null;
+      refresh(region, ap);
+      mixpanel.track("market_lock_preset_deleted", { preset_name: activePreset.name });
+    };
+    // Alert.alert is a no-op on React Native Web, so on web we fall back
+    // to window.confirm so the flow remains testable & usable in-browser.
+    if (Platform.OS === "web") {
+      const ok = typeof window !== "undefined" && window.confirm
+        ? window.confirm(`Delete "${activePreset.name}"? This can't be undone.`)
+        : true;
+      if (ok) await confirmAndDelete();
+      return;
+    }
+    Alert.alert(
+      "Delete schedule?",
+      `Delete "${activePreset.name}"? This can't be undone.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete", style: "destructive", onPress: () => { void confirmAndDelete(); } },
+      ],
+    );
+  }, [activePreset, presets.length, region, refresh]);
 
   const seal = useCallback(() => {
     if (!window) return;
@@ -168,26 +272,110 @@ export default function MarketLockScreen() {
         </Text>
 
         {/* ==== CUSTOM HOURS EDITOR ==== */}
-        {region === "custom" && customHours && (
+        {region === "custom" && activePreset && (
           <View style={styles.customCard} testID="market-custom-editor">
-            <Text style={styles.customTitle}>YOUR SCHEDULE</Text>
+            {/* Saved presets — horizontal chip row + inline "+ NEW".
+                Trader saves e.g. "Tokyo open" once, then one-tap switches. */}
+            <Text style={styles.customTitle}>SAVED SCHEDULES</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.presetRow}
+              contentContainerStyle={styles.presetRowContent}
+            >
+              {presets.map((p) => {
+                const isActive = p.id === activePreset.id;
+                return (
+                  <Pressable
+                    key={p.id}
+                    onPress={() => switchPreset(p.id)}
+                    style={({ pressed }) => [
+                      styles.presetChip,
+                      isActive && styles.presetChipActive,
+                      pressed && { opacity: 0.85 },
+                    ]}
+                    testID={`custom-preset-${p.name.replace(/\s+/g, "-").toLowerCase()}`}
+                  >
+                    <Ionicons
+                      name={isActive ? "checkmark-circle" : "time-outline"}
+                      size={14}
+                      color={isActive ? "#FFFFFF" : colors.textSecondary}
+                    />
+                    <Text
+                      style={[styles.presetChipText, isActive && styles.presetChipTextActive]}
+                      numberOfLines={1}
+                    >
+                      {p.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+              {presets.length < MAX_CUSTOM_PRESETS && (
+                <Pressable
+                  onPress={addPreset}
+                  style={({ pressed }) => [
+                    styles.presetChip,
+                    styles.presetChipAdd,
+                    pressed && { opacity: 0.85 },
+                  ]}
+                  testID="custom-preset-add"
+                >
+                  <Ionicons name="add" size={16} color={colors.brand} />
+                  <Text style={styles.presetChipAddText}>NEW</Text>
+                </Pressable>
+              )}
+            </ScrollView>
+
+            {/* Preset name + delete — the name is a live TextInput so
+                renaming feels immediate; onBlur saves. */}
+            <View style={styles.nameRow}>
+              <Ionicons name="pricetag-outline" size={14} color={colors.textSecondary} />
+              <TextInput
+                value={activePreset.name}
+                onChangeText={(t) => {
+                  // Optimistic in-place rename — persisted on blur.
+                  setPresets((cur) => cur.map((p) => (
+                    p.id === activePreset.id ? { ...p, name: t.slice(0, 40) } : p
+                  )));
+                }}
+                onBlur={() => updateActivePreset({ name: activePreset.name })}
+                onSubmitEditing={() => updateActivePreset({ name: activePreset.name })}
+                placeholder="Schedule name"
+                placeholderTextColor={colors.textTertiary}
+                maxLength={40}
+                style={styles.nameInput}
+                returnKeyType="done"
+                testID="custom-preset-name-input"
+              />
+              {presets.length > 1 && (
+                <Pressable
+                  onPress={removeActivePreset}
+                  style={styles.deleteBtn}
+                  hitSlop={8}
+                  testID="custom-preset-delete"
+                >
+                  <Ionicons name="trash-outline" size={16} color={colors.nuclear} />
+                </Pressable>
+              )}
+            </View>
+
             <Text style={styles.customHelp}>
               Enter times in 24-hour format (e.g. 09:30 → 16:00). Times are in your phone&apos;s local clock.
             </Text>
             <View style={styles.timeRow}>
               <TimeField
                 label="OPEN"
-                hour={customHours.openHour}
-                minute={customHours.openMinute}
-                onChange={(h, m) => updateCustom({ openHour: h, openMinute: m })}
+                hour={activePreset.openHour}
+                minute={activePreset.openMinute}
+                onChange={(h, m) => updateActivePreset({ openHour: h, openMinute: m })}
                 testID="custom-open"
               />
               <Text style={styles.timeSep}>→</Text>
               <TimeField
                 label="CLOSE"
-                hour={customHours.closeHour}
-                minute={customHours.closeMinute}
-                onChange={(h, m) => updateCustom({ closeHour: h, closeMinute: m })}
+                hour={activePreset.closeHour}
+                minute={activePreset.closeMinute}
+                onChange={(h, m) => updateActivePreset({ closeHour: h, closeMinute: m })}
                 testID="custom-close"
               />
             </View>
@@ -199,8 +387,8 @@ export default function MarketLockScreen() {
                 </Text>
               </View>
               <Switch
-                value={!!customHours.includeWeekends}
-                onValueChange={(v) => updateCustom({ includeWeekends: v })}
+                value={!!activePreset.includeWeekends}
+                onValueChange={(v) => updateActivePreset({ includeWeekends: v })}
                 trackColor={{ false: colors.border, true: colors.brand }}
                 thumbColor="#FFFFFF"
                 testID="custom-weekends-switch"
@@ -444,6 +632,71 @@ const styles = StyleSheet.create({
     color: colors.textTertiary,
     lineHeight: 16,
     marginBottom: space.sm,
+  },
+  presetRow: {
+    marginTop: 4,
+    marginBottom: space.sm,
+  },
+  presetRowContent: {
+    gap: 8,
+    paddingRight: 8,
+  },
+  presetChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radii.pill,
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    maxWidth: 180,
+  },
+  presetChipActive: {
+    backgroundColor: colors.brand,
+    borderColor: colors.brand,
+  },
+  presetChipText: {
+    color: colors.textPrimary,
+    fontSize: 12,
+    fontWeight: "600",
+    letterSpacing: 0.2,
+    flexShrink: 1,
+  },
+  presetChipTextActive: { color: "#FFFFFF", fontWeight: "700" },
+  presetChipAdd: {
+    backgroundColor: colors.brandDim,
+    borderColor: colors.borderActive,
+    borderStyle: "dashed",
+  },
+  presetChipAddText: {
+    color: colors.brand,
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 1,
+  },
+  nameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: colors.bg,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 12,
+    marginBottom: space.sm,
+  },
+  nameInput: {
+    flex: 1,
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: "600",
+    paddingVertical: 10,
+  },
+  deleteBtn: {
+    padding: 6,
+    marginRight: -4,
   },
   timeRow: {
     flexDirection: "row",

@@ -240,3 +240,8 @@ only activate in the production Android build.
 - **Both path**: intent → 3 trader screens → welcome → classic funnel → paywall.
 - Every screen is skippable via the top-right SKIP button (→ straight to paywall).
 - All statistics link out to verified academic / regulatory sources (SSRN, Berkeley Haas paper, ESMA).
+
+### Trader Vault Reorder & Named Custom Presets (2026-08-23)
+- **Vault reorder**: when `onboarding.intent === "trading"`, the "SEAL FOR MARKET HOURS" CTA is promoted to the first primary action on the Vault (above CUSTOM LOCK) with a brand-blue filled treatment. Other intents keep the classic order.
+- **Named presets**: users can save up to 8 named custom schedules (e.g. "Tokyo open", "Crypto weekend") and switch between them from a horizontal chip row inside the CUSTOM editor. Rename via inline input, delete via trash icon (with Alert.confirm; window.confirm fallback on web).
+- Persistence: `ironlock.market_custom_presets.v1` in AsyncStorage. Backwards-compat with the v1 single-slot doc — seeded as "My Schedule" on first read.

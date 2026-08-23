@@ -228,3 +228,26 @@ None — feature works exactly as specified.
 - Backend: verify `/api/lock/streak` respects `require_device_owner` auth, computes correct buckets across positive AND negative `tz_offset_minutes`, and handles the "streak of 1 with no session today" grace case.
 - Frontend: verify CUSTOM chip appears alongside US/INDIA/UK/EU, the TimeField clamps to 00–23 / 00–59 on blur, weekend switch persists across app relaunches, streak card is hidden on `clean_sessions_week=0`.
 
+
+---
+
+## Iteration 20 — Trader Vault Reorder + Named Custom Presets (2026-08-23)
+
+**Task 1 — Trader Vault Reorder:** When `onboarding.intent === "trading"`, promote the Market-Hours seal CTA to be the FIRST primary action on the Vault (above CUSTOM LOCK and above JIT). Uses a brand-blue filled treatment vs the neutral chip for other intents.
+
+**Task 2 — Named Custom Presets:** Traders can save multiple named custom schedules (e.g. "Tokyo open", "Crypto weekend") and switch between them via a horizontal chip row inside the CUSTOM editor. Rename via inline TextInput, delete via trash icon (soft-guarded by an Alert.confirm and a min-of-1 rule). Backed by `ironlock.market_custom_presets.v1` in AsyncStorage. Backwards-compat with the v1 single-slot `ironlock.market_custom_hours.v1` (seeded as "My Schedule" on first read).
+
+**Changes:**
+- `src/lib/market-hours.ts`: added `CustomPreset` type, `loadCustomPresets`, `createCustomPreset`, `renameCustomPreset`, `deleteCustomPreset`, `setActiveCustomPreset`, `presetToRegionInfo`, `MAX_CUSTOM_PRESETS=8`. `loadCustomHours` / `saveCustomHours` now bridge to the multi-preset bundle for legacy compatibility.
+- `app/market-lock.tsx`: preset chip row + inline "+ NEW", name TextInput, trash icon; state rewired to `presets[] + activeId`.
+- `app/(tabs)/index.tsx`: reads `intent` from onboarding store; conditionally reorders CTAs. Trader-mode uses a bold filled market-hours button.
+
+**Manual smoke test (2026-08-23, Playwright web):**
+- Preset creation: renamed "My Schedule" → "Tokyo open" (09:00–15:00), added "Crypto weekend" (00:00–23:59, weekends ON) → status card correctly shows "MARKET OPEN · 18h 16m".
+- Persistence: reloaded the page, both presets survived with correct times + weekend flag.
+- Vault reorder: with `intent="trading"`, the blue "SEAL FOR MARKET HOURS" card sits above CUSTOM LOCK. With `intent="productivity"`, classic order restored.
+
+**What still needs testing:**
+- Test edge cases of the preset lifecycle: adding until `MAX_CUSTOM_PRESETS=8` limit (should Alert), deleting from 2→1 (delete button disappears), renaming to empty string (should keep old name).
+- Verify `intent` state is honored in useFocusEffect refetch (i.e. changing intent in Settings would live-update the Vault ordering — currently only re-reads on screen focus).
+
