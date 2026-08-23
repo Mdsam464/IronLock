@@ -213,7 +213,7 @@ export default function SettingsScreen() {
 
   const Row = ({ icon, label, onPress, value, testID }: any) => (
     <Pressable style={styles.row} onPress={onPress} testID={testID}>
-      <Ionicons name={icon} size={18} color={colors.textSecondary} />
+      <Ionicons name={icon} size={22} color={colors.textSecondary} />
       <Text style={styles.rowLabel}>{label}</Text>
       <View style={{ flex: 1 }} />
       {value && <Text style={styles.rowValue}>{value}</Text>}
@@ -269,7 +269,7 @@ export default function SettingsScreen() {
                 onPress={() => router.push("/admin" as any)}
                 testID="owner-admin-dashboard-button"
               >
-                <Ionicons name="shield-checkmark" size={20} color={colors.brand} />
+                <Ionicons name="shield-checkmark-outline" size={22} color={colors.brand} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowLabel}>Admin Dashboard</Text>
                   <Text style={styles.rowSub}>Business metrics · Force-update controls</Text>
@@ -282,7 +282,7 @@ export default function SettingsScreen() {
                 onPress={() => router.push("/ad-diagnostics" as any)}
                 testID="owner-ad-diagnostics-button"
               >
-                <Ionicons name="megaphone-outline" size={20} color={colors.brand} />
+                <Ionicons name="megaphone-outline" size={22} color={colors.brand} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowLabel}>AdMob Diagnostics</Text>
                   <Text style={styles.rowSub}>Register test devices · Live event log · Force test ads</Text>
@@ -316,7 +316,7 @@ export default function SettingsScreen() {
                     <Image source={{ uri: session.user.picture }} style={styles.avatar} />
                   ) : (
                     <View style={[styles.avatar, styles.avatarFallback]}>
-                      <Ionicons name="person" size={22} color={colors.textSecondary} />
+                      <Ionicons name="person-outline" size={22} color={colors.textSecondary} />
                     </View>
                   )}
                   <View style={{ flex: 1 }}>
@@ -375,7 +375,7 @@ export default function SettingsScreen() {
                 )}
                 {linkedEmail && (
                   <View style={styles.legacyRow}>
-                    <Ionicons name="mail" size={12} color={colors.textTertiary} />
+                    <Ionicons name="mail-outline" size={12} color={colors.textTertiary} />
                     <Text style={styles.legacyText}>
                       Legacy email link: {linkedEmail}
                     </Text>
@@ -447,7 +447,7 @@ export default function SettingsScreen() {
                 }}
                 testID="enable-notifications-button"
               >
-                <Ionicons name="notifications" size={18} color={colors.brand} />
+                <Ionicons name="notifications-outline" size={22} color={colors.brand} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowLabel}>Enable notifications</Text>
                   <Text style={styles.rowSub}>
@@ -522,7 +522,7 @@ export default function SettingsScreen() {
           <Text style={styles.sectionLabel}>PRIVACY</Text>
           <View style={styles.card}>
             <View style={styles.toggleRow}>
-              <Ionicons name="shield-checkmark" size={18} color={colors.textSecondary} />
+              <Ionicons name="shield-checkmark-outline" size={22} color={colors.textSecondary} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowLabel}>Anonymous analytics</Text>
                 <Text style={styles.rowSub}>
@@ -565,7 +565,7 @@ export default function SettingsScreen() {
               }}
               testID="ad-privacy-choices"
             >
-              <Ionicons name="options" size={18} color={colors.textSecondary} />
+              <Ionicons name="options-outline" size={22} color={colors.textSecondary} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowLabel}>Ad privacy choices</Text>
                 <Text style={styles.rowSub}>
@@ -583,7 +583,7 @@ export default function SettingsScreen() {
               }}
               testID="privacy-policy-row"
             >
-              <Ionicons name="document-text-outline" size={18} color={colors.textSecondary} />
+              <Ionicons name="document-text-outline" size={22} color={colors.textSecondary} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowLabel}>Privacy policy</Text>
                 <Text style={styles.rowSub}>
@@ -598,7 +598,7 @@ export default function SettingsScreen() {
               onPress={requestDelete}
               testID="delete-my-data-button"
             >
-              <Ionicons name="trash" size={18} color={colors.nuclear} />
+              <Ionicons name="trash-outline" size={22} color={colors.nuclear} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.dangerLabel}>Delete my data</Text>
                 <Text style={styles.dangerCaption}>
@@ -619,7 +619,7 @@ export default function SettingsScreen() {
               disabled={diagBusy}
               testID="push-diag-run"
             >
-              <Ionicons name="bug" size={18} color={colors.textSecondary} />
+              <Ionicons name="bug-outline" size={22} color={colors.textSecondary} />
               <Text style={styles.rowLabel}>{diagBusy ? "Checking…" : "Check FCM registration"}</Text>
               <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
             </Pressable>
@@ -643,7 +643,7 @@ export default function SettingsScreen() {
                       onLongPress={() => copyToken(diag.token!)}
                       testID="push-diag-copy-token"
                     >
-                      <Ionicons name="copy" size={18} color={colors.brand} />
+                      <Ionicons name="copy-outline" size={22} color={colors.brand} />
                       <View style={{ flex: 1 }}>
                         <Text style={styles.rowLabel}>Copy FCM token</Text>
                         <Text style={styles.rowSub} numberOfLines={2} ellipsizeMode="middle">
@@ -673,7 +673,7 @@ export default function SettingsScreen() {
               disabled={mpBusy}
               testID="mp-diag-run"
             >
-              <Ionicons name="analytics" size={18} color={colors.brand} />
+              <Ionicons name="analytics-outline" size={22} color={colors.brand} />
               <Text style={styles.rowLabel}>
                 {mpBusy ? "Sending test event…" : "Send Mixpanel test event"}
               </Text>
@@ -709,7 +709,7 @@ export default function SettingsScreen() {
                   }}
                   testID="mp-diag-copy-distinct-id"
                 >
-                  <Ionicons name="copy" size={18} color={colors.brand} />
+                  <Ionicons name="copy-outline" size={22} color={colors.brand} />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.rowLabel}>Copy distinct_id</Text>
                     <Text style={styles.rowSub} numberOfLines={1} ellipsizeMode="middle">{mpResult.distinct_id}</Text>
@@ -741,7 +741,7 @@ export default function SettingsScreen() {
               onPress={() => { void rateFromSettings(); }}
               testID="rate-app-button"
             >
-              <Ionicons name="star" size={18} color={colors.brand} />
+              <Ionicons name="star-outline" size={22} color={colors.brand} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowLabel}>Rate IronLock</Text>
                 <Text style={styles.supportSub}>Enjoying the app? Leave us a review.</Text>
@@ -757,7 +757,7 @@ export default function SettingsScreen() {
               }}
               testID="feedback-row"
             >
-              <Ionicons name="bulb" size={18} color={colors.brand} />
+              <Ionicons name="bulb-outline" size={22} color={colors.brand} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowLabel}>Suggestions &amp; feedback</Text>
                 <Text style={styles.supportSub}>Ideas, bugs, or just say hi.</Text>
@@ -775,7 +775,7 @@ export default function SettingsScreen() {
               }
               testID="contact-support-button"
             >
-              <Ionicons name="mail" size={18} color={colors.brand} />
+              <Ionicons name="mail-outline" size={22} color={colors.brand} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowLabel}>Contact Support</Text>
                 <Text style={styles.supportSub}>{SUPPORT_EMAIL}</Text>
@@ -795,7 +795,7 @@ export default function SettingsScreen() {
               }
               testID="report-bug-button"
             >
-              <Ionicons name="bug" size={18} color={colors.textSecondary} />
+              <Ionicons name="bug-outline" size={22} color={colors.textSecondary} />
               <Text style={styles.rowLabel}>Report a bug</Text>
               <View style={{ flex: 1 }} />
               <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
@@ -827,7 +827,7 @@ function ToggleRow({
 }) {
   return (
     <View style={styles.toggleRow}>
-      <Ionicons name={icon} size={18} color={colors.textSecondary} />
+      <Ionicons name={icon} size={22} color={colors.textSecondary} />
       <View style={{ flex: 1 }}>
         <Text style={styles.rowLabel}>{label}</Text>
         {!!sub && <Text style={styles.rowSub}>{sub}</Text>}
