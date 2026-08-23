@@ -83,9 +83,10 @@ android-sdk/
 credentials.json
 *.key
 .credentials
-.env
-.env.*
-*.env
+## Local secrets / dotenv — Emergent K8s deploy copies these into the container,
+## so they must NOT be gitignored (per deployment policy). Firebase credentials
+## are still kept out of git via the FIREBASE_ADMIN_CREDENTIALS_B64 secret var
+## documented below.
 
 # Firebase secrets (must never be committed)
 backend/firebase-admin.json
@@ -95,4 +96,6 @@ backend/firebase-admin*.json
 backend/**/service-account*.json
 backend/**/*-service-account.json
 backend/**/gcp-*.json
-frontend/google-services.json
+# NOTE: frontend/google-services.json IS committed so EAS builds and the
+# Emergent deploy container can access it. Firebase clients (not admin
+# credentials) are safe to commit — they're app-facing config, not secrets.

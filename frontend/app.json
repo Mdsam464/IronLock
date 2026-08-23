@@ -10,7 +10,10 @@
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.ironlock.app"
+      "bundleIdentifier": "com.ironlock.app",
+      "infoPlist": {
+        "NSUserTrackingUsageDescription": "Allow tracking to show ads relevant to you and support the app"
+      }
     },
     "android": {
       "package": "com.ironlock.app",
