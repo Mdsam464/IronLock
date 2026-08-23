@@ -6,9 +6,34 @@ export const PRODUCT_IDS = {
   monthly: "ironlock_monthly",
   annual: "ironlock_annual",
   lifetime: "ironlock_lifetime",
+  // Short-duration one-time CONSUMABLE passes. Users can re-buy the same
+  // SKU once the timer expires (the backend enforces expiry via
+  // `current_period_end`; Play Billing enforces the "consume before you
+  // can re-buy" invariant natively).
+  day1: "ironlock_1d",
+  day3: "ironlock_3d",
+  day7: "ironlock_7d",
 } as const;
 
 export type TierKey = keyof typeof PRODUCT_IDS;
+
+// One-time (non-subscription) SKUs — includes lifetime AND day passes.
+// The day passes are additionally CONSUMABLE so they can be re-purchased
+// after they expire.
+const ONE_TIME_TIERS = new Set<TierKey>(["lifetime", "day1", "day3", "day7"]);
+const CONSUMABLE_TIERS = new Set<TierKey>(["day1", "day3", "day7"]);
+
+function isOneTime(tier: TierKey): boolean { return ONE_TIME_TIERS.has(tier); }
+function isConsumable(tier: TierKey): boolean { return CONSUMABLE_TIERS.has(tier); }
+
+// Utility used by callers who only have the productId (e.g. restore flow).
+export function tierFromProductId(productId: string | undefined): TierKey | undefined {
+  if (!productId) return undefined;
+  for (const [tier, pid] of Object.entries(PRODUCT_IDS) as [TierKey, string][]) {
+    if (pid === productId) return tier;
+  }
+  return undefined;
+}
 
 export type IAPAvailability =
   | { available: true }
@@ -175,7 +200,14 @@ export async function fetchLivePrices(): Promise<Record<string, LivePrice>> {
     }
   } catch {}
   const subsIds = [PRODUCT_IDS.monthly, PRODUCT_IDS.annual];
-  const inappIds = [PRODUCT_IDS.lifetime];
+  const inappIds = [
+    PRODUCT_IDS.lifetime,
+    // Day passes are also `inapp` (one-time) products in Play Console —
+    // just with the "Consumable" flag flipped on so users can re-buy.
+    PRODUCT_IDS.day1,
+    PRODUCT_IDS.day3,
+    PRODUCT_IDS.day7,
+  ];
   const collected: any[] = [];
   const iapAny = (await loadIap()) as any;
   // Try typed fetches first (v4 API).
@@ -230,7 +262,7 @@ export async function purchaseTier(tier: TierKey): Promise<PurchaseResult> {
     return { ok: false, error: "Google Play Billing is unavailable in preview. Install the production build to purchase." };
   }
   const productId = PRODUCT_IDS[tier];
-  const isSubscription = tier !== "lifetime";
+  const isSubscription = !isOneTime(tier);
 
   try {
     // expo-iap v4: requestPurchase({ request: { android: { skus: [...] } }, type })
@@ -295,13 +327,22 @@ export async function purchaseTier(tier: TierKey): Promise<PurchaseResult> {
   }
 }
 
-export async function finishPurchase(raw: any): Promise<void> {
+export async function finishPurchase(raw: any, opts?: { productId?: string }): Promise<void> {
   const iap = await loadIap();
   if (!iap) return;
   try {
+    // Day passes are CONSUMABLE — we must consume the token so the user
+    // can buy the same SKU again after it expires. For subscriptions +
+    // lifetime we ack as non-consumable (the standard non-consumable
+    // in-app purchase / active subscription pattern).
+    const productId = opts?.productId
+      || raw?.productId
+      || (Array.isArray(raw?.productIds) ? raw.productIds[0] : undefined);
+    const tier = tierFromProductId(productId);
+    const consumable = tier ? isConsumable(tier) : false;
     const fn = (iap as any).finishTransaction || (iap as any).acknowledgePurchaseAndroid;
     if (typeof fn === "function") {
-      await fn({ purchase: raw, isConsumable: false });
+      await fn({ purchase: raw, isConsumable: consumable });
     }
   } catch {}
 }
@@ -366,7 +407,7 @@ export async function restorePurchases(): Promise<PurchaseResult[]> {
         ok: true,
         productId,
         purchaseToken: token,
-        isSubscription: productId !== PRODUCT_IDS.lifetime,
+        isSubscription: !isOneTime(tierFromProductId(productId) as TierKey),
         raw: p,
         originalJson,
         signature,

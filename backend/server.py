@@ -334,10 +334,22 @@ PRICING = {
     "monthly": {"inr": 9900, "usd": 199, "label": "Monthly Momentum", "product_id": "ironlock_monthly"},
     "annual": {"inr": 49900, "usd": 999, "label": "Annual Mastery", "product_id": "ironlock_annual", "trial_days": 30},
     "lifetime": {"inr": 999900, "usd": 9999, "label": "Lifetime Freedom", "product_id": "ironlock_lifetime"},
+    # Short-duration one-time day passes — low-friction hook for
+    # traders / occasional users who don't want to commit to a subscription.
+    # These are Google Play CONSUMABLE products so the user can re-purchase
+    # once the timer expires. Tier is stamped on the premium_users row and
+    # the time-based expiration check does the rest.
+    "day1": {"inr": 1200, "usd": 25,  "label": "1-Day Pass",  "product_id": "ironlock_1d", "duration_days": 1,  "is_pass": True},
+    "day3": {"inr": 1800, "usd": 50,  "label": "3-Day Pass",  "product_id": "ironlock_3d", "duration_days": 3,  "is_pass": True},
+    "day7": {"inr": 3000, "usd": 75,  "label": "7-Day Pass",  "product_id": "ironlock_7d", "duration_days": 7,  "is_pass": True},
 }
 
 # Map Play Store product IDs back to internal tiers
 PRODUCT_ID_TO_TIER = {v["product_id"]: tier for tier, v in PRICING.items()}
+# Tiers that come from a one-time CONSUMABLE product (not subscription, not
+# lifetime). Server grants a fixed duration and lets the standard time-based
+# expiration check downgrade them once `current_period_end` passes.
+DAY_PASS_TIERS = {t for t, v in PRICING.items() if v.get("is_pass")}
 
 # -------- Models --------
 class DeviceRegister(BaseModel):
@@ -2506,6 +2518,21 @@ async def get_pricing(currency: Optional[str] = None):
                     "badge": "Best Value",
                 },
             ],
+            # Short-duration one-time consumable products. Rendered as a
+            # low-friction "Try a Day Pass" section at the top of the
+            # paywall — great for traders who want to try IronLock for
+            # exactly one market session.
+            "day_passes": [
+                {
+                    "tier": t,
+                    "label": PRICING[t]["label"],
+                    "duration_days": PRICING[t]["duration_days"],
+                    "amount_minor": PRICING[t][c],
+                    "amount_display": _format_amount(PRICING[t][c], c),
+                    "product_id": PRICING[t]["product_id"],
+                }
+                for t in ("day1", "day3", "day7")
+            ],
         }
     return PRICING
 
@@ -2620,6 +2647,62 @@ async def google_play_verify(
     current_period_end = (
         datetime.fromtimestamp(expiry_ms / 1000, tz=timezone.utc) if expiry_ms else None
     )
+
+    # ---- Day-pass handling ------------------------------------------------
+    # One-time consumable products (ironlock_1d/3d/7d) don't come with a
+    # Play-side expiry. Instead we compute `now + duration_days`, extending
+    # any existing entitlement rather than clobbering it. If the user is
+    # already on a longer-term subscription/lifetime we keep that tier so
+    # a $0.25 purchase can never downgrade a $99 lifetime.
+    day_pass_duration = PRICING.get(tier, {}).get("duration_days") if tier in DAY_PASS_TIERS else None
+    if day_pass_duration:
+        # Idempotency guard — if we've already credited this exact
+        # purchase token on this device, don't extend again. Prevents a
+        # client retry (or a rogue actor replaying a receipt) from
+        # stacking free bonus days.
+        already_credited = await db.premium_orders.find_one(
+            {
+                "device_id": payload.device_id,
+                "play_purchase_token": payload.purchase_token,
+                "status": "active",
+            },
+            {"_id": 0, "id": 1},
+        )
+        existing = await db.premium_users.find_one(
+            {"device_id": payload.device_id},
+            {"_id": 0, "tier": 1, "current_period_end": 1, "status": 1},
+        ) or {}
+        existing_tier = existing.get("tier")
+        existing_end = existing.get("current_period_end")
+        if isinstance(existing_end, str):
+            try:
+                existing_end = datetime.fromisoformat(existing_end)
+            except ValueError:
+                existing_end = None
+        if existing_end and existing_end.tzinfo is None:
+            existing_end = existing_end.replace(tzinfo=timezone.utc)
+        # Lifetime never expires — day passes are a no-op there.
+        if existing.get("status") == "lifetime" or existing_tier == "lifetime":
+            current_period_end = None  # keep null (lifetime)
+            # CRITICAL: also preserve the higher tier — a $0.25 day-pass
+            # buy must never silently downgrade a $99 lifetime account.
+            # Without this line the subsequent upsert would stamp
+            # `tier: "day1"` over the lifetime row (regression 3e).
+            tier = existing_tier or "lifetime"
+        elif already_credited:
+            # Second call for the same token — return the entitlement we
+            # already computed rather than re-crediting.
+            current_period_end = existing_end
+            tier = existing_tier or tier
+        else:
+            base = max(now, existing_end) if existing_end else now
+            current_period_end = base + timedelta(days=day_pass_duration)
+            # Preserve a longer-term tier (monthly/annual) so we never
+            # downgrade the user's plan label on a small day-pass buy.
+            if existing_tier in ("monthly", "annual") and existing_end and existing_end > now:
+                # keep the higher tier, but the extended end date reflects
+                # the day-pass bonus days on top.
+                tier = existing_tier
 
     # Extract trial + billing metadata for analytics (Option B — business dashboard).
     meta = _extract_subscription_metadata(play_resp if payload.is_subscription else {})

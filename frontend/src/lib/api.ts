@@ -360,6 +360,14 @@ export const api = {
         billing: string;
         badge?: string;
       }[];
+      day_passes?: {
+        tier: "day1" | "day3" | "day7";
+        label: string;
+        duration_days: number;
+        amount_minor: number;
+        amount_display: string;
+        product_id: string;
+      }[];
     }>(`/premium/pricing?currency=${currency}`, { auth: false }),
   premiumStatus: (device_id: string) =>
     req<{ active: boolean; tier: string | null; status?: string; verified?: boolean }>(

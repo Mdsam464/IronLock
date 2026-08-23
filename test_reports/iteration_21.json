@@ -1,0 +1,45 @@
+{
+  "summary": "Iteration 21 backend testing for Google Play Day-Pass integration. 6 of 7 pytest assertions PASS. Sub-case 3e (lifetime + day-pass) FAILS — day-pass purchase downgrades a lifetime user to tier='day1', status='active'. The cpe stays null (as spec requires) but the tier/status get clobbered because the code path at server.py:2685 preserves current_period_end for lifetime but forgets to preserve `tier`, so the fresh_doc upsert overwrites tier→day1 and status→active. Pricing endpoints (INR + USD) verified to return day_passes with correct amount_minor (1200/1800/3000 INR, 25/50/75 USD), correct product_ids (ironlock_1d/3d/7d) and duration_days (1/3/7). Idempotency (same token replayed) and stacking (day1 → day3 extends by ~3d) both correct. Monthly + 1d correctly preserves tier=monthly and extends cpe to ~now+21d.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/premium/google-play-verify (day-pass on lifetime)",
+        "issue": "A day-pass purchase for a user with tier='lifetime' downgrades their entitlement: response returns tier='day1' and /api/premium/status shows tier='day1', status='active' (should stay 'lifetime'/'lifetime'). Root cause: server.py:2685-2686 only sets current_period_end=None for the lifetime branch but never sets `tier = existing_tier`, so the fresh_doc upsert at 2723-2747 clobbers the DB row. status_value at 2705 derives from tier so it also flips 'lifetime'→'active'. Fix: inside the `if existing.get('status') == 'lifetime' or existing_tier == 'lifetime':` branch (line 2685-2686), also set `tier = existing_tier or 'lifetime'` so downstream doc-writing preserves the higher tier. Same guard should also skip overwriting play_product_id/play_purchase_token on lifetime rows (currently they are overwritten).",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": [
+      {"endpoint": "POST /api/premium/google-play-verify (lifetime)", "issue": "Even without the tier bug, the endpoint overwrites `play_product_id` and `play_purchase_token` on a lifetime user's premium_users row with the day-pass token. This loses the original lifetime purchase provenance. Consider skipping the upsert of these fields when existing tier is lifetime."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_day_pass.py",
+    "/app/test_reports/pytest/day_pass_results.xml"
+  ],
+  "action_items": [
+    "FIX: In /app/backend/server.py around line 2685-2686, when existing user is lifetime, preserve tier by adding `tier = existing_tier or 'lifetime'` (parallel to the monthly/annual branch at 2697-2700). Then re-run /app/backend/tests/test_day_pass.py::TestDayPassVerify::test_3e_lifetime_plus_1d_is_noop_on_cpe to confirm.",
+    "OPTIONAL: Also short-circuit the upsert of play_product_id / play_purchase_token when the pre-existing row is lifetime so the audit trail of the original lifetime purchase is not lost.",
+    "OPTIONAL: Consider persisting an audit row in premium_orders (already done — verified in test 3b idempotency) even when the day-pass is a no-op against a lifetime user, so refunds / support can still see the failed extension attempt."
+  ],
+  "critical_code_review_comments": [
+    "server.py:2657-2700 day-pass logic is otherwise well-structured: idempotency via `premium_orders` lookup, `max(now, existing_end)` stacking, and monthly/annual tier preservation all check out. The lifetime branch just needs symmetric tier preservation.",
+    "PRICING dict at server.py:342-344 correctly flags day passes with `is_pass: True` and `duration_days`. DAY_PASS_TIERS derivation at :352 is clean.",
+    "/api/premium/pricing serialization at :2525-2535 uses a stable tier order ('day1','day3','day7') via an explicit tuple — good for FE rendering determinism.",
+    "One code-smell: the fresh_doc upsert unconditionally overwrites `play_product_id` and `play_purchase_token` even in the lifetime no-op path. Related to the primary bug above."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_day_pass.py (new, 7 tests)"
+  ],
+  "success_rate": {"backend": "86% (6/7 assertions pass; 1 confirmed bug on lifetime+day-pass)", "frontend": "N/A (not requested)"},
+  "seed_data_creation": "Per-test TEST-daypass-<uuid> devices are created via TestClient and torn down in the autouse _cleanup fixture (premium_users, premium_orders, devices collections wiped by device_id). Verified no residual TEST-daypass-* rows after run.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Use /app/backend/tests/test_day_pass.py — it imports the server module in-process, monkey-patches server._verify_google_play to (True, None, {}) and forces GOOGLE_PLAY_SERVICE_ACCOUNT_JSON truthy so the primary Google Play verify path is exercised. Seeding is done through a sync pymongo MongoClient (motor's async client bound to the app's event loop conflicts with per-test loops). To run: `cd /app/backend && python -m pytest tests/test_day_pass.py -v`. After E1 applies the tier-preservation fix, test 3e should switch from FAIL → PASS. All 6 other assertions are green.",
+  "rca_of_issue": "BUG: day-pass verify downgrades lifetime users. Reproduction: seed premium_users with {tier:'lifetime', status:'lifetime', current_period_end:None} then POST /api/premium/google-play-verify with product_id='ironlock_1d'. Observed: response tier='day1', /api/premium/status returns {tier:'day1', status:'active', current_period_end:null}. Expected: tier='lifetime', status='lifetime', current_period_end:null. Root cause: server.py lines 2685-2686 (`if existing.get('status') == 'lifetime' or existing_tier == 'lifetime': current_period_end = None`) only reset cpe, never reset `tier` back to 'lifetime'. Downstream at line 2705 `status_value = 'lifetime' if tier == 'lifetime' else 'active'` then computes 'active' because tier is still 'day1' (from PRODUCT_ID_TO_TIER lookup at 2565). The upsert at 2723 then writes tier:'day1', status:'active' over the lifetime row. Mitigation (main agent): add `tier = existing_tier or 'lifetime'` inside the lifetime branch, mirroring the monthly/annual preservation at 2697-2700."
+}

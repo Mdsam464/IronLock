@@ -90,6 +90,24 @@ const TIER_TO_PRODUCT_ID: Record<TierKey, string> = {
   monthly: "ironlock_monthly",
   annual: "ironlock_annual",
   lifetime: "ironlock_lifetime",
+  day1: "ironlock_1d",
+  day3: "ironlock_3d",
+  day7: "ironlock_7d",
+};
+
+// Day-pass tiers rendered as a low-friction section above the main plan
+// cards. Each is a Google Play CONSUMABLE one-time product so users can
+// re-buy after the timer runs out.
+const DAY_PASS_TIER_ORDER = ["day1", "day3", "day7"] as const;
+type DayPassTier = (typeof DAY_PASS_TIER_ORDER)[number];
+
+type DayPass = {
+  tier: DayPassTier;
+  label: string;
+  duration_days: number;
+  amount_minor: number;
+  amount_display: string;
+  product_id: string;
 };
 
 const PROMISES = [
@@ -106,6 +124,7 @@ export default function PaywallScreen() {
   // shows exactly one currency based on where the device is registered.
   const [currency] = useState<"usd" | "inr">(() => detectCurrency());
   const [plans, setPlans] = useState<Plan[]>([]);
+  const [dayPasses, setDayPasses] = useState<DayPass[]>([]);
   const [selected, setSelected] = useState<TierKey>("annual");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -133,6 +152,12 @@ export default function PaywallScreen() {
         const byTier = new Map(p.plans.map((pl: Plan) => [pl.tier, pl]));
         const ordered = TIER_ORDER.map((t) => byTier.get(t)).filter(Boolean) as Plan[];
         setPlans(ordered);
+        // Day-pass section (may be absent on older backend versions —
+        // handle gracefully).
+        const rawPasses: any[] = Array.isArray((p as any).day_passes) ? (p as any).day_passes : [];
+        setDayPasses(
+          rawPasses.filter((d) => DAY_PASS_TIER_ORDER.includes(d.tier)) as DayPass[],
+        );
       } catch {
         if (!cancelled) setErrorMsg("Couldn't load pricing. Check your connection.");
       } finally {
@@ -225,7 +250,11 @@ export default function PaywallScreen() {
     })();
   }, [router]);
 
-  const buy = async () => {
+  // Shared purchase pipeline — the main "CONTINUE" button uses the
+  // currently-selected tier, but day-pass rows call this directly with
+  // their own tier so users can one-tap a day pass without touching the
+  // subscription selector.
+  const doPurchase = useCallback(async (tier: TierKey) => {
     if (busy) return;
     setBusy(true);
     setBusyLabel("Opening Play Store…");
@@ -245,28 +274,19 @@ export default function PaywallScreen() {
         return { country: null, locale: null, device_currency: null };
       }
     })();
-    analytics.logEvent("paywall_purchase_started", {
-      tier: selected,
-      ...purchaseContext,
-    });
+    analytics.logEvent("paywall_purchase_started", { tier, ...purchaseContext });
     try {
       const deviceId = await getOrCreateDeviceId();
-      const result = await purchaseTier(selected);
+      const result = await purchaseTier(tier);
       if (!result.ok) {
         setErrorMsg(result.error || "Purchase failed");
-        // Enriched failure event — include error code (raw exception code
-        // where available), currency/country context, and the tier's
-        // "expected" price so downstream funnels can slice by which tier
-        // + which region fails most often.
-        const failPlan = plans.find((p) => p.tier === selected);
-        const failLive = livePrices[TIER_TO_PRODUCT_ID[selected]];
+        const failPlan = plans.find((p) => p.tier === tier);
+        const failLive = livePrices[TIER_TO_PRODUCT_ID[tier]];
         const failEvent = {
-          tier: selected,
-          product_id: TIER_TO_PRODUCT_ID[selected],
+          tier,
+          product_id: TIER_TO_PRODUCT_ID[tier],
           reason: (result.error || "unknown").slice(0, 80),
           error_code: result.errorCode || null,
-          // Best-effort price context — helps identify "no one buys $19.99
-          // in country X" style patterns.
           currency: failLive?.currency || (currency === "inr" ? "INR" : "USD"),
           price_micros: failLive?.amountMicros ?? (failPlan?.amount_minor ? failPlan.amount_minor * 10_000 : null),
           ...purchaseContext,
@@ -285,104 +305,62 @@ export default function PaywallScreen() {
         original_json: result.originalJson,
         signature: result.signature,
       });
-      await finishPurchase(result.raw);
-      analytics.logEvent("paywall_purchase_verified", { tier: selected, verified: !!verify.verified });
+      // finishPurchase auto-consumes CONSUMABLE tiers (day passes) and
+      // acks the rest as non-consumable — see iap.ts.
+      await finishPurchase(result.raw, { productId: result.productId });
+      analytics.logEvent("paywall_purchase_verified", { tier, verified: !!verify.verified });
 
-      // Mixpanel Revenue Reports — fire $transaction (People.trackCharge)
-      // with the amount in major units. Prefer Play's live price (source of
-      // truth for the actual charge, in micros), fall back to the backend
-      // plan's amount_minor (cents).
       try {
-        const live = livePrices[TIER_TO_PRODUCT_ID[selected]];
-        const plan = plans.find((p) => p.tier === selected);
+        const live = livePrices[TIER_TO_PRODUCT_ID[tier]];
+        const plan = plans.find((p) => p.tier === tier);
+        const pass = dayPasses.find((p) => p.tier === tier);
         let amountMajor = 0;
         let priceMicros: number | null = null;
         let currencyCode = (currency === "inr" ? "INR" : "USD");
-        // Try to pull the base-plan offerId + trial info off the Play
-        // receipt. Field names differ across expo-iap versions; probe
-        // several common shapes and fall through gracefully.
-        const rawPurchase = (result as any).raw || {};
-        const offerId: string | null =
-          rawPurchase.obfuscatedAccountIdAndroid ? null : null; // placeholder no-op
-        const offerToken: string | null =
-          rawPurchase.offerToken ||
-          rawPurchase.offerTokenAndroid ||
-          rawPurchase.subscriptionOfferToken ||
-          null;
         if (live?.amountMicros && live.amountMicros > 0) {
           amountMajor = live.amountMicros / 1_000_000;
           priceMicros = live.amountMicros;
           if (live.currency) currencyCode = live.currency.toUpperCase();
-        } else if (plan?.amount_minor && plan.amount_minor > 0) {
+        } else if (plan?.amount_minor) {
           amountMajor = plan.amount_minor / 100;
           priceMicros = plan.amount_minor * 10_000;
+        } else if (pass?.amount_minor) {
+          amountMajor = pass.amount_minor / 100;
+          priceMicros = pass.amount_minor * 10_000;
         }
-        if (amountMajor > 0) {
-          mixpanel.charge(amountMajor, {
-            tier: selected,
-            product_id: result.productId!,
-            currency: currencyCode,
-            verified: !!verify.verified,
-          });
-        }
-        // Enriched success event — this is the one you'll use for
-        // country/currency/offer breakdowns in Mixpanel Insights.
         mixpanel.track("paywall_purchase_completed", {
-          tier: selected,
-          product_id: result.productId!,
-          amount: amountMajor,           // major units (e.g. 19.99)
-          price_micros: priceMicros,     // e.g. 19_990_000
+          tier,
+          product_id: TIER_TO_PRODUCT_ID[tier],
+          amount: amountMajor,
+          price_micros: priceMicros,
           currency: currencyCode,
           verified: !!verify.verified,
-          offer_id: offerId,
-          offer_token: offerToken ? offerToken.slice(0, 16) : null, // truncated for privacy
-          has_trial: (live?.trialDays ?? 0) > 0,
-          trial_days: live?.trialDays ?? null,
           ...purchaseContext,
         });
-        // CRITICAL: force-flush the event immediately. Without this, the
-        // mixpanel-react-native SDK buffers to local SQLite and only
-        // uploads every ~60s. If the user closes the app right after
-        // seeing "Welcome to IronLock" (very common), the event is lost.
-        // The client-side gap between Play Console "New subscribers" and
-        // Mixpanel "paywall_purchase_completed" was 14/15 — this was the
-        // biggest contributor. Server-side firing (in google-play-verify)
-        // is the redundant safety net.
         try { mixpanel.flush(); } catch { /* noop */ }
-        // Persist tier as a People property for cohort analysis.
+        // Only fire Revenue trackCharge on non-restore, fresh purchases.
+        if (amountMajor > 0) {
+          try { mixpanel.charge(amountMajor, { tier, currency: currencyCode }); } catch { /* noop */ }
+        }
         mixpanel.peopleSet({
-          premium_tier: selected,
+          premium_tier: tier,
           premium_verified: !!verify.verified,
           premium_country: purchaseContext.country,
           premium_currency: currencyCode,
         });
-      } catch { /* revenue reporting is best-effort */ }
-      Alert.alert(
-        "Welcome to IronLock",
-        selected === "annual"
-          ? "Your 1-month free trial has started. Stay disciplined."
-          : "Your premium is active. Reclaim your focus.",
-        [{ text: "Let's go", onPress: () => router.replace("/(tabs)") }],
-      );
+      } catch { /* analytics best-effort */ }
+
+      router.replace("/(tabs)");
     } catch (e: any) {
-      const msg = e?.message || "Could not complete purchase.";
-      setErrorMsg(msg);
-      Alert.alert("Purchase Failed", msg);
-      const errEvent = {
-        tier: selected,
-        product_id: TIER_TO_PRODUCT_ID[selected],
-        reason: msg.slice(0, 80),
-        error_code: e?.code || null,
-        stage: "verify_or_finish",
-        ...purchaseContext,
-      };
-      analytics.logEvent("paywall_purchase_error", errEvent);
-      mixpanel.track("paywall_purchase_error", errEvent);
+      setErrorMsg(e?.message || "Purchase failed. Please try again.");
+      analytics.logEvent("paywall_purchase_error", { tier, ...purchaseContext });
     } finally {
       setBusy(false);
       setBusyLabel("");
     }
-  };
+  }, [busy, currency, dayPasses, livePrices, plans, router]);
+
+  const buy = () => doPurchase(selected);
 
   const restore = async () => {
     if (busy) return;
@@ -434,6 +412,9 @@ export default function PaywallScreen() {
             let restoredTier: TierKey = "monthly";
             if (r.productId === TIER_TO_PRODUCT_ID.annual) restoredTier = "annual";
             else if (r.productId === TIER_TO_PRODUCT_ID.lifetime) restoredTier = "lifetime";
+            else if (r.productId === TIER_TO_PRODUCT_ID.day1) restoredTier = "day1";
+            else if (r.productId === TIER_TO_PRODUCT_ID.day3) restoredTier = "day3";
+            else if (r.productId === TIER_TO_PRODUCT_ID.day7) restoredTier = "day7";
 
             const live = livePrices[r.productId];
             const plan = plans.find((p) => p.tier === restoredTier);
@@ -615,7 +596,71 @@ export default function PaywallScreen() {
           {loading ? (
             <ActivityIndicator color={colors.brand} style={{ marginVertical: space.xl }} />
           ) : (
-            <View style={styles.tiers}>
+            <>
+              {/* Day passes — low-friction "just try it" section. Each row
+                  is its own one-tap buy button (no shared selector), so
+                  a trader who wants a single session can commit in one
+                  tap. Hidden until pricing loads to avoid a layout flash. */}
+              {dayPasses.length > 0 && (
+                <View style={styles.dayPassSection} testID="paywall-day-passes">
+                  <View style={styles.dayPassHeader}>
+                    <Ionicons name="flash-outline" size={16} color={colors.brand} />
+                    <Text style={styles.dayPassHeaderText}>TRY A DAY PASS</Text>
+                    <View style={styles.dayPassNoCommitBadge}>
+                      <Text style={styles.dayPassNoCommitText}>NO SUBSCRIPTION</Text>
+                    </View>
+                  </View>
+                  <Text style={styles.dayPassHelp}>
+                    One-time purchase · full premium · re-buy any time.
+                  </Text>
+                  <View style={styles.dayPassRows}>
+                    {dayPasses.map((dp) => {
+                      const live = livePrices[TIER_TO_PRODUCT_ID[dp.tier as TierKey]];
+                      const display = live?.display || dp.amount_display;
+                      const isBusyThisTier = busy && busyLabel !== "Restoring…";
+                      return (
+                        <Pressable
+                          key={dp.tier}
+                          onPress={() => doPurchase(dp.tier as TierKey)}
+                          disabled={busy}
+                          style={({ pressed }) => [
+                            styles.dayPassRow,
+                            pressed && !busy && styles.dayPassRowPressed,
+                            busy && { opacity: 0.6 },
+                          ]}
+                          testID={`paywall-day-pass-${dp.tier}`}
+                        >
+                          <View style={styles.dayPassLeft}>
+                            <Text style={styles.dayPassDuration}>
+                              {dp.duration_days}{" "}
+                              <Text style={styles.dayPassDurationUnit}>
+                                {dp.duration_days === 1 ? "DAY" : "DAYS"}
+                              </Text>
+                            </Text>
+                            <Text style={styles.dayPassSub}>Full premium access</Text>
+                          </View>
+                          <View style={styles.dayPassRight}>
+                            <Text style={styles.dayPassPrice}>{display}</Text>
+                            <View style={styles.dayPassBuyChip}>
+                              {isBusyThisTier ? (
+                                <ActivityIndicator color="#FFFFFF" size="small" />
+                              ) : (
+                                <Text style={styles.dayPassBuyText}>BUY</Text>
+                              )}
+                            </View>
+                          </View>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  <View style={styles.dayPassDivider}>
+                    <View style={styles.dayPassDividerLine} />
+                    <Text style={styles.dayPassDividerText}>OR SAVE WITH A PLAN</Text>
+                    <View style={styles.dayPassDividerLine} />
+                  </View>
+                </View>
+              )}
+              <View style={styles.tiers}>
               {plans.map((pl) => {
                 const active = selected === pl.tier;
                 // Prefer Google Play's live formatted price when we have it —
@@ -671,6 +716,7 @@ export default function PaywallScreen() {
                 );
               })}
             </View>
+            </>
           )}
 
           {!!errorMsg && (
@@ -851,6 +897,120 @@ const styles = StyleSheet.create({
   currencyText: { color: colors.textSecondary, fontWeight: "700", fontSize: 12, letterSpacing: 1 },
   currencyTextActive: { color: "#fff" },
   tiers: { gap: space.sm, marginTop: space.sm },
+  // ---- Day-pass section ------------------------------------------------
+  dayPassSection: {
+    marginTop: space.sm,
+    marginBottom: space.md,
+  },
+  dayPassHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 4,
+  },
+  dayPassHeaderText: {
+    ...typography.label,
+    color: colors.brand,
+    letterSpacing: 1.6,
+    fontSize: 12,
+  },
+  dayPassNoCommitBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    backgroundColor: colors.brandDim,
+    borderWidth: 1,
+    borderColor: colors.borderActive,
+    marginLeft: 4,
+  },
+  dayPassNoCommitText: {
+    color: colors.brand,
+    fontSize: 8,
+    fontWeight: "800",
+    letterSpacing: 1,
+  },
+  dayPassHelp: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    marginBottom: space.sm,
+  },
+  dayPassRows: { gap: 8 },
+  dayPassRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.sm,
+    paddingVertical: 14,
+    paddingHorizontal: space.md,
+    minHeight: 64,
+  },
+  dayPassRowPressed: {
+    borderColor: colors.brand,
+    backgroundColor: colors.brandDim,
+  },
+  dayPassLeft: { flex: 1 },
+  dayPassDuration: {
+    color: colors.textPrimary,
+    fontSize: 22,
+    fontWeight: "800",
+    letterSpacing: -0.5,
+  },
+  dayPassDurationUnit: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: colors.textSecondary,
+    letterSpacing: 1.2,
+  },
+  dayPassSub: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  dayPassRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+  },
+  dayPassPrice: {
+    color: colors.textPrimary,
+    fontSize: 16,
+    fontWeight: "700",
+  },
+  dayPassBuyChip: {
+    backgroundColor: colors.brand,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: radii.pill,
+    minWidth: 60,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dayPassBuyText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 1,
+  },
+  dayPassDivider: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: space.lg,
+    marginBottom: space.sm,
+  },
+  dayPassDividerLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
+  },
+  dayPassDividerText: {
+    ...typography.label,
+    color: colors.textTertiary,
+    letterSpacing: 1.5,
+    fontSize: 10,
+  },
   tierCard: {
     borderWidth: 1,
     borderColor: colors.border,

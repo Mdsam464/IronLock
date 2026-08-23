@@ -251,3 +251,10 @@ only activate in the production Android build.
 - Three chips: Trading / Productivity / Both. Selecting persists to `onboarding.intent` immediately.
 - Vault re-orders its CTAs on next focus (uses `useFocusEffect` to reload the intent).
 - Enables users who mis-selected during onboarding, or whose focus shifts over time, to flip modes without resetting the whole app.
+
+### Google Play Day Passes (2026-08-23)
+- Three one-time CONSUMABLE products on Google Play: `ironlock_1d` (₹12 / $0.25), `ironlock_3d` (₹18 / $0.50), `ironlock_7d` (₹30 / $0.75).
+- Backend: `google_play_verify` handles day passes with additive stacking (max(now, existing_end) + duration_days), token-level idempotency, and never downgrades higher tiers (lifetime / active monthly-annual).
+- Paywall: "TRY A DAY PASS" section at the top with per-row BUY chips; classic subscription plans sit below an "OR SAVE WITH A PLAN" divider.
+- iap.ts: added `ONE_TIME_TIERS` and `CONSUMABLE_TIERS`; `finishPurchase` inspects the productId to decide consume vs acknowledge.
+- 7/7 backend pytest cases green: pricing INR/USD, first buy, idempotent replay, additive stacking, monthly no-downgrade, lifetime no-downgrade.

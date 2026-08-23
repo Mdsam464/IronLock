@@ -251,3 +251,39 @@ None — feature works exactly as specified.
 - Test edge cases of the preset lifecycle: adding until `MAX_CUSTOM_PRESETS=8` limit (should Alert), deleting from 2→1 (delete button disappears), renaming to empty string (should keep old name).
 - Verify `intent` state is honored in useFocusEffect refetch (i.e. changing intent in Settings would live-update the Vault ordering — currently only re-reads on screen focus).
 
+
+---
+
+## Iteration 21 — Google Play Day-Pass Products (2026-08-23)
+
+**Task:** Wire up 3 one-time consumable products the user created in Play Console:
+- `ironlock_1d` — ₹12 / $0.25 — 1-day full premium access
+- `ironlock_3d` — ₹18 / $0.50 — 3-day full premium access
+- `ironlock_7d` — ₹30 / $0.75 — 7-day full premium access
+
+**Backend (`server.py`):**
+- `PRICING` extended with 3 new tiers (`day1`, `day3`, `day7`) each carrying `duration_days` and an `is_pass: True` marker. `DAY_PASS_TIERS` set derives from this.
+- `google_play_verify` now special-cases day-pass tiers:
+  * Idempotency: if a `premium_orders` doc already exists with the same `(device_id, purchase_token)` and `status="active"`, we return the existing entitlement instead of stacking bonus days.
+  * `current_period_end = max(now, existing_end) + duration_days` — stacks additively so users who buy a second pass mid-way through the first one get the days appended.
+  * Never downgrades a `lifetime` account. If existing tier is `monthly`/`annual` and still active, we keep that higher tier while still adding the day-pass days.
+- `/premium/pricing` now returns a `day_passes: [...]` array alongside `plans`.
+
+**Frontend (`iap.ts`, `paywall.tsx`, `api.ts`):**
+- `PRODUCT_IDS` now includes `day1/day3/day7`. New helper `tierFromProductId()` + `ONE_TIME_TIERS` / `CONSUMABLE_TIERS` sets.
+- `purchaseTier` uses `isOneTime(tier)` (was `tier !== "lifetime"`) to decide subscription vs inapp.
+- `finishPurchase(raw, { productId })` now inspects the product ID to decide whether to consume (day passes) or acknowledge as non-consumable (lifetime, subs).
+- `fetchLivePrices` queries all inapp SKUs including passes.
+- Paywall UI: new "TRY A DAY PASS" section at the top with 3 tap-to-buy rows, an "OR SAVE WITH A PLAN" divider, and per-row loading states.
+- `restorePurchases` reverse-lookup now maps day-pass product IDs back to their tier keys for correct analytics.
+
+**Manual smoke test (2026-08-23):**
+- `GET /api/premium/pricing?currency=inr` returned the `day_passes` array with correct labels + minor amounts (1200/1800/3000 paise).
+- Playwright web preview: paywall renders 3 day-pass rows above the plans; `paywall-day-pass-day1/3/7` testIDs all present.
+- Backend restarted cleanly.
+
+**What still needs testing:**
+- Backend: verify the day-pass verify path with mocked `verify_google_play` (skip if the tests can't mock the Google API — the unit-level idempotency check is what we care about).
+- Frontend: verify tapping a day-pass row triggers the purchase flow (will fail in web preview since Play Billing is native-only; that's expected).
+- Cannot fully verify on native without a signed EAS build; user must redeploy.
+
