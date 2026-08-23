@@ -42,15 +42,20 @@ const CATEGORIES = [
 
 export default function LockSetup() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ seconds?: string; jit?: string }>();
+  const params = useLocalSearchParams<{ seconds?: string; jit?: string; preset?: string }>();
   const initial = params.seconds ? parseInt(params.seconds, 10) : 3600;
   // JIT mode: user tapped "Lock 1 hr (watch ad)" on the Vault. Duration is
   // locked to 60 min; the "I AGREE" typebox is skipped (they've already
   // committed by tapping the CTA and sitting through an ad); primary button
   // fires the rewarded-ad flow before starting the lock.
   const isJit = params.jit === "1";
+  // Market-hours preset — arriving from `/market-lock`. Pre-select `trading`
+  // category so the user can just review + confirm.
+  const isMarketPreset = params.preset === "market_hours";
   const [seconds, setSeconds] = useState(isJit ? 3600 : initial);
-  const [categories, setCategories] = useState<string[]>(["social_media", "adult"]);
+  const [categories, setCategories] = useState<string[]>(
+    isMarketPreset ? ["trading"] : ["social_media", "adult"],
+  );
   const [confirmation, setConfirmation] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [whitelist, setWhitelist] = useState<string[]>([]);

@@ -561,6 +561,31 @@ export default function PaywallScreen() {
             ))}
           </View>
 
+          {/* For traders — dedicated persona pitch for stock/crypto/forex
+              users. Placed above the cross-platform banner because it's
+              a specific value-prop hook. Free tier includes trading in
+              the blocklist, but Premium unlocks unlimited multi-day locks
+              AND the Market-Hours preset (schedule "no touch till close"). */}
+          <View style={styles.tradersCard}>
+            <View style={styles.tradersHeader}>
+              <Ionicons name="trending-up" size={18} color={colors.brand} />
+              <Text style={styles.tradersHeaderText}>FOR TRADERS</Text>
+              <View style={styles.tradersNewBadge}>
+                <Text style={styles.tradersNewBadgeText}>NEW</Text>
+              </View>
+            </View>
+            <Text style={styles.tradersTitle}>Beat FOMO. Every session.</Text>
+            <Text style={styles.tradersCopy}>
+              78% of day traders lose money. Discipline is the edge. Seal Robinhood, Coinbase, Zerodha, TradingView & 70+ more with one tap — for the full 9:30–4 window.
+            </Text>
+            <View style={styles.tradersBullets}>
+              <TraderBullet icon="calendar-outline" text="Market-Hours preset · US, India, UK, EU" />
+              <TraderBullet icon="infinite-outline" text="Unlimited multi-day locks" premiumOnly />
+              <TraderBullet icon="shield-checkmark-outline" text="Web-login bypass sealed (browsers + stores)" />
+              <TraderBullet icon="analytics-outline" text="Also blocks TradingView, Investing, Bloomberg" />
+            </View>
+          </View>
+
           {/* Cross-platform expansion promise — reassures buyers that today's
               subscription covers tomorrow's iOS / Windows / Mac clients at no
               extra cost. Placed above tier cards for maximum influence on
@@ -702,6 +727,28 @@ export default function PaywallScreen() {
     </>
   );
 }
+
+// Small render helper — kept out of the main component so we don't
+// pollute its closure. Icon-first bullet with an optional "Premium"
+// suffix chip for perks that gate behind the subscription.
+function TraderBullet({ icon, text, premiumOnly }: {
+  icon: React.ComponentProps<typeof Ionicons>["name"];
+  text: string;
+  premiumOnly?: boolean;
+}) {
+  return (
+    <View style={styles.traderBulletRow}>
+      <Ionicons name={icon} size={16} color={colors.textSecondary} />
+      <Text style={styles.traderBulletText}>{text}</Text>
+      {premiumOnly && (
+        <View style={styles.premiumChip}>
+          <Text style={styles.premiumChipText}>PREMIUM</Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
@@ -875,4 +922,77 @@ const styles = StyleSheet.create({
   freeLinkText: { color: colors.textTertiary, fontSize: 12, textDecorationLine: "underline" },
   legalCopy: { color: colors.textTertiary, textAlign: "center", fontSize: 11, marginTop: 4, lineHeight: 16 },
   legalLink: { color: colors.brand, textDecorationLine: "underline" },
+  // ==== For-Traders section ====
+  tradersCard: {
+    backgroundColor: colors.brandSoft,
+    borderColor: colors.brand,
+    borderWidth: 1,
+    borderRadius: radii.md,
+    padding: space.md,
+    marginBottom: space.md,
+  },
+  tradersHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 6,
+  },
+  tradersHeaderText: {
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 1.4,
+    color: colors.brand,
+  },
+  tradersNewBadge: {
+    backgroundColor: colors.brand,
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  tradersNewBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 9,
+    fontWeight: "900",
+    letterSpacing: 0.8,
+  },
+  tradersTitle: {
+    fontSize: 18,
+    fontWeight: "800",
+    color: colors.textPrimary,
+    letterSpacing: -0.3,
+    marginBottom: 6,
+  },
+  tradersCopy: {
+    fontSize: 13,
+    color: colors.textSecondary,
+    lineHeight: 20,
+    marginBottom: space.sm,
+  },
+  tradersBullets: {
+    gap: 8,
+    marginTop: 4,
+  },
+  traderBulletRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  traderBulletText: {
+    flex: 1,
+    fontSize: 13,
+    color: colors.textPrimary,
+  },
+  premiumChip: {
+    backgroundColor: colors.brand,
+    borderRadius: 4,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+  },
+  premiumChipText: {
+    color: "#FFFFFF",
+    fontSize: 9,
+    fontWeight: "900",
+    letterSpacing: 0.6,
+  },
+
 });

@@ -312,6 +312,28 @@ export default function Dashboard() {
           <Ionicons name="arrow-forward" size={18} color={colors.bg} />
         </Pressable>
 
+        {/* Market-Hours Preset — one-tap "seal until close" for traders.
+            Sits right below the JIT card. Shown to everyone since it's
+            a workflow shortcut, not a paywall gate. Free-tier users still
+            need to hit the ad flow on the setup screen for durations > 60m. */}
+        <Pressable
+          style={styles.marketLockBtn}
+          onPress={() => {
+            analytics.logEvent("market_lock_cta_tapped");
+            router.push("/market-lock" as any);
+          }}
+          testID="market-lock-button"
+        >
+          <View style={styles.marketLockIconWrap}>
+            <Ionicons name="trending-up-outline" size={20} color={colors.textPrimary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.marketLockTitle}>MARKET HOURS LOCK</Text>
+            <Text style={styles.marketLockSub}>Seal trading apps 9:30 – 4 · beat FOMO</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+        </Pressable>
+
         {/* Free-tier JIT shortcut: one tap → watch ad → 1-hour lock starts.
             Sits directly below CUSTOM LOCK so it reads as a companion
             action, not a competing primary. Premium users don't need it —
@@ -610,6 +632,43 @@ const styles = StyleSheet.create({
     letterSpacing: 1.4,
   },
   jitLockSub: {
+    color: colors.textSecondary,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  // Market-Hours Lock button — one-tap "seal for the trading session".
+  // Sits between CUSTOM LOCK and the free-tier JIT card. Uses a neutral
+  // dark chip (like a "pro" action, not the loud brand-blue of JIT) so
+  // both CTAs read together, not compete.
+  marketLockBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radii.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: 12,
+    marginBottom: space.sm,
+  },
+  marketLockIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.bg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  marketLockTitle: {
+    color: colors.textPrimary,
+    fontSize: 13,
+    fontWeight: "800",
+    letterSpacing: 1.4,
+  },
+  marketLockSub: {
     color: colors.textSecondary,
     fontSize: 11,
     marginTop: 2,
