@@ -38,7 +38,7 @@ export default function Dashboard() {
     sessions_completed: number;
     longest_session_seconds: number;
   } | null>(null);
-  const [premium, setPremium] = useState<{ active: boolean; tier: string | null } | null>(null);
+  const [premium, setPremium] = useState<{ active: boolean; tier: string | null; current_period_end?: string | null } | null>(null);
   const [quote, setQuote] = useState("");
   const [streak, setStreak] = useState<{
     clean_sessions_week: number;
@@ -46,6 +46,13 @@ export default function Dashboard() {
     current_streak_days: number;
   } | null>(null);
   const [intent, setIntent] = useState<UserIntent | null>(null);
+  // Live tick — drives the day-pass countdown chip. 30s cadence is plenty
+  // for a "days left" display and won't drain battery.
+  const [nowTick, setNowTick] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [perms, setPerms] = useState<{
@@ -195,6 +202,59 @@ export default function Dashboard() {
             </Text>
           </View>
         </View>
+
+        {/* Day-Pass Countdown — visible only while a short-duration pass
+            (day1/day3/day7) is active. Shows the user exactly what they
+            paid for with a live "X days · Yh Zm left" ticker so they can
+            plan the next re-buy. Hidden for lifetime and long-term subs. */}
+        {(() => {
+          const tier = premium?.tier;
+          const cpe = premium?.current_period_end;
+          if (!premium?.active || !cpe) return null;
+          if (tier !== "day1" && tier !== "day3" && tier !== "day7") return null;
+          const endMs = Date.parse(cpe);
+          const remainMs = endMs - nowTick;
+          if (!isFinite(endMs) || remainMs <= 0) return null;
+          const totalMin = Math.floor(remainMs / 60000);
+          const days = Math.floor(totalMin / (60 * 24));
+          const hours = Math.floor((totalMin % (60 * 24)) / 60);
+          const minutes = totalMin % 60;
+          const chunks: string[] = [];
+          if (days > 0) chunks.push(`${days} day${days === 1 ? "" : "s"}`);
+          if (hours > 0 || days > 0) chunks.push(`${hours}h`);
+          chunks.push(`${minutes}m`);
+          const passLabel = tier === "day1" ? "1-Day Pass"
+            : tier === "day3" ? "3-Day Pass"
+            : "7-Day Pass";
+          const runningLow = remainMs < 24 * 60 * 60 * 1000; // < 24h
+          return (
+            <View
+              style={[styles.passCard, runningLow && styles.passCardWarn]}
+              testID="day-pass-countdown"
+            >
+              <View style={[styles.passIconWrap, runningLow && styles.passIconWrapWarn]}>
+                <Ionicons
+                  name={runningLow ? "hourglass-outline" : "flash-outline"}
+                  size={20}
+                  color={runningLow ? colors.nuclear : colors.brand}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.passLabelText}>{passLabel.toUpperCase()}</Text>
+                <Text style={styles.passRemaining} testID="day-pass-remaining">
+                  {chunks.join(" · ")} left
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => router.push("/paywall" as any)}
+                style={styles.passExtendBtn}
+                testID="day-pass-extend"
+              >
+                <Text style={styles.passExtendText}>EXTEND</Text>
+              </Pressable>
+            </View>
+          );
+        })()}
 
         {/* Trading Streak Widget — a positive-reinforcement chip that
             surfaces two disciplined-behavior signals at a glance:
@@ -576,6 +636,61 @@ const styles = StyleSheet.create({
     padding: space.md,
     borderRadius: radii.sm,
     marginBottom: space.md,
+  },
+  // Day-pass live-countdown chip. Uses the same visual language as the
+  // streak card but gets an urgent warn variant when < 24h remain.
+  passCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    backgroundColor: colors.brandSoft,
+    borderWidth: 1,
+    borderColor: colors.borderActive,
+    padding: space.md,
+    borderRadius: radii.sm,
+    marginBottom: space.md,
+  },
+  passCardWarn: {
+    backgroundColor: colors.nuclearDim,
+    borderColor: "rgba(255,51,51,0.4)",
+  },
+  passIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.bg,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: colors.borderActive,
+  },
+  passIconWrapWarn: {
+    borderColor: "rgba(255,51,51,0.4)",
+  },
+  passLabelText: {
+    ...typography.label,
+    color: colors.textSecondary,
+    fontSize: 10,
+    letterSpacing: 1.4,
+  },
+  passRemaining: {
+    color: colors.textPrimary,
+    fontSize: 15,
+    fontWeight: "800",
+    letterSpacing: -0.2,
+    marginTop: 2,
+  },
+  passExtendBtn: {
+    backgroundColor: colors.brand,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radii.pill,
+  },
+  passExtendText: {
+    color: "#FFFFFF",
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 1,
   },
   streakIconWrap: {
     width: 36,

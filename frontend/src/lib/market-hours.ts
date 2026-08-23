@@ -16,7 +16,7 @@ export interface RegionInfo {
   id: MarketRegion;
   label: string;
   flag: string;
-  openHour: number;     // 24h, local time
+  openHour: number;     // 24h — interpreted in `timezone` (or device local if unset).
   openMinute: number;
   closeHour: number;
   closeMinute: number;
@@ -24,6 +24,12 @@ export interface RegionInfo {
   // If `includeWeekends` is true (custom regions only), the schedule
   // runs 7-days-a-week — useful for crypto, forex or 24/7 desks.
   includeWeekends?: boolean;
+  // IANA timezone name (e.g. "America/New_York", "Asia/Tokyo"). When
+  // present, open/close times are interpreted in this zone regardless of
+  // the device clock — so a trader in Bangalore who follows the Tokyo
+  // open still sees 09:00 JST as the correct market open. When absent,
+  // times fall back to the device's local timezone.
+  timezone?: string;
 }
 
 // User-configurable hours for MarketRegion = "custom". Persisted to
@@ -36,6 +42,8 @@ export interface CustomHours {
   closeMinute: number;
   includeWeekends: boolean;
   label?: string;
+  // Optional IANA timezone. Empty/unset = device local time.
+  timezone?: string;
 }
 
 export const DEFAULT_CUSTOM_HOURS: CustomHours = {
@@ -193,6 +201,9 @@ export interface CustomPreset {
   closeHour: number;
   closeMinute: number;
   includeWeekends: boolean;
+  // Optional IANA timezone name. When set, the preset's open/close is
+  // interpreted in this zone. Empty string / undefined = device local.
+  timezone?: string;
 }
 
 interface CustomPresetsBundle {
@@ -268,6 +279,7 @@ async function loadCustomPresetsBundle(): Promise<CustomPresetsBundle> {
                 closeHour: clampHour(p.closeHour),
                 closeMinute: clampMinute(p.closeMinute),
                 includeWeekends: !!p.includeWeekends,
+                timezone: typeof p.timezone === "string" && p.timezone.length ? p.timezone : undefined,
               }
               : null
           ))
@@ -302,6 +314,7 @@ export async function createCustomPreset(input: Partial<CustomPreset> & { name?:
     closeHour: clampHour(input.closeHour ?? DEFAULT_CUSTOM_HOURS.closeHour),
     closeMinute: clampMinute(input.closeMinute ?? DEFAULT_CUSTOM_HOURS.closeMinute),
     includeWeekends: !!input.includeWeekends,
+    timezone: input.timezone && input.timezone.length ? input.timezone : undefined,
   };
   bundle.presets.push(p);
   bundle.activeId = p.id;
@@ -338,6 +351,21 @@ export async function setActiveCustomPreset(id: string): Promise<void> {
   await saveCustomPresetsBundle(bundle);
 }
 
+// Persist a new order for the preset chip row (drag-to-reorder). The
+// caller supplies the full array in the new order — this function
+// validates and swaps in one atomic write. Silently ignores any preset
+// IDs not currently in the bundle.
+export async function reorderCustomPresets(newOrder: CustomPreset[]): Promise<void> {
+  const bundle = await loadCustomPresetsBundle();
+  const knownIds = new Set(bundle.presets.map((p) => p.id));
+  const cleaned = newOrder.filter((p) => knownIds.has(p.id));
+  // Union with any presets the caller might have missed (defensive).
+  const seen = new Set(cleaned.map((p) => p.id));
+  for (const p of bundle.presets) if (!seen.has(p.id)) cleaned.push(p);
+  bundle.presets = cleaned;
+  await saveCustomPresetsBundle(bundle);
+}
+
 export function presetToRegionInfo(p: CustomPreset): RegionInfo {
   return {
     id: "custom",
@@ -348,6 +376,7 @@ export function presetToRegionInfo(p: CustomPreset): RegionInfo {
     closeHour: p.closeHour,
     closeMinute: p.closeMinute,
     includeWeekends: p.includeWeekends,
+    timezone: p.timezone && p.timezone.length ? p.timezone : undefined,
   };
 }
 
@@ -427,6 +456,79 @@ function _nextWeekday(from: Date): Date {
   return d;
 }
 
+// ---------------------------------------------------------------------------
+// Timezone-aware variants — used when a RegionInfo carries an IANA `timezone`
+// (e.g. a "Tokyo Open" preset should compute 09:00 in JST regardless of the
+// user's device clock). We implement TZ conversion via `Intl.DateTimeFormat`
+// so we don't need moment / luxon. Hermes/JSC on modern RN supports it.
+// ---------------------------------------------------------------------------
+function _tzOffsetMs(tz: string, at: Date): number {
+  try {
+    const dtf = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      hour12: false,
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+    });
+    const parts = dtf.formatToParts(at);
+    const m: any = {};
+    for (const p of parts) if (p.type !== "literal") m[p.type] = parseInt(p.value, 10);
+    // Guard the boundary: `hour` sometimes formats as "24" for midnight.
+    const hh = m.hour === 24 ? 0 : m.hour;
+    const asUtc = Date.UTC(m.year, m.month - 1, m.day, hh, m.minute, m.second);
+    return asUtc - at.getTime();
+  } catch {
+    return 0;
+  }
+}
+
+function _atTimeInTz(baseDate: Date, tz: string | undefined, h: number, m: number): Date {
+  if (!tz) return _atTime(baseDate, h, m);
+  try {
+    // Extract Y/M/D of baseDate as it reads in `tz`.
+    const dtf = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      year: "numeric", month: "2-digit", day: "2-digit",
+    });
+    const parts = dtf.formatToParts(baseDate);
+    const map: any = {};
+    for (const p of parts) if (p.type !== "literal") map[p.type] = parseInt(p.value, 10);
+    // Treat (Y,M,D,h,m) as if it were UTC, then subtract `tz` offset at
+    // that instant to arrive at the actual UTC ms. Two-step because
+    // DST-transition days can shift the offset by ±1h between the naive
+    // UTC guess and the true local moment.
+    const naiveUtc = Date.UTC(map.year, map.month - 1, map.day, h, m, 0, 0);
+    const provisional = new Date(naiveUtc);
+    const offset = _tzOffsetMs(tz, provisional);
+    return new Date(naiveUtc - offset);
+  } catch {
+    return _atTime(baseDate, h, m);
+  }
+}
+
+function _isWeekendInTz(d: Date, tz?: string): boolean {
+  if (!tz) return _isWeekend(d);
+  try {
+    const wd = new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short" }).format(d);
+    return wd === "Sat" || wd === "Sun";
+  } catch {
+    return _isWeekend(d);
+  }
+}
+
+function _nextWeekdayInTz(from: Date, tz?: string): Date {
+  if (!tz) return _nextWeekday(from);
+  // Walk day-by-day until it's a weekday in `tz`. Return the resulting
+  // Date object (its wall-clock components inside `_atTimeInTz` will be
+  // derived, so we don't need to floor to midnight here).
+  let d = from;
+  for (let i = 0; i < 8; i++) {
+    d = new Date(d.getTime() + 24 * 60 * 60 * 1000);
+    if (!_isWeekendInTz(d, tz)) return d;
+  }
+  return d;
+}
+
 export function computeMarketWindow(
   region: MarketRegion | RegionInfo,
   now: Date = new Date(),
@@ -435,8 +537,12 @@ export function computeMarketWindow(
     ? (BASE_REGIONS[region as Exclude<MarketRegion, "custom">] ?? REGIONS.custom)
     : region;
   const includeWeekends = !!info.includeWeekends;
-  const todayOpen = _atTime(now, info.openHour, info.openMinute);
-  const todayClose = _atTime(now, info.closeHour, info.closeMinute);
+  const tz = info.timezone;
+  // Timezone-aware "today's open/close" — when the preset carries a
+  // timezone (e.g. "Asia/Tokyo") the hours are interpreted in that zone
+  // regardless of the device clock. Falls back to device-local otherwise.
+  const todayOpen = _atTimeInTz(now, tz, info.openHour, info.openMinute);
+  const todayClose = _atTimeInTz(now, tz, info.closeHour, info.closeMinute);
   // Handle overnight schedules (e.g., 22:00 → 04:00) by treating close
   // as the next-day timestamp when close ≤ open.
   const overnight =
@@ -445,7 +551,7 @@ export function computeMarketWindow(
   const effectiveClose = overnight
     ? new Date(todayClose.getTime() + 24 * 60 * 60 * 1000)
     : todayClose;
-  const weekend = !includeWeekends && _isWeekend(now);
+  const weekend = !includeWeekends && _isWeekendInTz(now, tz);
 
   let status: MarketStatus;
   let nextOpen: Date;
@@ -453,9 +559,9 @@ export function computeMarketWindow(
 
   if (weekend) {
     status = "weekend";
-    const monday = _nextWeekday(now);
-    nextOpen = _atTime(monday, info.openHour, info.openMinute);
-    const nc = _atTime(monday, info.closeHour, info.closeMinute);
+    const monday = _nextWeekdayInTz(now, tz);
+    nextOpen = _atTimeInTz(monday, tz, info.openHour, info.openMinute);
+    const nc = _atTimeInTz(monday, tz, info.closeHour, info.closeMinute);
     nextClose = overnight ? new Date(nc.getTime() + 24 * 60 * 60 * 1000) : nc;
   } else if (now < todayOpen) {
     status = "pre_open";
@@ -468,10 +574,10 @@ export function computeMarketWindow(
   } else {
     status = "post_close";
     const nd = includeWeekends
-      ? (() => { const d = new Date(now); d.setDate(d.getDate() + 1); d.setHours(0, 0, 0, 0); return d; })()
-      : _nextWeekday(now);
-    nextOpen = _atTime(nd, info.openHour, info.openMinute);
-    const nc = _atTime(nd, info.closeHour, info.closeMinute);
+      ? new Date(now.getTime() + 24 * 60 * 60 * 1000)
+      : _nextWeekdayInTz(now, tz);
+    nextOpen = _atTimeInTz(nd, tz, info.openHour, info.openMinute);
+    const nc = _atTimeInTz(nd, tz, info.closeHour, info.closeMinute);
     nextClose = overnight ? new Date(nc.getTime() + 24 * 60 * 60 * 1000) : nc;
   }
 
@@ -511,16 +617,30 @@ export function formatHms(totalSeconds: number): string {
   return parts.join(" ") || "0s";
 }
 
-export function humanTime(d: Date): string {
-  return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+export function humanTime(d: Date, tz?: string): string {
+  return d.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: tz,
+  });
 }
 
-export function humanDay(d: Date, ref: Date = new Date()): string {
+export function humanDay(d: Date, ref: Date = new Date(), tz?: string): string {
   const dayMs = 24 * 60 * 60 * 1000;
-  const dRef = new Date(ref); dRef.setHours(0, 0, 0, 0);
-  const dD = new Date(d); dD.setHours(0, 0, 0, 0);
-  const diff = Math.round((dD.getTime() - dRef.getTime()) / dayMs);
+  // Compare calendar days IN the target tz (or device local) so that
+  // "today"/"tomorrow" flip at midnight in the market's timezone, not the
+  // user's — matters for a Tokyo trader in NYC checking their Vault.
+  const dayKey = (t: Date) => {
+    if (!tz) { const x = new Date(t); x.setHours(0, 0, 0, 0); return x.getTime(); }
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit",
+    }).formatToParts(t);
+    const map: any = {};
+    for (const p of parts) if (p.type !== "literal") map[p.type] = parseInt(p.value, 10);
+    return Date.UTC(map.year, map.month - 1, map.day);
+  };
+  const diff = Math.round((dayKey(d) - dayKey(ref)) / dayMs);
   if (diff === 0) return "today";
   if (diff === 1) return "tomorrow";
-  return d.toLocaleDateString(undefined, { weekday: "long" });
+  return d.toLocaleDateString(undefined, { weekday: "long", timeZone: tz });
 }

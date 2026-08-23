@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { AppState, Platform } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { ErrorBoundary } from "@/src/components/ErrorBoundary";
@@ -316,19 +317,21 @@ export default function RootLayout() {
 
   return (
     <ErrorBoundary>
-      <SafeAreaProvider>
-        <StatusBar style="light" />
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: "#050505" },
-            animation: "fade",
-          }}
-        />
-        {/* Version-gate modal — renders above every screen. Blocks the whole
-            app when the backend reports the current version is too old. */}
-        <VersionGate />
-      </SafeAreaProvider>
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <SafeAreaProvider>
+          <StatusBar style="light" />
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: "#050505" },
+              animation: "fade",
+            }}
+          />
+          {/* Version-gate modal — renders above every screen. Blocks the whole
+              app when the backend reports the current version is too old. */}
+          <VersionGate />
+        </SafeAreaProvider>
+      </GestureHandlerRootView>
     </ErrorBoundary>
   );
 }

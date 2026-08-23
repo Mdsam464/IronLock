@@ -370,7 +370,7 @@ export const api = {
       }[];
     }>(`/premium/pricing?currency=${currency}`, { auth: false }),
   premiumStatus: (device_id: string) =>
-    req<{ active: boolean; tier: string | null; status?: string; verified?: boolean }>(
+    req<{ active: boolean; tier: string | null; status?: string; verified?: boolean; current_period_end?: string | null }>(
       `/premium/status?device_id=${encodeURIComponent(device_id)}`,
     ),
   googlePlayVerify: (body: {

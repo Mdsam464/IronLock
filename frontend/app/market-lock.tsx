@@ -18,10 +18,16 @@ import {
   TextInput,
   Alert,
   Platform,
+  Modal,
+  FlatList,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import DraggableFlatList, {
+  ScaleDecorator,
+  type RenderItemParams,
+} from "react-native-draggable-flatlist";
 
 import { colors, radii, space, typography } from "@/src/lib/theme";
 import {
@@ -37,6 +43,7 @@ import {
   renameCustomPreset,
   deleteCustomPreset,
   setActiveCustomPreset,
+  reorderCustomPresets,
   presetToRegionInfo,
   MAX_CUSTOM_PRESETS,
   type CustomPreset,
@@ -45,6 +52,27 @@ import {
   type RegionInfo,
 } from "@/src/lib/market-hours";
 import { mixpanel } from "@/src/lib/mixpanel";
+
+// Common trader timezones for the preset TZ picker. `tz` uses IANA names
+// so DST is handled automatically by `Intl.DateTimeFormat`. `undefined`
+// (via the "Device local" row) falls back to the phone's clock.
+const TZ_OPTIONS: { tz?: string; label: string; sub: string }[] = [
+  { tz: undefined, label: "Device local", sub: "Follow this phone's clock" },
+  { tz: "America/New_York",   label: "New York",    sub: "NYSE, Nasdaq" },
+  { tz: "America/Chicago",    label: "Chicago",     sub: "CME futures" },
+  { tz: "America/Los_Angeles",label: "Los Angeles", sub: "Pacific" },
+  { tz: "Europe/London",      label: "London",      sub: "LSE" },
+  { tz: "Europe/Frankfurt",   label: "Frankfurt",   sub: "XETRA / DAX" },
+  { tz: "Europe/Paris",       label: "Paris",       sub: "Euronext" },
+  { tz: "Asia/Tokyo",         label: "Tokyo",       sub: "TSE" },
+  { tz: "Asia/Hong_Kong",     label: "Hong Kong",   sub: "HKEX" },
+  { tz: "Asia/Singapore",     label: "Singapore",   sub: "SGX" },
+  { tz: "Asia/Shanghai",      label: "Shanghai",    sub: "SSE" },
+  { tz: "Asia/Kolkata",       label: "Mumbai",      sub: "NSE / BSE" },
+  { tz: "Asia/Dubai",         label: "Dubai",       sub: "DFM / ADX" },
+  { tz: "Australia/Sydney",   label: "Sydney",      sub: "ASX" },
+  { tz: "UTC",                label: "UTC",         sub: "Crypto / neutral" },
+];
 
 export default function MarketLockScreen() {
   const router = useRouter();
@@ -133,6 +161,25 @@ export default function MarketLockScreen() {
     if (region === "custom") refresh("custom", p);
     mixpanel.track("market_lock_preset_switched", { preset_name: p?.name });
   }, [presets, region, refresh]);
+
+  // Long-press → drag reorder handler. Persists the new order to
+  // AsyncStorage so the "most-used schedule on the left" survives
+  // relaunches.
+  const onReorder = useCallback(async (data: CustomPreset[]) => {
+    setPresets(data);
+    await reorderCustomPresets(data);
+    mixpanel.track("market_lock_preset_reordered", {
+      count: data.length,
+      first: data[0]?.name,
+    });
+  }, []);
+
+  const [tzPickerOpen, setTzPickerOpen] = useState(false);
+  const timezone = activePreset?.timezone;
+  const tzLabel = useMemo(() => {
+    if (!timezone) return "Device local";
+    return TZ_OPTIONS.find((o) => o.tz === timezone)?.label || timezone;
+  }, [timezone]);
 
   const addPreset = useCallback(async () => {
     if (presets.length >= MAX_CUSTOM_PRESETS) {
@@ -274,57 +321,72 @@ export default function MarketLockScreen() {
         {/* ==== CUSTOM HOURS EDITOR ==== */}
         {region === "custom" && activePreset && (
           <View style={styles.customCard} testID="market-custom-editor">
-            {/* Saved presets — horizontal chip row + inline "+ NEW".
-                Trader saves e.g. "Tokyo open" once, then one-tap switches. */}
+            {/* Saved presets — horizontal DRAGGABLE chip row + inline
+                "+ NEW". Long-press a chip to lift + drag to reorder;
+                the new order persists across relaunches. Trader saves
+                e.g. "Tokyo open" once, then one-tap switches. */}
             <Text style={styles.customTitle}>SAVED SCHEDULES</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.presetRow}
-              contentContainerStyle={styles.presetRowContent}
-            >
-              {presets.map((p) => {
-                const isActive = p.id === activePreset.id;
-                return (
-                  <Pressable
-                    key={p.id}
-                    onPress={() => switchPreset(p.id)}
-                    style={({ pressed }) => [
-                      styles.presetChip,
-                      isActive && styles.presetChipActive,
-                      pressed && { opacity: 0.85 },
-                    ]}
-                    testID={`custom-preset-${p.name.replace(/\s+/g, "-").toLowerCase()}`}
-                  >
-                    <Ionicons
-                      name={isActive ? "checkmark-circle" : "time-outline"}
-                      size={14}
-                      color={isActive ? "#FFFFFF" : colors.textSecondary}
-                    />
-                    <Text
-                      style={[styles.presetChipText, isActive && styles.presetChipTextActive]}
-                      numberOfLines={1}
+            <Text style={styles.reorderHint}>Long-press a chip to drag &amp; reorder</Text>
+            <View style={styles.presetRowWrap}>
+              <DraggableFlatList
+                horizontal
+                data={presets}
+                keyExtractor={(p) => p.id}
+                onDragEnd={({ data }) => onReorder(data)}
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.presetRowContent}
+                activationDistance={5}
+                renderItem={({ item, drag, isActive }: RenderItemParams<CustomPreset>) => {
+                  const isSelected = item.id === activePreset.id;
+                  return (
+                    <ScaleDecorator activeScale={1.08}>
+                      <Pressable
+                        onPress={() => switchPreset(item.id)}
+                        onLongPress={drag}
+                        delayLongPress={220}
+                        disabled={isActive}
+                        style={({ pressed }) => [
+                          styles.presetChip,
+                          isSelected && styles.presetChipActive,
+                          isActive && styles.presetChipDragging,
+                          pressed && !isActive && { opacity: 0.85 },
+                        ]}
+                        testID={`custom-preset-${item.name.replace(/\s+/g, "-").toLowerCase()}`}
+                      >
+                        <Ionicons
+                          name={isSelected ? "checkmark-circle" : "time-outline"}
+                          size={14}
+                          color={isSelected ? "#FFFFFF" : colors.textSecondary}
+                        />
+                        <Text
+                          style={[styles.presetChipText, isSelected && styles.presetChipTextActive]}
+                          numberOfLines={1}
+                        >
+                          {item.name}
+                        </Text>
+                      </Pressable>
+                    </ScaleDecorator>
+                  );
+                }}
+                ListFooterComponent={
+                  presets.length < MAX_CUSTOM_PRESETS ? (
+                    <Pressable
+                      onPress={addPreset}
+                      style={({ pressed }) => [
+                        styles.presetChip,
+                        styles.presetChipAdd,
+                        pressed && { opacity: 0.85 },
+                        { marginLeft: 8 },
+                      ]}
+                      testID="custom-preset-add"
                     >
-                      {p.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-              {presets.length < MAX_CUSTOM_PRESETS && (
-                <Pressable
-                  onPress={addPreset}
-                  style={({ pressed }) => [
-                    styles.presetChip,
-                    styles.presetChipAdd,
-                    pressed && { opacity: 0.85 },
-                  ]}
-                  testID="custom-preset-add"
-                >
-                  <Ionicons name="add" size={16} color={colors.brand} />
-                  <Text style={styles.presetChipAddText}>NEW</Text>
-                </Pressable>
-              )}
-            </ScrollView>
+                      <Ionicons name="add" size={16} color={colors.brand} />
+                      <Text style={styles.presetChipAddText}>NEW</Text>
+                    </Pressable>
+                  ) : null
+                }
+              />
+            </View>
 
             {/* Preset name + delete — the name is a live TextInput so
                 renaming feels immediate; onBlur saves. */}
@@ -360,7 +422,8 @@ export default function MarketLockScreen() {
             </View>
 
             <Text style={styles.customHelp}>
-              Enter times in 24-hour format (e.g. 09:30 → 16:00). Times are in your phone&apos;s local clock.
+              Enter times in 24-hour format (e.g. 09:30 → 16:00).
+              Interpreted in {tzLabel === "Device local" ? "your phone's local clock" : tzLabel}.
             </Text>
             <View style={styles.timeRow}>
               <TimeField
@@ -379,6 +442,22 @@ export default function MarketLockScreen() {
                 testID="custom-close"
               />
             </View>
+
+            {/* Timezone row — each preset can carry its own IANA zone so
+                a "Tokyo Open" schedule shows 09:00 JST even for a trader
+                sitting in NYC. Falls back to device-local when unset. */}
+            <Pressable
+              onPress={() => setTzPickerOpen(true)}
+              style={styles.tzRow}
+              testID="custom-preset-tz-row"
+            >
+              <Ionicons name="globe-outline" size={16} color={colors.textSecondary} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.tzLabelSmall}>TIMEZONE</Text>
+                <Text style={styles.tzValue}>{tzLabel}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
+            </Pressable>
             <View style={styles.weekendRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.weekendLabel}>Include weekends</Text>
@@ -420,16 +499,16 @@ export default function MarketLockScreen() {
                   <Text style={styles.statusHuge} testID="market-countdown">
                     {formatHms(window.secondsUntilNextClose)}
                   </Text>
-                  <Text style={styles.statusSubHuge}>until close at {humanTime(window.todayClose)}</Text>
+                  <Text style={styles.statusSubHuge}>until close at {humanTime(window.todayClose, info.timezone)}</Text>
                 </>
               )}
               {window.status !== "open" && (
                 <>
                   <Text style={styles.statusHuge}>
-                    Opens {humanDay(window.nextOpen)}
+                    Opens {humanDay(window.nextOpen, new Date(), info.timezone)}
                   </Text>
                   <Text style={styles.statusSubHuge}>
-                    at {humanTime(window.nextOpen)} · closes {humanTime(window.nextClose)}
+                    at {humanTime(window.nextOpen, info.timezone)} · closes {humanTime(window.nextClose, info.timezone)}
                   </Text>
                 </>
               )}
@@ -473,6 +552,58 @@ export default function MarketLockScreen() {
           IronLock cannot be uninstalled or bypassed mid-lock. If you tap SEAL, you&apos;re committing until close. That&apos;s the whole point.
         </Text>
       </ScrollView>
+
+      {/* Timezone picker modal — bottom-sheet style. Kept inline (not in
+          a separate file) because it only makes sense inside the market
+          lock context. */}
+      <Modal
+        visible={tzPickerOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setTzPickerOpen(false)}
+      >
+        <Pressable style={styles.tzBackdrop} onPress={() => setTzPickerOpen(false)}>
+          <Pressable style={styles.tzSheet} onPress={(e) => e.stopPropagation?.()}>
+            <View style={styles.tzHandle} />
+            <Text style={styles.tzTitle}>Preset timezone</Text>
+            <Text style={styles.tzSubtitle}>
+              Set the market&apos;s timezone. Open/close times will be interpreted in that zone regardless of your device clock.
+            </Text>
+            <FlatList
+              data={TZ_OPTIONS}
+              keyExtractor={(o) => o.tz || "local"}
+              style={{ maxHeight: 420 }}
+              renderItem={({ item }) => {
+                const selected = (timezone || undefined) === item.tz;
+                return (
+                  <Pressable
+                    onPress={async () => {
+                      await updateActivePreset({ timezone: item.tz });
+                      setTzPickerOpen(false);
+                    }}
+                    style={({ pressed }) => [
+                      styles.tzOption,
+                      selected && styles.tzOptionActive,
+                      pressed && { opacity: 0.85 },
+                    ]}
+                    testID={`custom-preset-tz-${item.tz || "device-local"}`}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.tzOptionLabel, selected && styles.tzOptionLabelActive]}>
+                        {item.label}
+                      </Text>
+                      <Text style={styles.tzOptionSub}>{item.sub}</Text>
+                    </View>
+                    {selected && (
+                      <Ionicons name="checkmark-circle" size={20} color={colors.brand} />
+                    )}
+                  </Pressable>
+                );
+              }}
+            />
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -637,6 +768,17 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: space.sm,
   },
+  presetRowWrap: {
+    marginTop: 4,
+    marginBottom: space.sm,
+    minHeight: 48,
+  },
+  reorderHint: {
+    ...typography.caption,
+    color: colors.textTertiary,
+    fontSize: 11,
+    marginBottom: 4,
+  },
   presetRowContent: {
     gap: 8,
     paddingRight: 8,
@@ -652,10 +794,19 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     maxWidth: 180,
+    marginRight: 8,
   },
   presetChipActive: {
     backgroundColor: colors.brand,
     borderColor: colors.brand,
+  },
+  presetChipDragging: {
+    // Elevated visual state while a chip is picked up by long-press.
+    shadowColor: "#000",
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
   },
   presetChipText: {
     color: colors.textPrimary,
@@ -759,6 +910,92 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     marginTop: 2,
     lineHeight: 15,
+  },
+  // Timezone row + modal picker for named presets.
+  tzRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: space.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bg,
+  },
+  tzLabelSmall: {
+    ...typography.label,
+    color: colors.textTertiary,
+    fontSize: 10,
+    letterSpacing: 1.2,
+  },
+  tzValue: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: "700",
+    marginTop: 2,
+  },
+  tzBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "flex-end",
+  },
+  tzSheet: {
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: radii.lg,
+    borderTopRightRadius: radii.lg,
+    paddingHorizontal: space.md,
+    paddingBottom: space.xl,
+    paddingTop: 8,
+  },
+  tzHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border,
+    alignSelf: "center",
+    marginBottom: space.sm,
+  },
+  tzTitle: {
+    color: colors.textPrimary,
+    fontSize: 18,
+    fontWeight: "800",
+    marginBottom: 4,
+  },
+  tzSubtitle: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    marginBottom: space.md,
+    lineHeight: 18,
+  },
+  tzOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: "transparent",
+    marginBottom: 4,
+  },
+  tzOptionActive: {
+    borderColor: colors.borderActive,
+    backgroundColor: colors.brandDim,
+  },
+  tzOptionLabel: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  tzOptionLabelActive: {
+    color: colors.brand,
+  },
+  tzOptionSub: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    marginTop: 2,
   },
   statusCard: {
     backgroundColor: colors.surface,

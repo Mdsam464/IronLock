@@ -258,3 +258,8 @@ only activate in the production Android build.
 - Paywall: "TRY A DAY PASS" section at the top with per-row BUY chips; classic subscription plans sit below an "OR SAVE WITH A PLAN" divider.
 - iap.ts: added `ONE_TIME_TIERS` and `CONSUMABLE_TIERS`; `finishPurchase` inspects the productId to decide consume vs acknowledge.
 - 7/7 backend pytest cases green: pricing INR/USD, first buy, idempotent replay, additive stacking, monthly no-downgrade, lifetime no-downgrade.
+
+### Day-Pass Countdown, Drag-Reorder, Preset Timezones (2026-08-23)
+- **Day-Pass Countdown**: Vault renders "N days · Xh · Ym left" chip while a day1/day3/day7 pass is active. Auto-refreshes every 30s. Warn variant (red border, hourglass icon) fires under 24h remaining. Includes "EXTEND" button → paywall.
+- **Long-Press Reorder**: Preset chip row in `/market-lock` now uses `react-native-draggable-flatlist`. Long-press → chip lifts + scales; drag to reorder; release commits new order via `reorderCustomPresets()`. Root now wraps `GestureHandlerRootView`.
+- **Preset Timezones**: Each named preset carries an optional IANA `timezone` (e.g. `Asia/Tokyo`). Times are then interpreted in that zone — Tokyo open shows 09:00 JST even if the device is in NYC. New TZ picker modal offers 15 common trader zones. Bundled with `Intl.DateTimeFormat` for TZ-aware math (no moment/luxon needed).
