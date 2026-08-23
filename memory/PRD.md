@@ -216,3 +216,18 @@ only activate in the production Android build.
 - Retention schedule documented per data type.
 - Publisher: TouchstoneLabs, contact: contactus@touchstonelabs.ai.
 
+
+### Market Hours Lock + Custom Schedules (2026-08)
+- One-tap "seal my trading apps until market close" — presets for US / India / UK / EU.
+- **Custom Market Hours (2026-08-23):** users can now define any open/close time (24h format)
+  with an optional 7-day (weekend-inclusive) toggle. Handles overnight schedules (e.g. 22:00 → 04:00).
+  Persisted in AsyncStorage (`ironlock.market_custom_hours.v1`).
+- Reachable from Vault → "MARKET HOURS LOCK" row.
+
+### Trading Streak Widget (Vault) (2026-08-23)
+- Compact chip on the Vault surface showing "N clean sessions this week" +
+  a fire-emoji day streak when consecutive days have ≥1 completed lock.
+- Backed by new `GET /api/lock/streak` — counts `lock_sessions` docs with
+  `status="completed"` in the last 7 days. Accepts `tz_offset_minutes` so day
+  buckets stay accurate across timezones.
+- Hidden on Day 1 (no sessions yet) — never renders a de-motivating "0".

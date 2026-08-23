@@ -39,6 +39,11 @@ export default function Dashboard() {
   } | null>(null);
   const [premium, setPremium] = useState<{ active: boolean; tier: string | null } | null>(null);
   const [quote, setQuote] = useState("");
+  const [streak, setStreak] = useState<{
+    clean_sessions_week: number;
+    clean_sessions_today: number;
+    current_streak_days: number;
+  } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [perms, setPerms] = useState<{
@@ -68,15 +73,20 @@ export default function Dashboard() {
     try {
       const id = await getOrCreateDeviceId();
       setDeviceId(id);
-      const [s, p, q, status] = await Promise.all([
+      // JS `getTimezoneOffset` returns MINUTES-WEST-of-UTC (i.e. IST is
+      // -330). The backend expects minutes-EAST, so we invert the sign.
+      const tzOffset = -new Date().getTimezoneOffset();
+      const [s, p, q, status, st] = await Promise.all([
         api.stats(id).catch(() => null),
         api.premiumStatus(id).catch(() => null),
         api.randomQuote().catch(() => ({ quote: "" })),
         api.lockStatus(id).catch(() => null),
+        api.lockStreak(id, tzOffset).catch(() => null),
       ]);
       if (s) setStats(s);
       if (p) setPremium(p);
       if (q) setQuote(q.quote || "");
+      if (st) setStreak(st);
       if (status && (status as any).active) {
         router.replace("/lock-active");
       }
@@ -181,6 +191,38 @@ export default function Dashboard() {
             </Text>
           </View>
         </View>
+
+        {/* Trading Streak Widget — a positive-reinforcement chip that
+            surfaces two disciplined-behavior signals at a glance:
+              1. Clean sessions completed this week (the "5 sessions" the
+                 product spec asked for).
+              2. A day-count streak that grows each consecutive day the
+                 user completes at least one lock. Resets on any day with
+                 zero completions — mirroring the psychology of Duolingo
+                 / Habitica style loops.
+            The whole card is hidden until the user has at least one
+            week-window completion so we never render an empty "0"
+            de-motivator on Day 1. */}
+        {streak && streak.clean_sessions_week > 0 && (
+          <View style={styles.streakCard} testID="trading-streak-widget">
+            <View style={styles.streakIconWrap}>
+              <Ionicons name="flame" size={20} color={colors.brand} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.streakBig} testID="streak-headline">
+                {streak.clean_sessions_week} clean session
+                {streak.clean_sessions_week === 1 ? "" : "s"} this week
+              </Text>
+              <Text style={styles.streakSub}>
+                {streak.current_streak_days > 1
+                  ? `🔥 ${streak.current_streak_days}-day streak · keep the discipline compounding`
+                  : streak.clean_sessions_today > 0
+                    ? "Today's lock complete · one more tomorrow to start a streak"
+                    : "Set one lock today to start a streak"}
+              </Text>
+            </View>
+          </View>
+        )}
 
         {/* Quote */}
         {!!quote && (
@@ -491,6 +533,39 @@ const styles = StyleSheet.create({
   bentoBig: { fontSize: 28, fontWeight: "800", color: colors.textPrimary, letterSpacing: -0.5 },
   bentoMid: { fontSize: 20, fontWeight: "700", color: colors.textPrimary },
   bentoCaption: { ...typography.caption, color: colors.textTertiary, marginTop: 6 },
+  streakCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    backgroundColor: colors.brandSoft,
+    borderWidth: 1,
+    borderColor: colors.borderActive,
+    padding: space.md,
+    borderRadius: radii.sm,
+    marginBottom: space.md,
+  },
+  streakIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.bg,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: colors.borderActive,
+  },
+  streakBig: {
+    color: colors.textPrimary,
+    fontSize: 15,
+    fontWeight: "800",
+    letterSpacing: -0.2,
+  },
+  streakSub: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    marginTop: 2,
+    lineHeight: 16,
+  },
   quoteCard: {
     flexDirection: "row",
     backgroundColor: colors.surface,

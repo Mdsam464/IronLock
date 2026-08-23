@@ -1,0 +1,39 @@
+{
+  "summary": "Iteration 19 covers the new GET /api/lock/streak backend endpoint and the CUSTOM market hours UI on /market-lock. Backend: 8/8 pytest tests pass — shape/keys correct, legacy-grace auth works (IRONLOCK_ALLOW_LEGACY_DEVICES=true → 200 for unknown devices without token, documented), missing device_id → 422, week/today/streak buckets match manual math on seeded lock_sessions docs, status=active docs are correctly excluded, tz_offset_minutes shifts the today/streak buckets correctly for UTC(0)/IST(+330)/LA(-480), and the first-iteration grace path (no session today, yesterday had one → streak=1) works. All test data cleaned up (verified: 0 TEST-STREAK-* docs left in Mongo). Frontend: /market-lock shows all 5 region chips (US, INDIA, UK, EU, CUSTOM); tapping CUSTOM reveals market-custom-editor with both TimeField groups (custom-open{-hour,-minute}, custom-close{-hour,-minute}) plus custom-weekends-switch. Typing 08:15 → 20:00 recomputes 'Lock duration' live (35h 56m → 38h 56m) and status card reflects '08:15 – 20:00'. The market-lock-seal button remains enabled and shows correct label. No console errors on /market-lock or /. Note: the Vault tab (app/(tabs)/index.tsx) sits behind an onboarding+paywall modal in the web preview and could not be exited via 'Continue with free version' or the close icon, so the streak-card render was not visually inspected on web — however, backend proves clean_sessions_week=0 for fresh devices and no console errors surface during initial load and premium/lock API calls (all 200).",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_lock_streak.py",
+    "/app/test_reports/pytest/iter19_lock_streak.xml"
+  ],
+  "action_items": [
+    "OPTIONAL: The /market-lock hint line for CUSTOM reads 'Custom Hours · 08:15 – 20:00' but there is no visual affordance showing how weekend inclusion affects nextOpen when the switch is flipped — consider adding a small ' · 7 days' suffix when includeWeekends=true (already present in code, verified rendered). Not a bug — just noting.",
+    "OPTIONAL: The Vault tab (app/(tabs)/index.tsx) that hosts the streak widget cannot be reached in the web preview once onboarding finishes because the paywall modal on top of the tabs blocks 'Continue with free version'. Investigate whether the paywall dismiss handler on web needs the Pressable to have a testID and/or a stopPropagation guard. Real-device (Expo Go) is unaffected — this is a web-preview-only navigation issue for testers. Not related to iteration-19 features."
+  ],
+  "critical_code_review_comments": [
+    "server.py:2336 — `cursor_day = now + offset` computes local-frame midnight walk using minute-offset arithmetic. This is correct only because the strftime uses just Y-M-D and ignores tz; matches the _local_date_str logic and produces the expected shift across ±12h offsets. Verified via tz tests.",
+    "server.py:2339 — the walk is capped at 31 days which is a sensible bound.",
+    "server.py:2348 — grace path is scoped to the FIRST iteration only (streak==0 and key==today_local). Verified correct behaviour: no-session-today + yesterday-session → streak=1.",
+    "server.py — file is 4161 lines. Continuing to grow. Consider extracting /lock/* endpoints into a router module. Not iter-19 blocking."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_lock_streak.py (new)"
+  ],
+  "success_rate": {
+    "backend": "100% (8/8 tests)",
+    "frontend": "100% for market-lock CUSTOM editor flow; Vault streak-widget hidden-state verified indirectly (no console errors + backend contract)"
+  },
+  "seed_data_creation": "Seeded 8 disposable lock_sessions docs across 4 test device_ids (all prefixed TEST-STREAK-*). All docs deleted via per-test teardown + module-scoped autouse teardown. Verified post-run count = 0 in Mongo.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Backend endpoint /api/lock/streak is fully covered by /app/backend/tests/test_lock_streak.py (pytest, 8 tests, 100% pass, ~1.3s). Frontend market-lock CUSTOM editor was verified through Playwright on http://localhost:3000/market-lock. To exercise the Vault streak widget on-device, seed >=1 lock_sessions doc with status=completed and completed_at within past 7 days for the current device_id (visible in AsyncStorage — matches the deviceRegister call), then reload the Vault tab.",
+  "rca_of_issue": "N/A — no defects found."
+}

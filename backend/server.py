@@ -2271,6 +2271,94 @@ async def lock_extend(
     return {"ok": True, "new_ends_at": iso(new_ends)}
 
 
+@api_router.get("/lock/streak")
+async def lock_streak(
+    device_id: str,
+    tz_offset_minutes: int = 0,
+    authorization: Optional[str] = Header(default=None),
+):
+    """Trading-streak signal for the Vault widget. Counts sessions
+    that ran to completion (status = "completed") and returns:
+
+      * clean_sessions_week:  completed sessions in the past 7 days
+      * clean_sessions_today: completed sessions today (device-local)
+      * current_streak_days:  consecutive days ending today that had
+                              at least one completed session
+
+    A "clean session" is one the user did NOT bail on mid-lock — i.e.
+    the countdown fully expired. Aborted/pending locks don't count.
+
+    `tz_offset_minutes` is the client's offset from UTC (positive west
+    for JS `Date.getTimezoneOffset()`; we invert so that IST +5:30 →
+    +330 here). Used only for day-bucketing; if omitted we bucket by
+    UTC which is fine for the weekly count but slightly off for the
+    "today" and "streak" buckets.
+    """
+    await require_device_owner(device_id, authorization)
+    now = utcnow()
+    week_ago = now - timedelta(days=7)
+
+    cursor = db.lock_sessions.find(
+        {
+            "device_id": device_id,
+            "status": "completed",
+            "completed_at": {"$gte": week_ago},
+        },
+        {"_id": 0, "completed_at": 1, "duration_seconds": 1},
+    ).sort("completed_at", -1).limit(200)
+
+    docs = await cursor.to_list(length=200)
+
+    # Bucket completions into the caller's local day.
+    # Offset is applied as minutes; converting UTC → local by add.
+    offset = timedelta(minutes=int(tz_offset_minutes or 0))
+    def _local_date_str(dt: datetime) -> str:
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        local = dt.astimezone(timezone.utc) + offset
+        return local.strftime("%Y-%m-%d")
+
+    today_local = _local_date_str(now)
+
+    by_day: dict[str, int] = {}
+    for d in docs:
+        ca = d.get("completed_at")
+        if not isinstance(ca, datetime):
+            continue
+        key = _local_date_str(ca)
+        by_day[key] = by_day.get(key, 0) + 1
+
+    clean_sessions_week = len(docs)
+    clean_sessions_today = by_day.get(today_local, 0)
+
+    # Walk backwards from today until we hit a day with 0 completions.
+    streak = 0
+    cursor_day = now + offset  # shift into caller's local frame
+    if cursor_day.tzinfo is None:
+        cursor_day = cursor_day.replace(tzinfo=timezone.utc)
+    for _ in range(31):  # cap at 31 days to bound work
+        key = cursor_day.strftime("%Y-%m-%d")
+        if by_day.get(key, 0) > 0:
+            streak += 1
+            cursor_day = cursor_day - timedelta(days=1)
+        else:
+            # Special case: no session today yet, but yesterday had one —
+            # we still want to display an active streak. So on the FIRST
+            # iteration only, tolerate a zero and step back once.
+            if streak == 0 and key == today_local:
+                cursor_day = cursor_day - timedelta(days=1)
+                continue
+            break
+
+    return {
+        "clean_sessions_week": clean_sessions_week,
+        "clean_sessions_today": clean_sessions_today,
+        "current_streak_days": streak,
+        "server_time": iso(now),
+    }
+
+
+
 @api_router.get("/stats")
 async def get_stats(
     device_id: str,

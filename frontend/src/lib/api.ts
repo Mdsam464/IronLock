@@ -432,6 +432,17 @@ export const api = {
       `/ads/reward-status?device_id=${encodeURIComponent(device_id)}&nonce=${encodeURIComponent(nonce)}`,
     ),
 
+  // ---- Trading streak (Vault widget) ----
+  lockStreak: (device_id: string, tz_offset_minutes = 0) =>
+    req<{
+      clean_sessions_week: number;
+      clean_sessions_today: number;
+      current_streak_days: number;
+      server_time: string;
+    }>(
+      `/lock/streak?device_id=${encodeURIComponent(device_id)}&tz_offset_minutes=${tz_offset_minutes}`,
+    ),
+
   // ---- Lock tier / entitlements (Soft-Hard split) ----
   lockEntitlements: (device_id: string) =>
     req<{

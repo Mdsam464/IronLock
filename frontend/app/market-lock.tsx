@@ -7,13 +7,15 @@
 // screen with the trading category pre-selected and the duration
 // pre-computed. Free-tier users hit the ad flow (JIT) if the requested
 // window exceeds their soft-lock allowance.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   Pressable,
+  Switch,
+  TextInput,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -28,26 +30,41 @@ import {
   formatHms,
   humanTime,
   humanDay,
+  loadCustomHours,
+  saveCustomHours,
+  makeCustomRegion,
+  type CustomHours,
   type MarketRegion,
   type MarketWindow,
+  type RegionInfo,
 } from "@/src/lib/market-hours";
 import { mixpanel } from "@/src/lib/mixpanel";
 
 export default function MarketLockScreen() {
   const router = useRouter();
   const [region, setRegion] = useState<MarketRegion>("us");
+  const [customHours, setCustomHours] = useState<CustomHours | null>(null);
   const [window, setWindow] = useState<MarketWindow | null>(null);
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const refresh = useCallback((r: MarketRegion) => {
-    setWindow(computeMarketWindow(r));
+  // Effective info depends on whether "custom" is selected. Recomputed
+  // on every render so the status card stays in sync with edits.
+  const info: RegionInfo = useMemo(() => {
+    if (region === "custom" && customHours) return makeCustomRegion(customHours);
+    return REGIONS[region];
+  }, [region, customHours]);
+
+  const refresh = useCallback((r: MarketRegion, ch: CustomHours | null) => {
+    const inf: RegionInfo = r === "custom" && ch ? makeCustomRegion(ch) : REGIONS[r];
+    setWindow(computeMarketWindow(inf));
   }, []);
 
   useEffect(() => {
     (async () => {
-      const r = await loadRegion();
+      const [r, ch] = await Promise.all([loadRegion(), loadCustomHours()]);
       setRegion(r);
-      refresh(r);
+      setCustomHours(ch);
+      refresh(r, ch);
       mixpanel.track("market_lock_screen_view", { region: r });
     })();
   }, [refresh]);
@@ -56,18 +73,27 @@ export default function MarketLockScreen() {
   // stays live without needing pull-to-refresh.
   useEffect(() => {
     if (tickRef.current) clearInterval(tickRef.current);
-    tickRef.current = setInterval(() => refresh(region), 1000);
+    tickRef.current = setInterval(() => refresh(region, customHours), 1000);
     return () => {
       if (tickRef.current) clearInterval(tickRef.current);
     };
-  }, [region, refresh]);
+  }, [region, customHours, refresh]);
 
   const pickRegion = useCallback(async (r: MarketRegion) => {
     setRegion(r);
     await saveRegion(r);
-    refresh(r);
+    refresh(r, customHours);
     mixpanel.track("market_lock_region_changed", { region: r });
-  }, [refresh]);
+  }, [refresh, customHours]);
+
+  const updateCustom = useCallback(async (patch: Partial<CustomHours>) => {
+    const next: CustomHours = { ...(customHours || {
+      openHour: 9, openMinute: 0, closeHour: 17, closeMinute: 0, includeWeekends: false,
+    }), ...patch };
+    setCustomHours(next);
+    await saveCustomHours(next);
+    if (region === "custom") refresh("custom", next);
+  }, [customHours, region, refresh]);
 
   const seal = useCallback(() => {
     if (!window) return;
@@ -79,6 +105,7 @@ export default function MarketLockScreen() {
       region,
       status: window.status,
       seconds,
+      custom: region === "custom",
     });
     router.push({
       pathname: "/lock-setup" as any,
@@ -88,8 +115,6 @@ export default function MarketLockScreen() {
       },
     });
   }, [region, router, window]);
-
-  const info = REGIONS[region];
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
@@ -129,7 +154,7 @@ export default function MarketLockScreen() {
               >
                 <Text style={styles.regionFlag}>{r.flag}</Text>
                 <Text style={[styles.regionText, active && styles.regionTextActive]}>
-                  {r.id.toUpperCase()}
+                  {r.id === "custom" ? "CUSTOM" : r.id.toUpperCase()}
                 </Text>
               </Pressable>
             );
@@ -139,7 +164,50 @@ export default function MarketLockScreen() {
           {info.label} · {String(info.openHour).padStart(2, "0")}:{String(info.openMinute).padStart(2, "0")}
           {" – "}
           {String(info.closeHour).padStart(2, "0")}:{String(info.closeMinute).padStart(2, "0")}
+          {info.includeWeekends ? " · 7 days" : ""}
         </Text>
+
+        {/* ==== CUSTOM HOURS EDITOR ==== */}
+        {region === "custom" && customHours && (
+          <View style={styles.customCard} testID="market-custom-editor">
+            <Text style={styles.customTitle}>YOUR SCHEDULE</Text>
+            <Text style={styles.customHelp}>
+              Enter times in 24-hour format (e.g. 09:30 → 16:00). Times are in your phone&apos;s local clock.
+            </Text>
+            <View style={styles.timeRow}>
+              <TimeField
+                label="OPEN"
+                hour={customHours.openHour}
+                minute={customHours.openMinute}
+                onChange={(h, m) => updateCustom({ openHour: h, openMinute: m })}
+                testID="custom-open"
+              />
+              <Text style={styles.timeSep}>→</Text>
+              <TimeField
+                label="CLOSE"
+                hour={customHours.closeHour}
+                minute={customHours.closeMinute}
+                onChange={(h, m) => updateCustom({ closeHour: h, closeMinute: m })}
+                testID="custom-close"
+              />
+            </View>
+            <View style={styles.weekendRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.weekendLabel}>Include weekends</Text>
+                <Text style={styles.weekendHint}>
+                  Turn on for 24/7 markets like crypto or forex.
+                </Text>
+              </View>
+              <Switch
+                value={!!customHours.includeWeekends}
+                onValueChange={(v) => updateCustom({ includeWeekends: v })}
+                trackColor={{ false: colors.border, true: colors.brand }}
+                thumbColor="#FFFFFF"
+                testID="custom-weekends-switch"
+              />
+            </View>
+          </View>
+        )}
 
         {/* ==== STATUS CARD ==== */}
         <View style={styles.statusCard} testID="market-status-card">
@@ -235,6 +303,71 @@ function BlockedRow({ icon, title, desc }: {
   );
 }
 
+// Simple 24h time picker built from two numeric TextInputs. We
+// intentionally avoid @react-native-community/datetimepicker so this
+// screen works identically on Android, iOS, and the web preview
+// without a native dependency. Values are clamped on blur.
+function TimeField({ label, hour, minute, onChange, testID }: {
+  label: string;
+  hour: number;
+  minute: number;
+  onChange: (h: number, m: number) => void;
+  testID?: string;
+}) {
+  const [hStr, setHStr] = useState(String(hour).padStart(2, "0"));
+  const [mStr, setMStr] = useState(String(minute).padStart(2, "0"));
+
+  // Keep local strings in sync when parent hours change externally
+  // (e.g. after loadCustomHours resolves).
+  useEffect(() => { setHStr(String(hour).padStart(2, "0")); }, [hour]);
+  useEffect(() => { setMStr(String(minute).padStart(2, "0")); }, [minute]);
+
+  const commit = useCallback(() => {
+    const h = Math.min(23, Math.max(0, parseInt(hStr, 10) || 0));
+    const m = Math.min(59, Math.max(0, parseInt(mStr, 10) || 0));
+    setHStr(String(h).padStart(2, "0"));
+    setMStr(String(m).padStart(2, "0"));
+    onChange(h, m);
+  }, [hStr, mStr, onChange]);
+
+  return (
+    <View style={styles.timeField} testID={testID}>
+      <Text style={styles.timeLabel}>{label}</Text>
+      <View style={styles.timeInputRow}>
+        <TextInput
+          style={styles.timeInput}
+          value={hStr}
+          onChangeText={(t) => setHStr(t.replace(/[^0-9]/g, "").slice(0, 2))}
+          onBlur={commit}
+          onSubmitEditing={commit}
+          keyboardType="number-pad"
+          maxLength={2}
+          selectTextOnFocus
+          returnKeyType="done"
+          placeholder="00"
+          placeholderTextColor={colors.textTertiary}
+          testID={`${testID}-hour`}
+        />
+        <Text style={styles.timeColon}>:</Text>
+        <TextInput
+          style={styles.timeInput}
+          value={mStr}
+          onChangeText={(t) => setMStr(t.replace(/[^0-9]/g, "").slice(0, 2))}
+          onBlur={commit}
+          onSubmitEditing={commit}
+          keyboardType="number-pad"
+          maxLength={2}
+          selectTextOnFocus
+          returnKeyType="done"
+          placeholder="00"
+          placeholderTextColor={colors.textTertiary}
+          testID={`${testID}-minute`}
+        />
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   header: {
@@ -291,6 +424,88 @@ const styles = StyleSheet.create({
     color: colors.textTertiary,
     marginTop: 6,
     marginBottom: space.lg,
+  },
+  customCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: space.md,
+    marginTop: -space.sm,
+    marginBottom: space.md,
+  },
+  customTitle: {
+    ...typography.label,
+    color: colors.textSecondary,
+    marginBottom: 4,
+  },
+  customHelp: {
+    ...typography.caption,
+    color: colors.textTertiary,
+    lineHeight: 16,
+    marginBottom: space.sm,
+  },
+  timeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.sm,
+    marginBottom: space.sm,
+  },
+  timeField: { flex: 1 },
+  timeLabel: {
+    ...typography.label,
+    color: colors.textTertiary,
+    fontSize: 10,
+    marginBottom: 4,
+  },
+  timeInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.bg,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    justifyContent: "center",
+  },
+  timeInput: {
+    color: colors.textPrimary,
+    fontSize: 22,
+    fontWeight: "700",
+    letterSpacing: 1,
+    minWidth: 34,
+    paddingVertical: 4,
+    textAlign: "center",
+  },
+  timeColon: {
+    color: colors.textSecondary,
+    fontSize: 22,
+    fontWeight: "700",
+    marginHorizontal: 4,
+  },
+  timeSep: {
+    color: colors.textSecondary,
+    fontSize: 18,
+    marginTop: 18,
+  },
+  weekendRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    marginTop: 4,
+  },
+  weekendLabel: {
+    color: colors.textPrimary,
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  weekendHint: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    marginTop: 2,
+    lineHeight: 15,
   },
   statusCard: {
     backgroundColor: colors.surface,

@@ -202,3 +202,29 @@ None — feature works as designed and the Email OTP flow is production-ready fr
 
 ### Action items
 None — feature works exactly as specified.
+
+---
+
+## Iteration 19 — Trading Streak Widget & Custom Market Hours (2026-08-23)
+
+**Task:** Two Vault features requested by the user:
+1. New backend endpoint `GET /api/lock/streak?device_id=…&tz_offset_minutes=…` returning `{clean_sessions_week, clean_sessions_today, current_streak_days, server_time}`. A "clean session" = a `lock_sessions` doc with `status="completed"` (the countdown fully expired).
+2. "Custom Market Hours" in the market-lock UI — user picks arbitrary open/close times (24h format) and toggles 7-day weekend inclusion, backed by a new `custom` region in `market-hours.ts` with persistence via AsyncStorage.
+3. Trading Streak Widget on the Vault (`app/(tabs)/index.tsx`) — a compact chip showing "N clean sessions this week" and a fire-emoji day streak, gated to only render once the user has ≥1 clean session this week (avoids Day-1 empty state).
+
+**Backend changes:** `server.py` +90 lines — new endpoint after `/lock/extend`. Uses aggregate on `lock_sessions` with `completed_at ≥ now-7d` and buckets by device-local day using the client-supplied `tz_offset_minutes`.
+
+**Frontend changes:**
+- `src/lib/market-hours.ts` — added `"custom"` variant, `CustomHours` type, `loadCustomHours/saveCustomHours` helpers, `getRegionInfo()` async resolver, overnight-schedule + weekend handling in `computeMarketWindow`.
+- `app/market-lock.tsx` — CUSTOM chip, inline `TimeField` (24h numeric inputs), weekend switch.
+- `src/lib/api.ts` — `api.lockStreak(device_id, tz_offset_minutes)` method.
+- `app/(tabs)/index.tsx` — Trading Streak card between the bento stats and the quote.
+
+**Manual smoke test (2026-08-23):**
+- Backend: seeded `test-device-streak` with 5 completed sessions across 4 unique days. `GET /api/lock/streak?device_id=test-device-streak&tz_offset_minutes=0` → `{clean_sessions_week:5, clean_sessions_today:2, current_streak_days:3, ...}`. Cleaned up.
+- Frontend web preview: `/market-lock` renders CUSTOM chip, tapping shows editor. Weekend toggle + duration recompute live.
+
+**What still needs testing:**
+- Backend: verify `/api/lock/streak` respects `require_device_owner` auth, computes correct buckets across positive AND negative `tz_offset_minutes`, and handles the "streak of 1 with no session today" grace case.
+- Frontend: verify CUSTOM chip appears alongside US/INDIA/UK/EU, the TimeField clamps to 00–23 / 00–59 on blur, weekend switch persists across app relaunches, streak card is hidden on `clean_sessions_week=0`.
+
