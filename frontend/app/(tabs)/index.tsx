@@ -20,6 +20,7 @@ import { formatFocusTime, formatDuration } from "@/src/lib/time";
 import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 import { WatchAdCard } from "@/src/components/WatchAdCard";
 import { SilentBoundary } from "@/src/components/SilentBoundary";
+import { analytics } from "@/src/lib/analytics";
 
 const QUICK_LOCKS = [
   { label: "1 Hour", seconds: 3600 },
@@ -311,6 +312,30 @@ export default function Dashboard() {
           <Ionicons name="arrow-forward" size={18} color={colors.bg} />
         </Pressable>
 
+        {/* Free-tier JIT shortcut: one tap → watch ad → 1-hour lock starts.
+            Sits directly below CUSTOM LOCK so it reads as a companion
+            action, not a competing primary. Premium users don't need it —
+            they can already lock any duration without ads. */}
+        {!premium?.active && (
+          <Pressable
+            style={styles.jitLockBtn}
+            onPress={() => {
+              analytics.logEvent("jit_lock_cta_tapped");
+              router.push({ pathname: "/lock-setup" as any, params: { seconds: "3600", jit: "1" } });
+            }}
+            testID="jit-lock-1hr-button"
+          >
+            <View style={styles.jitLockIconWrap}>
+              <Ionicons name="play-circle" size={20} color={colors.brand} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.jitLockTitle}>LOCK 1 HOUR NOW</Text>
+              <Text style={styles.jitLockSub}>Watch a short ad · repeat any time</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.brand} />
+          </Pressable>
+        )}
+
         {/* Free-tier: watch ad to unlock Hard Lock trial time.
             Gated at BOTH levels — parent skips instantiation entirely for
             premium users (avoids initializing the AdMob SDK for no reason)
@@ -555,6 +580,39 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "800",
     letterSpacing: 2,
+  },
+  // JIT lock button — secondary CTA below CUSTOM LOCK. Brand-blue outline
+  // so it reads as "companion action", not competing for attention.
+  jitLockBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    backgroundColor: colors.brandDim,
+    borderColor: colors.brand,
+    borderWidth: 1,
+    borderRadius: radii.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: 12,
+    marginBottom: space.md,
+  },
+  jitLockIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  jitLockTitle: {
+    color: colors.brand,
+    fontSize: 13,
+    fontWeight: "800",
+    letterSpacing: 1.4,
+  },
+  jitLockSub: {
+    color: colors.textSecondary,
+    fontSize: 11,
+    marginTop: 2,
   },
   managerRow: { flexDirection: "row", gap: space.sm, marginBottom: space.lg },
   managerBtn: {

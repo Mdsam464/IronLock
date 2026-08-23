@@ -20,6 +20,8 @@ import { analytics } from "@/src/lib/analytics";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { formatDuration } from "@/src/lib/time";
 import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
+import { useRewardedAd } from "@/src/ads/useRewardedAd";
+import { mixpanel } from "@/src/lib/mixpanel";
 
 const DURATIONS = [
   { label: "1 Hour", seconds: 3600 },
@@ -39,13 +41,19 @@ const CATEGORIES = [
 
 export default function LockSetup() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ seconds?: string }>();
+  const params = useLocalSearchParams<{ seconds?: string; jit?: string }>();
   const initial = params.seconds ? parseInt(params.seconds, 10) : 3600;
-  const [seconds, setSeconds] = useState(initial);
+  // JIT mode: user tapped "Lock 1 hr (watch ad)" on the Vault. Duration is
+  // locked to 60 min; the "I AGREE" typebox is skipped (they've already
+  // committed by tapping the CTA and sitting through an ad); primary button
+  // fires the rewarded-ad flow before starting the lock.
+  const isJit = params.jit === "1";
+  const [seconds, setSeconds] = useState(isJit ? 3600 : initial);
   const [categories, setCategories] = useState<string[]>(["social_media", "adult"]);
   const [confirmation, setConfirmation] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [whitelist, setWhitelist] = useState<string[]>([]);
+  const { show: showRewardedAd } = useRewardedAd();
   // Soft/Hard split entitlements — fetched on mount. When ENFORCE_SOFT_LOCK=false
   // the backend returns tier='unenforced' + max_lock_seconds=null so this UI
   // is 100% backwards-compatible.
@@ -113,13 +121,64 @@ export default function LockSetup() {
     );
   };
 
-  const canSubmit = confirmation.trim().toUpperCase() === "I AGREE" && categories.length > 0 && !submitting && !isDurationLocked(seconds);
+  // In JIT mode we don't ask users to type "I AGREE" — they've already
+  // committed by tapping the CTA and (about to) watching an ad. Otherwise
+  // require the confirmation string for our standard nuclear-lock UX.
+  const canSubmit = (isJit || confirmation.trim().toUpperCase() === "I AGREE")
+    && categories.length > 0
+    && !submitting
+    && !isDurationLocked(seconds);
 
   const submit = async () => {
     if (!canSubmit) return;
     setSubmitting(true);
     try {
       const id = await getOrCreateDeviceId();
+
+      // -------------------------------------------------------------
+      // JIT (Just-In-Time) mode — the user tapped "Lock 1 hr (watch ad)".
+      // Play the rewarded ad FIRST; only proceed with the lock when
+      // AdMob reports `earned=true`. If the user closes the ad early we
+      // bail without starting a lock (fair-use: no ad = no lock).
+      // The reward-claim + SSV credit that arrives later goes into the
+      // free-tier bank as a bonus — it's not required for a 60-min lock
+      // (soft-lock allowance already covers that duration for free).
+      // -------------------------------------------------------------
+      if (isJit) {
+        if (Platform.OS === "web") {
+          Alert.alert(
+            "Ads unavailable in preview",
+            "Rewarded ads only run inside the Android build. Install the app to try this feature.",
+          );
+          setSubmitting(false);
+          return;
+        }
+        try {
+          mixpanel.track("jit_lock_ad_started", { duration_seconds: seconds });
+          // Fresh nonce → banks +60min credit on SSV, harmless if we
+          // don't consume it here.
+          const claim = await api.adsCreateRewardClaim(id);
+          const earned = await showRewardedAd({ nonce: claim.nonce, deviceId: id });
+          if (!earned) {
+            mixpanel.track("jit_lock_ad_dismissed");
+            Alert.alert(
+              "Ad closed early",
+              "You need to watch the full ad to start the 1-hour lock.",
+            );
+            setSubmitting(false);
+            return;
+          }
+          mixpanel.track("jit_lock_ad_earned");
+        } catch (adErr: any) {
+          mixpanel.track("jit_lock_ad_error", { msg: String(adErr?.message).slice(0, 80) });
+          Alert.alert(
+            "Couldn't load ad",
+            adErr?.message || "Please check your connection and try again.",
+          );
+          setSubmitting(false);
+          return;
+        }
+      }
 
       // -------------------------------------------------------------
       // 1. PRECHECK: best-effort detection of native permissions.
@@ -244,7 +303,7 @@ export default function LockSetup() {
           <Pressable hitSlop={16} onPress={() => router.back()} testID="lock-setup-back">
             <Ionicons name="close" size={26} color={colors.textPrimary} />
           </Pressable>
-          <Text style={styles.title}>NUCLEAR LOCK</Text>
+          <Text style={styles.title}>{isJit ? "1-HOUR LOCK" : "NUCLEAR LOCK"}</Text>
           <View style={{ width: 26 }} />
         </View>
 
@@ -258,11 +317,11 @@ export default function LockSetup() {
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-          <Text style={styles.sectionLabel}>1 · DURATION</Text>
+          {!isJit && <Text style={styles.sectionLabel}>1 · DURATION</Text>}
           {/* Free-tier tier banner — only shown when soft-lock enforcement
               is on AND the user isn't premium. Communicates cap + credit
               balance up-front so the greyed-out durations aren't a surprise. */}
-          {ent && ent.enforceSoftLock && ent.tier === "free" && (
+          {!isJit && ent && ent.enforceSoftLock && ent.tier === "free" && (
             <View style={styles.tierBanner}>
               <View style={styles.tierBannerIcon}>
                 <Ionicons name="flash" size={14} color={colors.brand} />
@@ -287,7 +346,7 @@ export default function LockSetup() {
             </View>
           )}
           <View style={styles.durationGrid}>
-            {DURATIONS.map((d) => {
+            {!isJit && DURATIONS.map((d) => {
               const locked = isDurationLocked(d.seconds);
               return (
                 <Pressable
@@ -318,11 +377,19 @@ export default function LockSetup() {
               );
             })}
           </View>
-          <Text style={styles.selectedHint} testID="duration-selected">
-            Selected: {formatDuration(seconds)} of locked focus
-          </Text>
+          {!isJit && (
+            <Text style={styles.selectedHint} testID="duration-selected">
+              Selected: {formatDuration(seconds)} of locked focus
+            </Text>
+          )}
+          {isJit && (
+            <View style={styles.jitDurationChip} testID="duration-selected">
+              <Ionicons name="time-outline" size={16} color={colors.brand} />
+              <Text style={styles.jitDurationText}>1 hour of locked focus</Text>
+            </View>
+          )}
 
-          <Text style={[styles.sectionLabel, { marginTop: space.lg }]}>2 · CATEGORIES</Text>
+          <Text style={[styles.sectionLabel, { marginTop: space.lg }]}>{isJit ? "1 · CATEGORIES" : "2 · CATEGORIES"}</Text>
           {CATEGORIES.map((c) => {
             const on = categories.includes(c.id);
             return (
@@ -365,7 +432,7 @@ export default function LockSetup() {
             </View>
           )}
 
-          <Text style={[styles.sectionLabel, { marginTop: space.lg }]}>3 · COMMIT</Text>
+          <Text style={[styles.sectionLabel, { marginTop: space.lg }]}>{isJit ? "2 · COMMIT" : "3 · COMMIT"}</Text>
           <View style={styles.warningBox}>
             <Ionicons name="warning" size={16} color={colors.nuclear} />
             <Text style={styles.warningText}>
@@ -373,26 +440,44 @@ export default function LockSetup() {
               Changing your device clock will not help.
             </Text>
           </View>
-          <Text style={styles.commitLabel}>Type I AGREE to commit</Text>
-          <TextInput
-            value={confirmation}
-            onChangeText={setConfirmation}
-            placeholder="I AGREE"
-            placeholderTextColor={colors.textTertiary}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            style={styles.commitInput}
-            testID="commit-agreement-input"
-          />
+          {!isJit && (
+            <>
+              <Text style={styles.commitLabel}>Type I AGREE to commit</Text>
+              <TextInput
+                value={confirmation}
+                onChangeText={setConfirmation}
+                placeholder="I AGREE"
+                placeholderTextColor={colors.textTertiary}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                style={styles.commitInput}
+                testID="commit-agreement-input"
+              />
+            </>
+          )}
+          {isJit && (
+            <View style={styles.jitHintBox}>
+              <Ionicons name="play-circle" size={16} color={colors.brand} />
+              <Text style={styles.jitHintText}>
+                A short ad will play, then your 1-hour lock starts immediately.
+              </Text>
+            </View>
+          )}
 
             <Pressable
-              style={[styles.startBtn, !canSubmit && { opacity: 0.4 }]}
+              style={[styles.startBtn, isJit && styles.startBtnJit, !canSubmit && { opacity: 0.4 }]}
               disabled={!canSubmit}
               onPress={submit}
-              testID="start-nuclear-lock-button"
+              testID={isJit ? "start-jit-lock-button" : "start-nuclear-lock-button"}
             >
-              <Ionicons name="lock-closed" size={18} color={colors.textPrimary} />
-              <Text style={styles.startBtnText}>SEAL THE VAULT</Text>
+              <Ionicons
+                name={isJit ? "play-circle" : "lock-closed"}
+                size={18}
+                color={isJit ? "#FFFFFF" : colors.textPrimary}
+              />
+              <Text style={[styles.startBtnText, isJit && styles.startBtnJitText]}>
+                {isJit ? "WATCH AD & LOCK 1 HOUR" : "SEAL THE VAULT"}
+              </Text>
             </Pressable>
           </ScrollView>
         </KeyboardAvoidingView>
@@ -568,4 +653,46 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   startBtnText: { color: colors.textPrimary, fontWeight: "800", letterSpacing: 2, fontSize: 14 },
+  // JIT variant — brand-blue "watch ad" button, no scary red nuclear framing.
+  startBtnJit: {
+    backgroundColor: colors.brand,
+    borderColor: colors.brand,
+  },
+  startBtnJitText: { color: "#FFFFFF" },
+  jitDurationChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    alignSelf: "flex-start",
+    backgroundColor: colors.brandDim,
+    borderColor: colors.brand,
+    borderWidth: 1,
+    borderRadius: radii.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    marginTop: space.sm,
+  },
+  jitDurationText: {
+    color: colors.brand,
+    fontWeight: "700",
+    fontSize: 13,
+    letterSpacing: 0.5,
+  },
+  jitHintBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    backgroundColor: colors.brandDim,
+    borderRadius: radii.md,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    marginTop: space.sm,
+    marginBottom: space.sm,
+  },
+  jitHintText: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    flex: 1,
+    lineHeight: 18,
+  },
 });
