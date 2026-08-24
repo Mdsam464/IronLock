@@ -268,3 +268,9 @@ only activate in the production Android build.
 - Countdown chip's "EXTEND" button now opens a bottom-sheet with the 3 day-pass SKUs (+1d $0.25, +3d $0.50, +7d $0.75) — buys directly without a paywall detour.
 - Shared purchase helper (`src/lib/day-pass.ts`) reused by both the paywall Day-Pass section and the Vault extend modal.
 - After a successful buy, Vault refreshes `premium/status` so the countdown chip updates instantly with the additive days.
+
+### Trading Blocklist — India Brokers Expanded (2026-08-23)
+- Fixed Upstox package ID (was `in.upstox.pro`, correct is `in.upstox.app`) — this is why Upstox was slipping through the lock. Legacy IDs kept as fallbacks.
+- Added HDFC Sky (`com.cloudtradetech.sky`), Dhan (`com.dhan.live`), Fyers (`com.fyers.trader`), INDmoney (`in.indwealth`), Kotak Neo (`com.kotak.neo`), and Nuvama/Edelweiss (`com.msf.emt.mobile`).
+- Domain-level fallbacks added for the Safe Browser + DNS sinkhole: hdfcsky.com, dhan.co, fyers.in, indmoney.com, kotaksecurities.com, nuvamawealth.com, edelweiss.in.
+- India brokers now in the preset: Zerodha Kite, Groww, Upstox, Angel One, ICICI Direct, HDFC Securities, HDFC Sky, Dhan, Fyers, INDmoney, 5paisa, Kotak Neo, Nuvama/Edelweiss, Sharekhan, Motilal Oswal, IIFL Markets, Paytm Money.
