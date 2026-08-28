@@ -40,7 +40,13 @@ export default function Dashboard() {
     sessions_completed: number;
     longest_session_seconds: number;
   } | null>(null);
-  const [premium, setPremium] = useState<{ active: boolean; tier: string | null; current_period_end?: string | null } | null>(null);
+  const [premium, setPremium] = useState<{
+    active: boolean;
+    tier: string | null;
+    current_period_end?: string | null;
+    is_trial?: boolean;
+    trial_consumed?: boolean;
+  } | null>(null);
   const [quote, setQuote] = useState("");
   const [streak, setStreak] = useState<{
     clean_sessions_week: number;
@@ -153,6 +159,24 @@ export default function Dashboard() {
       if (q) setQuote(q.quote || "");
       if (st) setStreak(st);
       if (ob) setIntent(ob.intent ?? null);
+      // Trial-consumed hard gate: the moment a user's free trial has
+      // been consumed AND they haven't upgraded, route them to the
+      // paywall on their next Vault visit. The paywall's skip button
+      // downgrades them to the free tier (soft locks, ads, 1h cap).
+      // We only fire this once per Vault mount — the AsyncStorage flag
+      // `ironlock.trial_paywall_acknowledged` marks a user who has
+      // already skipped the post-trial paywall so we don't nag them
+      // every single Vault focus.
+      if (p && !p.active && p.trial_consumed) {
+        try {
+          const AsyncStorage = (await import("@react-native-async-storage/async-storage")).default;
+          const ack = await AsyncStorage.getItem("ironlock.trial_paywall_acknowledged");
+          if (!ack) {
+            router.replace("/paywall" as any);
+            return;
+          }
+        } catch { /* fall through — showing the Vault is safer than crashing */ }
+      }
       if (status && (status as any).active) {
         router.replace("/lock-active");
       }
@@ -257,6 +281,24 @@ export default function Dashboard() {
             </Text>
           </View>
         </View>
+
+        {/* Free-Trial Chip — shown while the user's first-timer trial
+            is still active. Signals what they're on and previews the
+            consumption rule ("Your first lock over 60s unlocks the
+            paywall"). Disappears the moment trial is consumed. */}
+        {premium?.is_trial && (
+          <View style={styles.trialCard} testID="free-trial-chip">
+            <View style={styles.trialIconWrap}>
+              <Ionicons name="rocket-outline" size={20} color={colors.brand} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.trialLabel}>FREE TRIAL · ALL PREMIUM UNLOCKED</Text>
+              <Text style={styles.trialSub}>
+                Nuclear, market-hours &amp; every trading preset — your first lock over 60s uses it up.
+              </Text>
+            </View>
+          </View>
+        )}
 
         {/* Day-Pass Countdown — visible only while a short-duration pass
             (day1/day3/day7) is active. Shows the user exactly what they
@@ -782,6 +824,42 @@ const styles = StyleSheet.create({
     padding: space.md,
     borderRadius: radii.sm,
     marginBottom: space.md,
+  },
+  // Free-trial chip — visually related to the day-pass card so users
+  // immediately understand "this is temporary premium".
+  trialCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    backgroundColor: colors.brandSoft,
+    borderWidth: 1,
+    borderColor: colors.borderActive,
+    padding: space.md,
+    borderRadius: radii.sm,
+    marginBottom: space.md,
+  },
+  trialIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.bg,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: colors.borderActive,
+  },
+  trialLabel: {
+    ...typography.label,
+    color: colors.brand,
+    fontSize: 10,
+    letterSpacing: 1.4,
+    fontWeight: "800",
+  },
+  trialSub: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    marginTop: 2,
+    lineHeight: 16,
   },
   passCardWarn: {
     backgroundColor: colors.nuclearDim,

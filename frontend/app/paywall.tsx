@@ -214,6 +214,16 @@ export default function PaywallScreen() {
             // Persist the choice so subsequent cold-starts route directly
             // to /(tabs) instead of bouncing back through /paywall.
             void saveOnboarding({ dismissedPaywall: true });
+            // Also mark the post-trial paywall as acknowledged so the
+            // Vault stops force-redirecting here every focus. The
+            // trial-consumed status stays on the server — this flag is
+            // purely a "don't nag" marker.
+            void (async () => {
+              try {
+                const AsyncStorage = (await import("@react-native-async-storage/async-storage")).default;
+                await AsyncStorage.setItem("ironlock.trial_paywall_acknowledged", "1");
+              } catch { /* non-fatal */ }
+            })();
             router.replace("/(tabs)" as any);
           },
         },

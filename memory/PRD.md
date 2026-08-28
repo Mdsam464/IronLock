@@ -274,3 +274,11 @@ only activate in the production Android build.
 - Added HDFC Sky (`com.cloudtradetech.sky`), Dhan (`com.dhan.live`), Fyers (`com.fyers.trader`), INDmoney (`in.indwealth`), Kotak Neo (`com.kotak.neo`), and Nuvama/Edelweiss (`com.msf.emt.mobile`).
 - Domain-level fallbacks added for the Safe Browser + DNS sinkhole: hdfcsky.com, dhan.co, fyers.in, indmoney.com, kotaksecurities.com, nuvamawealth.com, edelweiss.in.
 - India brokers now in the preset: Zerodha Kite, Groww, Upstox, Angel One, ICICI Direct, HDFC Securities, HDFC Sky, Dhan, Fyers, INDmoney, 5paisa, Kotak Neo, Nuvama/Edelweiss, Sharekhan, Motilal Oswal, IIFL Markets, Paytm Money.
+
+### Free-Trial First Lock (2026-08-28)
+- The moment a user picks their intent on the onboarding intent-picker, the client calls `POST /api/trial/start` which creates a `premium_users` row with `tier="trial"`, `status="active"`, `current_period_end=None`. All premium-gated features (nuclear, unlimited duration, no ads, market-hours presets) are unlocked immediately.
+- Consumption is server-authoritative: the `/lock/status` polling endpoint automatically flips `status → "consumed"` when a lock has run for at least `TRIAL_LOCK_CONSUME_SECONDS` (60 by default). Same happens on lock completion.
+- Vault shows a "FREE TRIAL · ALL PREMIUM UNLOCKED" chip while active.
+- After consumption: Vault reads `premium.trial_consumed && !premium.active` and force-redirects to `/paywall` on next Vault load.
+- Paywall's "Continue free" (skip) sets `ironlock.trial_paywall_acknowledged=1` in AsyncStorage — subsequent Vault loads skip the force-redirect but the user is now on the standard free tier (soft-locks only, ads, 1h cap).
+- Idempotent — a second `POST /api/trial/start` for a device that already has any entitlement is a no-op.

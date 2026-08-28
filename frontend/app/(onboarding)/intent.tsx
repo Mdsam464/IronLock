@@ -14,6 +14,8 @@ import {
   type UserIntent,
 } from "@/src/lib/onboarding-store";
 import { analytics } from "@/src/lib/analytics";
+import { api } from "@/src/lib/api";
+import { getOrCreateDeviceId } from "@/src/lib/device";
 
 // Total steps advertised on the progress bar. When intent = "both" the
 // user technically walks through more screens (trader + productivity),
@@ -60,6 +62,15 @@ export default function IntentScreen() {
     try {
       await saveOnboarding({ intent: opt.key });
       analytics.logEvent("onboarding_intent_selected", { intent: opt.key });
+      // Grant the first-timer full-premium trial the moment intent is
+      // picked. Idempotent server-side — a returning user (or someone
+      // who already has a paid entitlement) is a no-op here.
+      try {
+        const deviceId = await getOrCreateDeviceId();
+        await api.trialStart(deviceId, opt.key);
+        analytics.logEvent("trial_started", { intent: opt.key });
+      } catch { /* trial grant is best-effort; failure just means user
+                    stays on free tier, which is safe. */ }
     } catch { /* non-fatal */ }
     router.push(opt.next as any);
   };

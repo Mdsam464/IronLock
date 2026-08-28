@@ -370,9 +370,31 @@ export const api = {
       }[];
     }>(`/premium/pricing?currency=${currency}`, { auth: false }),
   premiumStatus: (device_id: string) =>
-    req<{ active: boolean; tier: string | null; status?: string; verified?: boolean; current_period_end?: string | null }>(
+    req<{
+      active: boolean;
+      tier: string | null;
+      status?: string;
+      verified?: boolean;
+      current_period_end?: string | null;
+      is_trial?: boolean;
+      trial_consumed?: boolean;
+      trial_started_at?: string | null;
+      trial_consumed_at?: string | null;
+    }>(
       `/premium/status?device_id=${encodeURIComponent(device_id)}`,
     ),
+
+  // Grants the first-timer full-premium trial. Called from the intent
+  // picker after the user picks trading / productivity / both.
+  trialStart: (device_id: string, intent: string | null) =>
+    req<{
+      ok: boolean;
+      created: boolean;
+      tier: string | null;
+      status: string | null;
+      trial_started_at: string | null;
+      trial_consumed_at: string | null;
+    }>("/trial/start", { method: "POST", body: JSON.stringify({ device_id, intent }) }),
   googlePlayVerify: (body: {
     device_id: string;
     product_id: string;
