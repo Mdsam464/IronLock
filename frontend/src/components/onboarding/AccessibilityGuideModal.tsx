@@ -50,25 +50,25 @@ const STEPS: Step[] = [
   {
     n: 1,
     title: "Tap OPEN SETTINGS below",
-    detail: "We'll drop you into Android's Accessibility page.",
+    detail: "Android will jump directly to the Accessibility page. If it doesn't, open Settings → Accessibility Services yourself.",
     icon: "phone-portrait-outline",
   },
   {
     n: 2,
-    title: 'Scroll and tap "Installed apps"',
-    detail: 'On some phones it may say "Downloaded apps" or "Downloaded services".',
+    title: 'Tap "Installed apps"',
+    detail: 'Also called "Downloaded apps", "Downloaded services", or "Installed services" on some phones. Usually near the bottom.',
     icon: "folder-open-outline",
   },
   {
     n: 3,
-    title: "Find IronLock in the list",
-    detail: "Usually near the top. Tap the row to open its detail page.",
+    title: "Tap IronLock",
+    detail: "In the list of installed services. If you don't see it, scroll down or search — every app that requested Accessibility appears here.",
     icon: "shield-checkmark-outline",
   },
   {
     n: 4,
-    title: 'Toggle "Use IronLock" to ON',
-    detail: 'Confirm the popup by tapping "Allow" or "OK".',
+    title: "Toggle IronLock ON",
+    detail: 'Tap the switch, then confirm the "Allow" popup. We\'ll auto-detect it and bring you back here.',
     icon: "toggle",
   },
 ];
@@ -139,7 +139,7 @@ export function AccessibilityGuideModal({ visible, onGranted, onClose }: Props) 
             <View style={{ flex: 1 }}>
               <Text style={styles.title}>Enable Accessibility Service</Text>
               <Text style={styles.subtitle}>
-                Follow these steps in Android Settings. We&apos;ll auto-detect when it&apos;s on.
+                Accessibility Services → Installed apps → IronLock → Toggle ON. We&apos;ll auto-detect it.
               </Text>
             </View>
             <Pressable
@@ -150,6 +150,35 @@ export function AccessibilityGuideModal({ visible, onGranted, onClose }: Props) 
             >
               <Ionicons name="close" size={20} color={colors.textSecondary} />
             </Pressable>
+          </View>
+
+          {/* Tap-path breadcrumb — a single-glance visual of the exact
+              hops the user will make. Reinforces the numbered steps
+              below and helps users who bounce out of Settings match
+              their screen against the correct route back. */}
+          <View style={styles.pathCard} testID="acc-guide-path">
+            <Text style={styles.pathLabel}>THE EXACT PATH</Text>
+            <View style={styles.pathRow}>
+              <View style={styles.pathChip}>
+                <Ionicons name="settings-outline" size={12} color={colors.textPrimary} />
+                <Text style={styles.pathChipText}>Accessibility Services</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={12} color={colors.textTertiary} />
+              <View style={styles.pathChip}>
+                <Ionicons name="apps-outline" size={12} color={colors.textPrimary} />
+                <Text style={styles.pathChipText}>Installed apps</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={12} color={colors.textTertiary} />
+              <View style={styles.pathChip}>
+                <Ionicons name="shield-checkmark-outline" size={12} color={colors.textPrimary} />
+                <Text style={styles.pathChipText}>IronLock</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={12} color={colors.textTertiary} />
+              <View style={[styles.pathChip, styles.pathChipOn]}>
+                <Ionicons name="toggle" size={12} color="#FFFFFF" />
+                <Text style={[styles.pathChipText, styles.pathChipTextOn]}>Toggle ON</Text>
+              </View>
+            </View>
           </View>
 
           {/* Numbered steps */}
@@ -267,6 +296,54 @@ const styles = StyleSheet.create({
   },
   closeBtn: {
     padding: 4,
+  },
+  // Tap-path breadcrumb card — a single-line summary of the whole
+  // Settings journey. Wraps on smaller devices via `flexWrap: "wrap"`.
+  pathCard: {
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.sm,
+    paddingVertical: space.sm,
+    paddingHorizontal: space.sm,
+    marginBottom: space.lg,
+  },
+  pathLabel: {
+    ...typography.label,
+    color: colors.textTertiary,
+    fontSize: 9,
+    letterSpacing: 1.4,
+    marginBottom: 8,
+  },
+  pathRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  pathChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  pathChipOn: {
+    backgroundColor: colors.brand,
+    borderColor: colors.brand,
+  },
+  pathChipText: {
+    color: colors.textPrimary,
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.2,
+  },
+  pathChipTextOn: {
+    color: "#FFFFFF",
   },
   stepsList: {
     gap: space.md,

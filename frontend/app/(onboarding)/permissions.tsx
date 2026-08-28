@@ -31,7 +31,7 @@ const PERMS: PermItem[] = [
     icon: "eye",
     primerTitle: "Enable Accessibility for IronLock",
     primerBody:
-      "Android will open the Accessibility settings. Tap IronLock in the list, then toggle Use IronLock to On. We'll only use this to detect when a blocked app is opened — we never read your screen content.",
+      "We'll walk you through the exact path:\n\nAccessibility Services  →  Installed apps  →  IronLock  →  Toggle ON\n\nAndroid may open the Accessibility page directly for you. We only detect which app is in the foreground — never read your screen content, text or form fields.",
     primerCta: "Open Accessibility Settings",
     check: () => native.isAccessibilityEnabled(),
     request: () => native.openAccessibilitySettings(),
@@ -98,19 +98,21 @@ export default function Permissions() {
   // Follows Google Play's Prominent Disclosure best-practice: explain intent → user consents
   // → THEN fire the OS-level permission request.
   const handleGrant = (perm: PermItem) => {
+    // Accessibility gets the rich visual guide modal — the numbered
+    // steps drastically improve grant rate on OEM skins where the
+    // "Installed apps" submenu isn't obvious. The modal itself is safe
+    // to render on web preview (its "OPEN SETTINGS" tap is a no-op
+    // there), so we short-circuit BEFORE the NATIVE_AVAILABLE check.
+    if (perm.key === "accessibility") {
+      analytics.logEvent("accessibility_guide_opened");
+      setAccGuideOpen(true);
+      return;
+    }
     if (!NATIVE_AVAILABLE) {
       Alert.alert(
         "Preview mode",
         "Permissions can only be granted in the production Android build. This is a web preview.",
       );
-      return;
-    }
-    // Accessibility gets the rich visual guide modal — the numbered
-    // steps drastically improve grant rate on OEM skins where the
-    // "Installed apps" submenu isn't obvious.
-    if (perm.key === "accessibility") {
-      analytics.logEvent("accessibility_guide_opened");
-      setAccGuideOpen(true);
       return;
     }
     Alert.alert(perm.primerTitle, perm.primerBody, [

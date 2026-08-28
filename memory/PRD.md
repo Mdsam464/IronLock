@@ -282,3 +282,9 @@ only activate in the production Android build.
 - After consumption: Vault reads `premium.trial_consumed && !premium.active` and force-redirects to `/paywall` on next Vault load.
 - Paywall's "Continue free" (skip) sets `ironlock.trial_paywall_acknowledged=1` in AsyncStorage — subsequent Vault loads skip the force-redirect but the user is now on the standard free tier (soft-locks only, ads, 1h cap).
 - Idempotent — a second `POST /api/trial/start` for a device that already has any entitlement is a no-op.
+
+### Accessibility Guide — Exact Path (2026-08-28)
+- The Accessibility guide modal now leads with a visual breadcrumb card ("THE EXACT PATH") showing `Accessibility Services → Installed apps → IronLock → Toggle ON` as a single glanceable row.
+- Numbered steps sharpened: Step 2 explicitly covers all OEM variants ("Also called Downloaded apps / Downloaded services / Installed services").
+- Primer body on `/permissions.tsx` mirrors the same path so users see it BEFORE tapping GRANT.
+- Guide modal is now reachable from the web preview too (moved the NATIVE_AVAILABLE guard below the accessibility short-circuit) so users can preview the flow before committing to a production build.
