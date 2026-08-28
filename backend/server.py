@@ -1088,11 +1088,11 @@ async def require_device_owner(
 _PREMIUM_ACTIVE_STATUSES = {"active", "lifetime", "grace"}
 
 # "Trial" is a first-timer full-premium pass granted the moment the user
-# picks their intent in onboarding. It stays active until their first
-# lock session runs for at least TRIAL_LOCK_CONSUME_SECONDS (default 60).
-# Consumption is idempotent and flips `status` to "consumed" so the
-# standard premium check downgrades them to the free tier automatically.
-TRIAL_LOCK_CONSUME_SECONDS = int(os.environ.get("IRONLOCK_TRIAL_CONSUME_SECONDS", "60"))
+# picks their intent in onboarding. It lasts TRIAL_DURATION_DAYS (default
+# 7) — a fixed-window trial that the standard time-based expiry check in
+# `_is_device_premium` downgrades automatically once `current_period_end`
+# passes. No per-lock consumption; the timer runs regardless of usage.
+TRIAL_DURATION_DAYS = int(os.environ.get("IRONLOCK_TRIAL_DURATION_DAYS", "7"))
 
 
 # --- Server-side Soft/Hard Lock enforcement (P1 — freemium gating) ---
@@ -2257,24 +2257,7 @@ async def lock_status(
             },
             upsert=True,
         )
-        # Trial consumption on completion — a completed lock is at least
-        # its full duration long, so if the user was on a trial their
-        # free ride is over.
-        await _maybe_consume_trial(device_id, completed_duration)
         return {"active": False, "just_completed": True, "server_time": iso(now)}
-
-    # Poll-time trial consumption — the moment an active lock crosses
-    # TRIAL_LOCK_CONSUME_SECONDS (60s by default) we flip the trial to
-    # consumed. The lock itself keeps running, but the client's next
-    # premium/status poll will show the downgrade so post-lock the
-    # user gets routed to the paywall.
-    started_at = session.get("started_at")
-    if isinstance(started_at, datetime):
-        if started_at.tzinfo is None:
-            started_at = started_at.replace(tzinfo=timezone.utc)
-        elapsed = int((now - started_at).total_seconds())
-        if elapsed >= TRIAL_LOCK_CONSUME_SECONDS:
-            await _maybe_consume_trial(device_id, elapsed)
 
     return {
         "active": True,
@@ -3805,19 +3788,25 @@ async def premium_status(
             status = "expired"
     active = status in ("active", "lifetime")
     is_trial = doc.get("tier") == "trial" and status == "active"
+    # Trial is "expired" (consumed) when it was a trial row but the
+    # time-based expiry check has already flipped `status` off active,
+    # OR the row simply became inactive with the trial tier stamp.
+    is_trial_expired = doc.get("tier") == "trial" and not active
     return {
         "active": active,
         "tier": doc.get("tier"),
         "status": status,
         "verified": doc.get("verified", False),
         "current_period_end": iso(cpe) if isinstance(cpe, datetime) else None,
-        # Trial-mode fields — the client uses these to decide whether to
-        # show the "FREE TRIAL" chip on the Vault and when to redirect
-        # to the paywall after consumption.
+        # Trial-mode fields — the client uses these to render the
+        # countdown chip and to decide when to route to the paywall.
         "is_trial": is_trial,
-        "trial_consumed": doc.get("tier") == "trial" and status == "consumed",
+        # NOTE: `trial_consumed` retained for backwards compat with
+        # older clients — same semantics as the new `is_trial_expired`.
+        "trial_consumed": is_trial_expired,
+        "is_trial_expired": is_trial_expired,
         "trial_started_at": iso(doc["trial_started_at"]) if isinstance(doc.get("trial_started_at"), datetime) else None,
-        "trial_consumed_at": iso(doc["trial_consumed_at"]) if isinstance(doc.get("trial_consumed_at"), datetime) else None,
+        "trial_ends_at": iso(cpe) if is_trial and isinstance(cpe, datetime) else None,
     }
 
 
@@ -3852,25 +3841,29 @@ async def trial_start(
     now = utcnow()
     existing = await db.premium_users.find_one(
         {"device_id": payload.device_id},
-        {"_id": 0, "tier": 1, "status": 1, "trial_started_at": 1, "trial_consumed_at": 1},
+        {"_id": 0, "tier": 1, "status": 1, "trial_started_at": 1, "current_period_end": 1},
     )
     if existing:
         # If the user already has any entitlement — trial (unused OR
-        # consumed) or paid — don't clobber it. Return the current shape.
+        # expired) or paid — don't clobber it. Return the current shape.
         return {
             "ok": True,
             "created": False,
             "tier": existing.get("tier"),
             "status": existing.get("status"),
             "trial_started_at": iso(existing.get("trial_started_at")) if isinstance(existing.get("trial_started_at"), datetime) else None,
-            "trial_consumed_at": iso(existing.get("trial_consumed_at")) if isinstance(existing.get("trial_consumed_at"), datetime) else None,
+            "current_period_end": iso(existing.get("current_period_end")) if isinstance(existing.get("current_period_end"), datetime) else None,
         }
+    trial_end = now + timedelta(days=TRIAL_DURATION_DAYS)
     doc = {
         "id": str(uuid.uuid4()),
         "device_id": payload.device_id,
         "tier": "trial",
         "status": "active",
-        "current_period_end": None,
+        # The 7-day trial timer. The standard time-based expiry check in
+        # `_is_device_premium` (below) auto-downgrades the user once now
+        # crosses this timestamp — no scheduled job required.
+        "current_period_end": trial_end,
         "verified": False,
         "trial_started_at": now,
         "trial_intent": payload.intent,
@@ -3884,26 +3877,8 @@ async def trial_start(
         "tier": "trial",
         "status": "active",
         "trial_started_at": iso(now),
-        "trial_consumed_at": None,
+        "current_period_end": iso(trial_end),
     }
-
-
-async def _maybe_consume_trial(device_id: str, elapsed_seconds: int) -> bool:
-    """Called from `/lock/status` and the completion path. If the user is
-    on an active trial AND the current (or just-completed) lock has run
-    for at least TRIAL_LOCK_CONSUME_SECONDS, flip status → "consumed".
-    Returns True if a state change actually happened."""
-    if elapsed_seconds < TRIAL_LOCK_CONSUME_SECONDS:
-        return False
-    r = await db.premium_users.update_one(
-        {"device_id": device_id, "tier": "trial", "status": "active"},
-        {"$set": {
-            "status": "consumed",
-            "trial_consumed_at": utcnow(),
-            "updated_at": utcnow(),
-        }},
-    )
-    return r.modified_count > 0
 
 
 @api_router.post("/account/link")

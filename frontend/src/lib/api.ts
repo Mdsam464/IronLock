@@ -378,7 +378,9 @@ export const api = {
       current_period_end?: string | null;
       is_trial?: boolean;
       trial_consumed?: boolean;
+      is_trial_expired?: boolean;
       trial_started_at?: string | null;
+      trial_ends_at?: string | null;
       trial_consumed_at?: string | null;
     }>(
       `/premium/status?device_id=${encodeURIComponent(device_id)}`,

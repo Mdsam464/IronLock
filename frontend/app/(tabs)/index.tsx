@@ -46,6 +46,8 @@ export default function Dashboard() {
     current_period_end?: string | null;
     is_trial?: boolean;
     trial_consumed?: boolean;
+    is_trial_expired?: boolean;
+    trial_ends_at?: string | null;
   } | null>(null);
   const [quote, setQuote] = useState("");
   const [streak, setStreak] = useState<{
@@ -282,23 +284,53 @@ export default function Dashboard() {
           </View>
         </View>
 
-        {/* Free-Trial Chip — shown while the user's first-timer trial
-            is still active. Signals what they're on and previews the
-            consumption rule ("Your first lock over 60s unlocks the
-            paywall"). Disappears the moment trial is consumed. */}
-        {premium?.is_trial && (
-          <View style={styles.trialCard} testID="free-trial-chip">
-            <View style={styles.trialIconWrap}>
-              <Ionicons name="rocket-outline" size={20} color={colors.brand} />
+        {/* Free-Trial Chip — while the 7-day first-timer trial is
+            active, show a live "N days · Xh · Ym left" countdown.
+            Warn variant (red border, hourglass) fires under 24h. */}
+        {premium?.is_trial && (() => {
+          const endStr = premium.trial_ends_at || premium.current_period_end;
+          const endMs = endStr ? Date.parse(endStr) : NaN;
+          const remainMs = endMs - nowTick;
+          if (!isFinite(endMs) || remainMs <= 0) return null;
+          const totalMin = Math.floor(remainMs / 60000);
+          const days = Math.floor(totalMin / (60 * 24));
+          const hours = Math.floor((totalMin % (60 * 24)) / 60);
+          const minutes = totalMin % 60;
+          const chunks: string[] = [];
+          if (days > 0) chunks.push(`${days} day${days === 1 ? "" : "s"}`);
+          if (hours > 0 || days > 0) chunks.push(`${hours}h`);
+          chunks.push(`${minutes}m`);
+          const runningLow = remainMs < 24 * 60 * 60 * 1000;
+          return (
+            <View
+              style={[styles.trialCard, runningLow && styles.trialCardWarn]}
+              testID="free-trial-chip"
+            >
+              <View style={[styles.trialIconWrap, runningLow && styles.trialIconWrapWarn]}>
+                <Ionicons
+                  name={runningLow ? "hourglass-outline" : "rocket-outline"}
+                  size={20}
+                  color={runningLow ? colors.nuclear : colors.brand}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.trialLabel}>
+                  {runningLow ? "TRIAL ENDING SOON" : "7-DAY FREE TRIAL"}
+                </Text>
+                <Text style={styles.trialRemaining} testID="trial-remaining">
+                  {chunks.join(" · ")} left
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => router.push("/paywall" as any)}
+                style={[styles.passExtendBtn, runningLow && { backgroundColor: colors.nuclear }]}
+                testID="trial-upgrade"
+              >
+                <Text style={styles.passExtendText}>UPGRADE</Text>
+              </Pressable>
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.trialLabel}>FREE TRIAL · ALL PREMIUM UNLOCKED</Text>
-              <Text style={styles.trialSub}>
-                Nuclear, market-hours &amp; every trading preset — your first lock over 60s uses it up.
-              </Text>
-            </View>
-          </View>
-        )}
+          );
+        })()}
 
         {/* Day-Pass Countdown — visible only while a short-duration pass
             (day1/day3/day7) is active. Shows the user exactly what they
@@ -838,6 +870,10 @@ const styles = StyleSheet.create({
     borderRadius: radii.sm,
     marginBottom: space.md,
   },
+  trialCardWarn: {
+    backgroundColor: colors.nuclearDim,
+    borderColor: "rgba(255,51,51,0.4)",
+  },
   trialIconWrap: {
     width: 36,
     height: 36,
@@ -848,12 +884,22 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.borderActive,
   },
+  trialIconWrapWarn: {
+    borderColor: "rgba(255,51,51,0.4)",
+  },
   trialLabel: {
     ...typography.label,
     color: colors.brand,
     fontSize: 10,
     letterSpacing: 1.4,
     fontWeight: "800",
+  },
+  trialRemaining: {
+    color: colors.textPrimary,
+    fontSize: 15,
+    fontWeight: "800",
+    letterSpacing: -0.2,
+    marginTop: 2,
   },
   trialSub: {
     color: colors.textSecondary,

@@ -288,3 +288,10 @@ only activate in the production Android build.
 - Numbered steps sharpened: Step 2 explicitly covers all OEM variants ("Also called Downloaded apps / Downloaded services / Installed services").
 - Primer body on `/permissions.tsx` mirrors the same path so users see it BEFORE tapping GRANT.
 - Guide modal is now reachable from the web preview too (moved the NATIVE_AVAILABLE guard below the accessibility short-circuit) so users can preview the flow before committing to a production build.
+
+### Trial Extended to 7 Days (2026-08-28)
+- Replaced the "one lock over 60s" consumption model with a fixed **7-day full-premium trial**.
+- Server sets `current_period_end = now + 7 days` on trial-start. The existing time-based premium expiry check auto-downgrades the user once the timer runs out — no cron / scheduled job required.
+- Removed the `_maybe_consume_trial` per-lock hook — the timer is now purely wall-clock.
+- Vault chip is now a **live countdown** ("N days · Xh · Ym left") with a warn variant (< 24h) and an inline UPGRADE button.
+- `TRIAL_DURATION_DAYS` is env-tunable (default 7).
