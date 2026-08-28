@@ -927,7 +927,7 @@ const styles = StyleSheet.create({
   dayPassNoCommitBadge: {
     paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: radii.pill,
     backgroundColor: colors.brandDim,
     borderWidth: 1,
     borderColor: colors.borderActive,
@@ -1115,7 +1115,7 @@ const styles = StyleSheet.create({
   },
   tradersNewBadge: {
     backgroundColor: colors.brand,
-    borderRadius: 4,
+    borderRadius: radii.pill,
     paddingHorizontal: 6,
     paddingVertical: 2,
   },
@@ -1154,7 +1154,7 @@ const styles = StyleSheet.create({
   },
   premiumChip: {
     backgroundColor: colors.brand,
-    borderRadius: 4,
+    borderRadius: radii.pill,
     paddingHorizontal: 5,
     paddingVertical: 2,
   },

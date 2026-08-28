@@ -14,6 +14,11 @@ interface PermItem {
   title: string;
   desc: string;
   icon: keyof typeof Ionicons.glyphMap;
+  // Optional inline hint rendered as a small tap-path chip UNDER the
+  // description, shown until the permission is granted. Great for
+  // Accessibility where the OEM route ("Installed apps → app → toggle")
+  // isn't obvious.
+  hint?: string;
   // Pre-permission explainer shown BEFORE the system dialog fires. Follows the
   // "explain intent → user consents → launch native permission" pattern.
   primerTitle: string;

@@ -28,11 +28,15 @@ export const colors = {
   gold: "#D4A017",
 };
 
+// Rounded corners are used everywhere for buttons & cards. Bumping the
+// small/medium tokens rounds off every CTA in the app in one go instead
+// of hunting down 55+ StyleSheet definitions individually. See the
+// "round all buttons" pass (2026-06) for context.
 export const radii = {
   none: 0,
-  sm: 4,
-  md: 10,
-  lg: 16,
+  sm: 12,   // was 4 — used for buttons, chips, and small cards
+  md: 16,   // was 10 — used for medium cards and larger buttons
+  lg: 20,   // was 16 — used for hero cards and modal sheets
   pill: 999,
 };
 

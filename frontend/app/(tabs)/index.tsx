@@ -798,7 +798,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 2,
+    borderRadius: radii.pill,
   },
   premiumBadgeText: { color: colors.brand, fontSize: 9, fontWeight: "800", letterSpacing: 1.5 },
   heroCard: {
