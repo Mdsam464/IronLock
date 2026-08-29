@@ -2,9 +2,11 @@
 // Branches the funnel three ways: trading-focused, productivity-focused,
 // or a hybrid path that runs both. The user's choice is persisted so
 // downstream screens (and later, home-screen CTAs) can adapt copy.
+import { useEffect } from "react";
 import { View, Text, StyleSheet, Pressable } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { OnboardingShell } from "@/src/components/onboarding/OnboardingShell";
 import { colors, radii, space, typography } from "@/src/lib/theme";
@@ -14,9 +16,16 @@ import {
   type UserIntent,
 } from "@/src/lib/onboarding-store";
 import { analytics } from "@/src/lib/analytics";
+import { mixpanel } from "@/src/lib/mixpanel";
 import { api } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import native from "@/src/lib/native-bridge";
+
+// AsyncStorage guard so `onboarding_started` fires ONCE per install, not
+// every time the user re-lands on the intent screen (e.g. hitting Back
+// from a downstream step). Mixpanel funnels rely on this being a
+// one-shot signal, otherwise the "started → completed" ratio breaks.
+const ONBOARDING_STARTED_FLAG = "ironlock.onboarding_started_fired";
 
 // Total steps advertised on the progress bar. When intent = "both" the
 // user technically walks through more screens (trader + productivity),
@@ -58,6 +67,36 @@ const OPTIONS: Option[] = [
 
 export default function IntentScreen() {
   const router = useRouter();
+
+  // Fire `onboarding_started` ONCE per install. This is the funnel-top
+  // event — without it, Mixpanel funnels can't compute a real
+  // started→completed conversion rate (previously only step-level events
+  // fired, which underweights users who bounce before picking an intent).
+  useEffect(() => {
+    (async () => {
+      try {
+        const already = await AsyncStorage.getItem(ONBOARDING_STARTED_FLAG);
+        if (already === "1") return;
+        // Fire to BOTH Firebase (via analytics.logEvent) and Mixpanel.
+        // The wrapper already mirrors to Mixpanel, so a single call is
+        // enough — but we also send a Mixpanel-only `Onboarding Started`
+        // in Title Case because Mixpanel's built-in funnel templates
+        // frequently key on that exact spelling.
+        analytics.logEvent("onboarding_started", {
+          entry_screen: "intent",
+          total_visible_steps: TOTAL,
+        });
+        try {
+          mixpanel.track("Onboarding Started", {
+            entry_screen: "intent",
+            total_visible_steps: TOTAL,
+          });
+          mixpanel.flush();
+        } catch { /* noop */ }
+        await AsyncStorage.setItem(ONBOARDING_STARTED_FLAG, "1");
+      } catch { /* non-fatal — analytics must never break the UI */ }
+    })();
+  }, []);
 
   const choose = async (opt: Option) => {
     try {
