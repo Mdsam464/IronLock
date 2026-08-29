@@ -245,14 +245,18 @@ export default function PaywallScreen() {
     }, [confirmDismiss]),
   );
 
-  // Silent premium status check on mount — if user has an active subscription
-  // (e.g. RTDN webhook fired while they were away), skip the paywall.
+  // Silent premium status check on mount — if user has an active PAID
+  // subscription (e.g. RTDN webhook fired while they were away), skip the
+  // paywall. Trial users have `active: true` too, but we WANT them to reach
+  // the paywall so they can upgrade before the trial expires. Without this
+  // guard, tapping "UPGRADE" on the trial chip in the Vault bounces the
+  // user right back to the Vault (auto-bypass fires on a trial-active user).
   useEffect(() => {
     (async () => {
       try {
         const id = await getOrCreateDeviceId();
         const st = await api.premiumStatus(id);
-        if (st.active) {
+        if (st.active && !st.is_trial) {
           analytics.logEvent("paywall_auto_bypassed_active_premium");
           router.replace("/(tabs)");
         }
