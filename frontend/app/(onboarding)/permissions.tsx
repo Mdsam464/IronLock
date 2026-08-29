@@ -34,6 +34,7 @@ const PERMS: PermItem[] = [
     title: "Accessibility Service",
     desc: "Lets IronLock detect and block distracting apps in real time.",
     icon: "eye",
+    hint: "For accessibility permissions go to Installed apps > IronLock > Toggle ON",
     primerTitle: "Enable Accessibility for IronLock",
     primerBody:
       "We'll walk you through the exact path:\n\nAccessibility Services  →  Installed apps  →  IronLock  →  Toggle ON\n\nAndroid may open the Accessibility page directly for you. We only detect which app is in the foreground — never read your screen content, text or form fields.",
@@ -171,6 +172,12 @@ export default function Permissions() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.permTitle}>{p.title}</Text>
                 <Text style={styles.permDesc}>{p.desc}</Text>
+                {!!p.hint && !on && (
+                  <View style={styles.hintChip}>
+                    <Ionicons name="information-circle-outline" size={12} color={colors.brand} />
+                    <Text style={styles.hintText}>{p.hint}</Text>
+                  </View>
+                )}
               </View>
               <View style={styles.state}>
                 {on ? (
@@ -204,6 +211,25 @@ const styles = StyleSheet.create({
   permIconOn: { backgroundColor: colors.safe },
   permTitle: { color: colors.textPrimary, fontWeight: "800", fontSize: 15 },
   permDesc: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
+  hintChip: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 6,
+    marginTop: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    backgroundColor: colors.brandDim,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.borderActive,
+  },
+  hintText: {
+    flex: 1,
+    color: colors.brand,
+    fontSize: 11,
+    fontWeight: "700",
+    lineHeight: 15,
+  },
   state: { marginLeft: space.sm },
   badgeOn: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.safe, alignItems: "center", justifyContent: "center" },
   grantPill: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: radii.pill, backgroundColor: colors.brand },
