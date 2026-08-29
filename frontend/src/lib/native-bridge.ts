@@ -29,6 +29,11 @@ type NativeAPI = {
     weeklyHours: number[];
     topApps: { package: string; appName: string; totalTimeMs: number }[];
   }>;
+  // Anti-trial-abuse: SHA-256(salt + ANDROID_ID). Survives uninstall+reinstall
+  // of the same signed APK so the backend can refuse a second free trial to
+  // the same device. Returns null on Expo Go / web preview / factory-reset
+  // devices where the raw ANDROID_ID is missing or a known-bad value.
+  getInstallFingerprint: () => Promise<string | null>;
 };
 
 const stub: NativeAPI = {
@@ -54,6 +59,7 @@ const stub: NativeAPI = {
     weeklyHours: [0, 0, 0, 0, 0, 0, 0],
     topApps: [],
   }),
+  getInstallFingerprint: async () => null,
 };
 
 const native: NativeAPI =

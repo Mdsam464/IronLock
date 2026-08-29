@@ -400,4 +400,41 @@ class IronLockNativeModule(reactContext: ReactApplicationContext) :
         }
         promise.resolve(arr)
     }
+
+    // ---- Anti-trial-abuse fingerprint ----
+    // Returns SHA256 of Settings.Secure.ANDROID_ID scoped with the app's
+    // package name so it can NEVER be reused/replayed across apps.
+    //
+    // Since Android 8.0 (API 26), ANDROID_ID is scoped by app-signing-key
+    // + user + device. It SURVIVES uninstall/reinstall of the same signed
+    // APK — which is exactly what we need to detect trial-restart abuse.
+    // It only rotates on factory reset (acceptable — high friction).
+    //
+    // We hash it (SHA-256) with a per-app salt so the raw ANDROID_ID never
+    // leaves the device and can't be correlated across apps. The backend
+    // stores only the hash and uses it as a one-way trial-eligibility key.
+    @ReactMethod
+    fun getInstallFingerprint(promise: Promise) {
+        try {
+            val raw = Settings.Secure.getString(
+                ctx.contentResolver, Settings.Secure.ANDROID_ID,
+            ) ?: ""
+            if (raw.isEmpty() || raw == "9774d56d682e549c") {
+                // Known bad value returned on some emulators / factory-reset
+                // devices. Refuse to fingerprint rather than salt a garbage
+                // ID (would false-positive-block many users).
+                promise.resolve(null)
+                return
+            }
+            // Salt with the app package so the same device across two
+            // different apps produces two different fingerprints.
+            val salted = "ironlock:${ctx.packageName}:$raw"
+            val bytes = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(salted.toByteArray(Charsets.UTF_8))
+            val hex = bytes.joinToString("") { "%02x".format(it) }
+            promise.resolve(hex)
+        } catch (_: Throwable) {
+            promise.resolve(null)
+        }
+    }
 }

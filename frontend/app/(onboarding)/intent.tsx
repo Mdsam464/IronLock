@@ -16,6 +16,7 @@ import {
 import { analytics } from "@/src/lib/analytics";
 import { api } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
+import native from "@/src/lib/native-bridge";
 
 // Total steps advertised on the progress bar. When intent = "both" the
 // user technically walks through more screens (trader + productivity),
@@ -65,9 +66,15 @@ export default function IntentScreen() {
       // Grant the first-timer full-premium trial the moment intent is
       // picked. Idempotent server-side — a returning user (or someone
       // who already has a paid entitlement) is a no-op here.
+      // The install fingerprint (hashed ANDROID_ID) survives reinstall,
+      // so the backend can refuse a second trial to the same device.
       try {
         const deviceId = await getOrCreateDeviceId();
-        await api.trialStart(deviceId, opt.key);
+        let fingerprint: string | null = null;
+        try {
+          fingerprint = await native.getInstallFingerprint();
+        } catch { /* non-native / preview — send null */ }
+        await api.trialStart(deviceId, opt.key, fingerprint);
         analytics.logEvent("trial_started", { intent: opt.key });
       } catch { /* trial grant is best-effort; failure just means user
                     stays on free tier, which is safe. */ }

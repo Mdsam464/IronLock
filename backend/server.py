@@ -3828,6 +3828,10 @@ async def premium_status(
 class TrialStart(BaseModel):
     device_id: str
     intent: Optional[str] = None  # trading | productivity | both
+    # SHA-256(salt + ANDROID_ID). Persists across uninstall/reinstall of
+    # the same signed APK — used to detect the "uninstall to reset trial"
+    # loophole. Null on Expo Go / web preview / non-Android platforms.
+    install_fingerprint: Optional[str] = None
 
 
 @api_router.post("/trial/start")
@@ -3836,9 +3840,19 @@ async def trial_start(
     authorization: Optional[str] = Header(default=None),
 ):
     """Grants a first-timer trial. Idempotent — a second call for a
-    device that already has ANY entitlement (trial or paid) is a no-op."""
+    device that already has ANY entitlement (trial or paid) is a no-op.
+
+    Anti-abuse: if the request carries an install_fingerprint AND that
+    fingerprint has already been used to start a trial on ANY device_id,
+    we return the existing (consumed) trial as-is and set
+    `fingerprint_reused=True`. This blocks the "uninstall & reinstall
+    to get a fresh 7-day trial" loophole because ANDROID_ID survives
+    reinstall of the same signed APK.
+    """
     await require_device_owner(payload.device_id, authorization)
     now = utcnow()
+
+    # ---- 1. Same-device idempotency (unchanged) ----------------------
     existing = await db.premium_users.find_one(
         {"device_id": payload.device_id},
         {"_id": 0, "tier": 1, "status": 1, "trial_started_at": 1, "current_period_end": 1},
@@ -3854,6 +3868,61 @@ async def trial_start(
             "trial_started_at": iso(existing.get("trial_started_at")) if isinstance(existing.get("trial_started_at"), datetime) else None,
             "current_period_end": iso(existing.get("current_period_end")) if isinstance(existing.get("current_period_end"), datetime) else None,
         }
+
+    # ---- 2. Fingerprint-based anti-abuse -----------------------------
+    # Same physical device, but a fresh device_id (i.e. the user just
+    # reinstalled the app). Refuse a second trial by attaching the OLD
+    # trial's fields to the new device_id and setting fingerprint_reused.
+    fp = (payload.install_fingerprint or "").strip()
+    if fp:
+        prior = await db.premium_users.find_one(
+            # Any existing trial or paid entitlement tied to this
+            # fingerprint. `install_fingerprint` was ONLY added for
+            # anti-abuse — rows created before this feature won't have
+            # it, and that's fine (they can't collide).
+            {"install_fingerprint": fp},
+            {"_id": 0, "tier": 1, "status": 1, "trial_started_at": 1,
+             "current_period_end": 1, "device_id": 1},
+        )
+        if prior:
+            # Mirror the prior entitlement onto THIS device_id so the
+            # client's premium_status polls resolve to the same value.
+            # We copy — not move — so the original device (if the user
+            # still has it) keeps working too. This is safe because
+            # premium is a per-device row and both point at the same
+            # `current_period_end`, which is the real gate.
+            mirror_doc = {
+                "id": str(uuid.uuid4()),
+                "device_id": payload.device_id,
+                "tier": prior.get("tier") or "trial",
+                "status": prior.get("status") or "active",
+                "current_period_end": prior.get("current_period_end"),
+                "verified": False,
+                "trial_started_at": prior.get("trial_started_at"),
+                "trial_intent": payload.intent,
+                "install_fingerprint": fp,
+                # Anti-abuse audit trail — how many times has this
+                # fingerprint tried to restart the trial?
+                "fingerprint_reused_from": prior.get("device_id"),
+                "created_at": now,
+                "updated_at": now,
+            }
+            await db.premium_users.insert_one(mirror_doc)
+            logger.info(
+                "trial_start.fingerprint_reused device_id=%s prior_device=%s",
+                payload.device_id, prior.get("device_id"),
+            )
+            return {
+                "ok": True,
+                "created": False,
+                "fingerprint_reused": True,
+                "tier": mirror_doc["tier"],
+                "status": mirror_doc["status"],
+                "trial_started_at": iso(mirror_doc["trial_started_at"]) if isinstance(mirror_doc["trial_started_at"], datetime) else None,
+                "current_period_end": iso(mirror_doc["current_period_end"]) if isinstance(mirror_doc["current_period_end"], datetime) else None,
+            }
+
+    # ---- 3. Fresh trial ---------------------------------------------
     trial_end = now + timedelta(days=TRIAL_DURATION_DAYS)
     doc = {
         "id": str(uuid.uuid4()),
@@ -3867,6 +3936,9 @@ async def trial_start(
         "verified": False,
         "trial_started_at": now,
         "trial_intent": payload.intent,
+        # Store the fingerprint (if present) so subsequent reinstalls of
+        # this same device are caught by step 2 above.
+        "install_fingerprint": fp or None,
         "created_at": now,
         "updated_at": now,
     }
@@ -3874,6 +3946,7 @@ async def trial_start(
     return {
         "ok": True,
         "created": True,
+        "fingerprint_reused": False,
         "tier": "trial",
         "status": "active",
         "trial_started_at": iso(now),
@@ -4339,6 +4412,9 @@ async def on_startup():
     await db.focus_stats.create_index("device_id", unique=True)
     await db.premium_users.create_index("device_id", unique=True)
     await db.premium_users.create_index("play_purchase_token", sparse=True)
+    # Anti-trial-abuse: lookup by fingerprint on every trial/start call.
+    # Sparse — old rows (pre-fingerprint feature) don't carry the field.
+    await db.premium_users.create_index("install_fingerprint", sparse=True)
     await db.users.create_index("google_sub", unique=True, sparse=True)
     await db.users.create_index("email", sparse=True)
     await db.rtdn_events.create_index("message_id", sparse=True)
