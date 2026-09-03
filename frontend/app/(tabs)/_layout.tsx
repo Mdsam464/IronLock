@@ -2,11 +2,13 @@ import { useEffect } from "react";
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AppState, StyleSheet } from "react-native";
+import { AppState, StyleSheet, View } from "react-native";
+import { BottomTabBar, type BottomTabBarProps } from "@react-navigation/bottom-tabs";
 
 import { colors } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
+import { BannerAdView } from "@/src/ads/BannerAdView";
 
 // Freemium model — the /(tabs) tree is reachable by BOTH premium users and
 // free users (Soft Lock only + rewarded ads). Premium status is fetched
@@ -38,8 +40,22 @@ export default function TabsLayout() {
 
   const ICON_SIZE = 26;
 
+  // Custom tab bar renderer — stacks the persistent banner ad strip
+  // ABOVE the native BottomTabBar so free users see the ad on every
+  // /(tabs) screen. Premium/trial users' BannerAdView renders null,
+  // collapsing this to just the default bar. Mounting the banner here
+  // (once, at the tab-layout level) also means we make ONE ad request
+  // regardless of how many tab screens the user visits.
+  const renderTabBar = (props: BottomTabBarProps) => (
+    <View>
+      <BannerAdView />
+      <BottomTabBar {...props} />
+    </View>
+  );
+
   return (
     <Tabs
+      tabBar={renderTabBar}
       screenOptions={{
         headerShown: false,
         // Clean look: active tab tinted brand blue for a clear "you are here"
