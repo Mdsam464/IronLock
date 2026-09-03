@@ -437,8 +437,17 @@ export default function Dashboard() {
 
         {/* Permission Status — only on native builds */}
         {NATIVE_AVAILABLE && perms && (() => {
-          const items: { key: keyof typeof perms; label: string; fix: () => void; required: boolean }[] = [
-            { key: "accessibility", label: "Accessibility Service", required: true, fix: () => native.openAccessibilitySettings() },
+          const items: { key: keyof typeof perms; label: string; hint?: string; fix: () => void; required: boolean }[] = [
+            {
+              key: "accessibility",
+              label: "Accessibility Service",
+              required: true,
+              // Exact tap-path — matches the same hint on the onboarding
+              // permissions screen so users see identical instructions
+              // wherever the permission is requested.
+              hint: "Accessibility services > Installed apps > IronLock > Toggle ON",
+              fix: () => native.openAccessibilitySettings(),
+            },
             { key: "deviceAdmin", label: "Device Administrator", required: true, fix: async () => {
               // First try the standard activation Intent.
               try { await native.requestDeviceAdmin(); } catch {}
@@ -490,31 +499,38 @@ export default function Dashboard() {
               {items.map((it) => {
                 const ok = perms[it.key];
                 return (
-                  <Pressable
-                    key={it.key}
-                    style={styles.permRow}
-                    onPress={async () => {
-                      try {
-                        await it.fix();
-                      } catch {}
-                      // give Settings time to update, then re-check
-                      setTimeout(checkPerms, 2500);
-                    }}
-                    testID={`perm-row-${it.key}`}
-                  >
-                    <View
-                      style={[
-                        styles.permDot,
-                        { backgroundColor: ok ? colors.safe : colors.nuclear },
-                      ]}
-                    />
-                    <Text style={[styles.permLabel, ok && styles.permLabelOk]}>
-                      {it.label}
-                    </Text>
-                    {!ok && (
-                      <Text style={styles.permFix}>FIX →</Text>
+                  <View key={it.key}>
+                    <Pressable
+                      style={styles.permRow}
+                      onPress={async () => {
+                        try {
+                          await it.fix();
+                        } catch {}
+                        // give Settings time to update, then re-check
+                        setTimeout(checkPerms, 2500);
+                      }}
+                      testID={`perm-row-${it.key}`}
+                    >
+                      <View
+                        style={[
+                          styles.permDot,
+                          { backgroundColor: ok ? colors.safe : colors.nuclear },
+                        ]}
+                      />
+                      <Text style={[styles.permLabel, ok && styles.permLabelOk]}>
+                        {it.label}
+                      </Text>
+                      {!ok && (
+                        <Text style={styles.permFix}>FIX →</Text>
+                      )}
+                    </Pressable>
+                    {!!it.hint && !ok && (
+                      <View style={styles.permHintChip} testID={`perm-hint-${it.key}`}>
+                        <Ionicons name="information-circle-outline" size={12} color={colors.brand} />
+                        <Text style={styles.permHintText}>{it.hint}</Text>
+                      </View>
                     )}
-                  </Pressable>
+                  </View>
                 );
               })}
             </View>
@@ -1172,6 +1188,30 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "800",
     letterSpacing: 1.5,
+  },
+  // Blue tap-path chip under a missing-permission row. Uses the same
+  // visual language as the onboarding permissions screen so users see
+  // consistent instructions across both surfaces.
+  permHintChip: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 6,
+    marginTop: 6,
+    marginBottom: 4,
+    marginLeft: 18,   // aligns with the label text (past the status dot)
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    backgroundColor: colors.brandDim,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.borderActive,
+  },
+  permHintText: {
+    flex: 1,
+    color: colors.brand,
+    fontSize: 11,
+    fontWeight: "700",
+    lineHeight: 15,
   },
   section: { marginBottom: space.md },
   sectionLabel: { ...typography.label, color: colors.textSecondary, marginBottom: space.md },
