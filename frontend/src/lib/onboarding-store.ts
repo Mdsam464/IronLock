@@ -85,16 +85,42 @@ export async function markCompleted(): Promise<void> {
 }
 
 /**
- * Skip the rest of onboarding and go straight to the payment screen.
- * Marks onboarding as completed so the boot flow won't re-route the user
- * back into the funnel.
- * Used by the "SKIP" button on every onboarding screen.
+ * End onboarding early — grant the 30-day full-access trial and route
+ * the user straight to the Vault. Used by BOTH the "SKIP" button on any
+ * onboarding screen AND by the natural completion path.
+ *
+ * The trial is idempotent server-side: users who already have any
+ * entitlement (trial or paid) get their existing row back untouched.
+ * That means calling this from Skip (no intent picked yet) OR from
+ * a completed flow (intent already picked, trial already granted) is
+ * always safe.
  */
 export async function skipToPaywall(
   router: { replace: (href: string) => void },
 ): Promise<void> {
   try { await markCompleted(); } catch { /* proceed even if storage fails */ }
-  router.replace("/paywall");
+  // Grant the trial before routing so Vault renders with premium UI on
+  // first paint. Best-effort — a failure just leaves the user on free
+  // tier, which is safe.
+  try {
+    // Dynamic imports avoid a circular dep at module-load time
+    // (api → device → onboarding-store).
+    const { api } = await import("@/src/lib/api");
+    const { getOrCreateDeviceId } = await import("@/src/lib/device");
+    let fingerprint: string | null = null;
+    try {
+      const native = (await import("@/src/lib/native-bridge")).default;
+      fingerprint = await native.getInstallFingerprint();
+    } catch { /* preview / non-native — send null */ }
+    const cur = await loadOnboarding();
+    const deviceId = await getOrCreateDeviceId();
+    await api.trialStart(deviceId, cur.intent ?? null, fingerprint);
+  } catch { /* trial grant is best-effort; failure just means user
+                stays on free tier, which is safe. */ }
+  // Route directly to the Vault — the paywall detour was removed so
+  // users hit the "automatic full access 30-day trial" the moment they
+  // finish (or skip) onboarding.
+  router.replace("/(tabs)");
 }
 
 export async function resetOnboarding(): Promise<void> {

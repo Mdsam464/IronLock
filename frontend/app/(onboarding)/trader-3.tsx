@@ -4,9 +4,11 @@
 // subsequent renewals. This is regulatory disclosure — not an estimate.
 //
 // This screen is the last of the trader funnel. Routes downstream:
-//   * intent = "trading" → straight to /paywall (skip productivity flow)
-//   * intent = "both"    → into /(onboarding)/welcome to walk the classic
-//                          productivity funnel.
+//   * intent = "trading" → grant 30-day trial + straight to Vault
+//                          (bypasses the productivity flow entirely).
+//   * intent = "both"    → chain into /(onboarding)/welcome to walk the
+//                          classic productivity funnel first; the trial
+//                          is granted when THAT flow completes.
 //   * intent = null      → treat as "both" (safe default) so the user
 //                          still sees the full picture.
 import { View, Text, StyleSheet, Linking } from "react-native";
@@ -26,13 +28,14 @@ export default function Trader3() {
     const ob = await loadOnboarding();
     if (ob.intent === "trading") {
       // Trading-only path bypasses the productivity flow entirely.
-      // We still mark onboarding as completed so the boot flow lands
-      // the user directly in the paywall (their first conversion moment).
-      skipToPaywall(router);
+      // Grant the 30-day trial and drop the user on the Vault — matches
+      // the "automatic full access" behavior for both intents.
+      await skipToPaywall(router);
       return;
     }
     // Default (both / null / productivity-that-somehow-got-here) — chain
-    // into the classic productivity welcome funnel.
+    // into the classic productivity welcome funnel; the trial is granted
+    // at the tail end (permissions.tsx finish).
     router.push("/(onboarding)/welcome");
   };
 

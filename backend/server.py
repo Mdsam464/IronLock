@@ -1088,11 +1088,12 @@ async def require_device_owner(
 _PREMIUM_ACTIVE_STATUSES = {"active", "lifetime", "grace"}
 
 # "Trial" is a first-timer full-premium pass granted the moment the user
-# picks their intent in onboarding. It lasts TRIAL_DURATION_DAYS (default
-# 7) — a fixed-window trial that the standard time-based expiry check in
-# `_is_device_premium` downgrades automatically once `current_period_end`
-# passes. No per-lock consumption; the timer runs regardless of usage.
-TRIAL_DURATION_DAYS = int(os.environ.get("IRONLOCK_TRIAL_DURATION_DAYS", "7"))
+# picks their intent in onboarding (or hits Skip). It lasts
+# TRIAL_DURATION_DAYS (default 30) — a fixed-window trial that the standard
+# time-based expiry check in `_is_device_premium` downgrades automatically
+# once `current_period_end` passes. No per-lock consumption; the timer
+# runs regardless of usage.
+TRIAL_DURATION_DAYS = int(os.environ.get("IRONLOCK_TRIAL_DURATION_DAYS", "30"))
 
 
 # --- Server-side Soft/Hard Lock enforcement (P1 — freemium gating) ---
@@ -3780,12 +3781,47 @@ async def premium_status(
                 cpe = None
         if cpe and cpe.tzinfo is None:
             cpe = cpe.replace(tzinfo=timezone.utc)
-        if cpe and cpe < utcnow() and status == "active":
+
+    # ---- Auto-extend legacy 7-day trials to 30 days --------------------
+    # When the trial window was bumped from 7d → 30d, we auto-upgrade any
+    # trial that was granted under the old duration. Recompute the target
+    # end from `trial_started_at + TRIAL_DURATION_DAYS`; if that's later
+    # than the currently-stored `current_period_end`, extend the row so
+    # legacy trial users get the same 30-day allowance as new signups.
+    # Also revives trials that already "expired" under the 7-day rule
+    # but still fall inside the new 30-day window.
+    trial_started = doc.get("trial_started_at")
+    if (
+        doc.get("tier") == "trial"
+        and isinstance(trial_started, datetime)
+    ):
+        ts = trial_started if trial_started.tzinfo else trial_started.replace(tzinfo=timezone.utc)
+        target_end = ts + timedelta(days=TRIAL_DURATION_DAYS)
+        # Only auto-extend if the target is later than what we have AND
+        # the new target is still in the future — never resurrect trials
+        # that legitimately timed out per the new duration too.
+        needs_extend = (cpe is None) or (target_end > cpe)
+        if needs_extend and target_end > utcnow():
+            update: Dict[str, Any] = {
+                "current_period_end": target_end,
+                "updated_at": utcnow(),
+            }
+            # Also flip an expired-by-old-rule trial back to active.
+            if status != "active":
+                update["status"] = "active"
+                status = "active"
             await db.premium_users.update_one(
                 {"device_id": device_id},
-                {"$set": {"status": "expired", "updated_at": utcnow()}},
+                {"$set": update},
             )
-            status = "expired"
+            cpe = target_end
+
+    if cpe and cpe < utcnow() and status == "active":
+        await db.premium_users.update_one(
+            {"device_id": device_id},
+            {"$set": {"status": "expired", "updated_at": utcnow()}},
+        )
+        status = "expired"
     active = status in ("active", "lifetime")
     is_trial = doc.get("tier") == "trial" and status == "active"
     # Trial is "expired" (consumed) when it was a trial row but the

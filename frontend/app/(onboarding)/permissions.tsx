@@ -7,7 +7,7 @@ import { OnboardingShell } from "@/src/components/onboarding/OnboardingShell";
 import { AccessibilityGuideModal } from "@/src/components/onboarding/AccessibilityGuideModal";
 import { colors, radii, space, typography } from "@/src/lib/theme";
 import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
-import { markCompleted } from "@/src/lib/onboarding-store";
+import { markCompleted, skipToPaywall } from "@/src/lib/onboarding-store";
 import { analytics } from "@/src/lib/analytics";
 interface PermItem {
   key: "accessibility" | "admin" | "battery";
@@ -95,9 +95,10 @@ export default function Permissions() {
     await markCompleted();
     const granted = PERMS.filter((p) => status[p.key]).length;
     analytics.logEvent("onboarding_complete", { permissions_granted: granted, permissions_total: PERMS.length });
-    // Skippable Signup screen — one-shot before paywall. If the user
-    // taps Skip we land at /paywall as before (existing behavior).
-    router.replace("/signup?from=onboarding");
+    // Completion → automatic 30-day full-access trial + Vault. The
+    // skipToPaywall helper grants the trial idempotently and routes
+    // straight to /(tabs), bypassing the old signup/paywall detours.
+    await skipToPaywall(router);
   };
 
   // Show a pre-permission primer, then launch the native system dialog / settings intent.

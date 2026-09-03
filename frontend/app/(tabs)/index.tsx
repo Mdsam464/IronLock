@@ -284,9 +284,13 @@ export default function Dashboard() {
           </View>
         </View>
 
-        {/* Free-Trial Chip — while the 7-day first-timer trial is
+        {/* Free-Trial Chip — while the 30-day first-timer trial is
             active, show a live "N days · Xh · Ym left" countdown.
-            Warn variant (red border, hourglass) fires under 24h. */}
+            Warn variant (red border, hourglass) fires under 24h. The
+            label shows the ORIGINAL trial length (computed from
+            trial_started_at → current_period_end), so a user upgraded
+            from the legacy 7-day trial sees "30-DAY" once the backend
+            has auto-extended their expiry. */}
         {premium?.is_trial && (() => {
           const endStr = premium.trial_ends_at || premium.current_period_end;
           const endMs = endStr ? Date.parse(endStr) : NaN;
@@ -301,6 +305,12 @@ export default function Dashboard() {
           if (hours > 0 || days > 0) chunks.push(`${hours}h`);
           chunks.push(`${minutes}m`);
           const runningLow = remainMs < 24 * 60 * 60 * 1000;
+          // Show the original trial length in the label — compute from
+          // trial_started_at → current_period_end and round to whole days.
+          const startMs = premium.trial_started_at ? Date.parse(premium.trial_started_at) : NaN;
+          const trialLenDays = isFinite(startMs) && isFinite(endMs)
+            ? Math.max(1, Math.round((endMs - startMs) / (24 * 60 * 60 * 1000)))
+            : 30;
           return (
             <View
               style={[styles.trialCard, runningLow && styles.trialCardWarn]}
@@ -315,7 +325,7 @@ export default function Dashboard() {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.trialLabel}>
-                  {runningLow ? "TRIAL ENDING SOON" : "7-DAY FREE TRIAL"}
+                  {runningLow ? "TRIAL ENDING SOON" : `${trialLenDays}-DAY FREE TRIAL`}
                 </Text>
                 <Text style={styles.trialRemaining} testID="trial-remaining">
                   {chunks.join(" · ")} left
