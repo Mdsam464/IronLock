@@ -11,6 +11,7 @@ import { formatCountdown } from "@/src/lib/time";
 import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 import { mixpanel } from "@/src/lib/mixpanel";
 import { maybeRequestRating } from "@/src/lib/rating";
+import { useInterstitialAd } from "@/src/ads/useInterstitialAd";
 
 export default function LockActive() {
   const router = useRouter();
@@ -18,6 +19,13 @@ export default function LockActive() {
   const [quote, setQuote] = useState("");
   const [tick, setTick] = useState(0);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Interstitial ad — shown for FREE users only, once the lock session
+  // completes (natural break point, no interruption to focus work).
+  // Preloaded on mount so it's ready to display the moment the timer
+  // hits 0. Premium & trial users are exempt (see check below).
+  const interstitial = useInterstitialAd();
+  // Ref-guard so a fast poll cadence doesn't try to show two ads back-to-back.
+  const shownRef = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -55,10 +63,33 @@ export default function LockActive() {
           }
         } catch { /* stats unavailable — skip rating */ }
 
+        // ---- Interstitial ad (free users only) ----
+        // Show BEFORE routing so it feels like a natural transition.
+        // Premium & trial users are entirely exempt — the whole point of
+        // upgrading is an ad-free experience. Cooldown-capped internally
+        // to at most 1 interstitial per 3 min so a rapid re-lock loop
+        // can't spam the user.
+        if (!shownRef.current) {
+          shownRef.current = true;
+          let showedAd = false;
+          try {
+            const prem = await api.premiumStatus(id);
+            // Skip ad for anyone with active premium OR active trial —
+            // both categories paid (or were granted) the ad-free tier.
+            if (!prem.active) {
+              const res = await interstitial.show("lock_session_ended");
+              showedAd = res === "shown";
+            }
+          } catch { /* premium check failed → err on caution, no ad */ }
+          // Small buffer so the ad's OPENED animation doesn't clash
+          // with the router transition.
+          if (showedAd) await new Promise((r) => setTimeout(r, 250));
+        }
+
         router.replace("/(tabs)");
       }
     } catch {}
-  }, [router]);
+  }, [router, interstitial]);
 
   const fetchQuote = useCallback(async () => {
     try {
@@ -70,6 +101,12 @@ export default function LockActive() {
   useEffect(() => {
     refresh();
     fetchQuote();
+    // Preload interstitial in the background so it's ready to fire the
+    // moment the timer hits zero (no perceptible network wait on the
+    // celebratory transition). Free users only — premium/trial users
+    // skip the ad entirely inside `refresh()`, but the preload cost is
+    // negligible if `initializeAds()` short-circuits on active premium.
+    interstitial.reload();
     // every 30s re-sync with server (avoids clock drift)
     const syncInterval = setInterval(refresh, 30000);
     // every 60s rotate the quote
@@ -87,6 +124,7 @@ export default function LockActive() {
       if (intervalRef.current) clearInterval(intervalRef.current);
       sub.remove();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refresh, fetchQuote]);
 
   const active = status && (status as any).active;

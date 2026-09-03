@@ -44,6 +44,7 @@ import {
   type LivePrice,
   type TierKey,
 } from "@/src/lib/iap";
+import { useInterstitialAd } from "@/src/ads/useInterstitialAd";
 
 type Plan = {
   tier: TierKey;
@@ -135,9 +136,21 @@ export default function PaywallScreen() {
   // override the backend PRICING display so the paywall always mirrors the
   // Play checkout sheet (single source of truth = Play Console).
   const [livePrices, setLivePrices] = useState<Record<string, LivePrice>>({});
+  // Interstitial ad — shown when a free user dismisses the paywall to
+  // continue with the Soft Lock tier. Preloaded on mount so it's ready
+  // to display without a network wait when the user hits "Continue free".
+  // Premium & trial users never reach this trigger (paywall auto-bypass
+  // sends them straight to /(tabs)), so the ad naturally only reaches
+  // the free-tier audience.
+  const interstitial = useInterstitialAd();
 
   useEffect(() => {
     analytics.logEvent("paywall_shown");
+    // Kick off interstitial preload immediately — most paywall views
+    // resolve either as a purchase (no ad) or as a dismiss (show ad),
+    // so the load has a full session to warm up.
+    interstitial.reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Load pricing.
@@ -224,13 +237,21 @@ export default function PaywallScreen() {
                 await AsyncStorage.setItem("ironlock.trial_paywall_acknowledged", "1");
               } catch { /* non-fatal */ }
             })();
-            router.replace("/(tabs)" as any);
+            // Fire interstitial BEFORE routing so the transition feels
+            // like a natural ad break instead of an unexpected pop-up
+            // on the Vault. Best-effort — cooldown/not-ready both fall
+            // through silently to the /(tabs) route.
+            void (async () => {
+              try { await interstitial.show("paywall_dismiss"); }
+              catch { /* ad failure never blocks routing */ }
+              router.replace("/(tabs)" as any);
+            })();
           },
         },
       ],
       { cancelable: true },
     );
-  }, [router]);
+  }, [router, interstitial]);
 
   // Android hardware back — surface the same dismiss dialog rather than
   // silently trapping the user (Play policy compliance).
