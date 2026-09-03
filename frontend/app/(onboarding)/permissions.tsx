@@ -34,7 +34,7 @@ const PERMS: PermItem[] = [
     title: "Accessibility Service",
     desc: "Lets IronLock detect and block distracting apps in real time.",
     icon: "eye",
-    hint: "For accessibility permissions go to Installed apps > IronLock > Toggle ON",
+    hint: "Accessibility services > Installed apps > IronLock > Toggle ON",
     primerTitle: "Enable Accessibility for IronLock",
     primerBody:
       "We'll walk you through the exact path:\n\nAccessibility Services  →  Installed apps  →  IronLock  →  Toggle ON\n\nAndroid may open the Accessibility page directly for you. We only detect which app is in the foreground — never read your screen content, text or form fields.",
