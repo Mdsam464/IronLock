@@ -1791,10 +1791,14 @@ async def _compute_business_metrics(now: datetime, currency: str = "usd") -> Dic
     seven_days_out = now + timedelta(days=7)
 
     async for doc in db.premium_users.find({}, {"_id": 0}):
-        # Prefer stored subscription_state; fall back to derived on legacy rows.
-        state = doc.get("subscription_state")
-        if state not in _ALL_SUB_STATES:
-            state = _derive_subscription_state(doc, now)
+        # ALWAYS re-derive on the fly for the admin dashboard. We used
+        # to prefer the stored `subscription_state` for perf, but that
+        # let stale/buggy stored states (e.g. trial rows accidentally
+        # tagged ACTIVE_PAID by a pre-fix write path) leak into the
+        # totals. Re-deriving on a few thousand rows is cheap and
+        # self-heals any inconsistency the moment the admin loads
+        # the page. See 2026-09 trial-miscount fix for context.
+        state = _derive_subscription_state(doc, now)
         state_counts[state] = state_counts.get(state, 0) + 1
 
         tier = doc.get("tier") or "unknown"
@@ -3059,8 +3063,14 @@ def _derive_subscription_state(user_doc: Dict[str, Any], now: datetime) -> str:
     if _lt(period_end, now):
         return SUB_STATE_EXPIRED
 
-    # Trial trumps everything else while active
-    if is_trial and (period_end is None or _gt(period_end, now)):
+    # Trial trumps everything else while active. We check BOTH the
+    # explicit `is_trial` flag (set by Play-verified trials) AND the
+    # `tier == "trial"` marker (set by our first-timer /trial/start
+    # endpoint). Historically the endpoint only set `tier` — so the
+    # tier check is what stops legacy trial rows from being miscounted
+    # as ACTIVE_PAID. If you're changing this, DOUBLE-check that trial
+    # rows aren't leaking into the admin's `active_paid` bucket.
+    if (is_trial or tier == "trial") and (period_end is None or _gt(period_end, now)):
         return SUB_STATE_TRIAL
 
     # Canceled but still within the paid period they already bought
@@ -3932,6 +3942,10 @@ async def trial_start(
                 "device_id": payload.device_id,
                 "tier": prior.get("tier") or "trial",
                 "status": prior.get("status") or "active",
+                # Mirror the trial flag when the prior row was a trial —
+                # otherwise the admin dashboard would miscount the mirror
+                # as ACTIVE_PAID once `is_trial` is required (2026-09 fix).
+                "is_trial": (prior.get("tier") or "trial") == "trial",
                 "current_period_end": prior.get("current_period_end"),
                 "verified": False,
                 "trial_started_at": prior.get("trial_started_at"),
@@ -3965,9 +3979,14 @@ async def trial_start(
         "device_id": payload.device_id,
         "tier": "trial",
         "status": "active",
-        # The 7-day trial timer. The standard time-based expiry check in
-        # `_is_device_premium` (below) auto-downgrades the user once now
-        # crosses this timestamp — no scheduled job required.
+        # Explicit trial marker. Both `tier == "trial"` and this flag
+        # feed into `_derive_subscription_state()` — belt-and-suspenders
+        # so the admin dashboard NEVER miscounts trials as ACTIVE_PAID
+        # (which happened before this flag was added — see 2026-09 fix).
+        "is_trial": True,
+        # The trial timer (30 days). The standard time-based expiry
+        # check in `_is_device_premium` auto-downgrades the user once
+        # now crosses this timestamp — no scheduled job required.
         "current_period_end": trial_end,
         "verified": False,
         "trial_started_at": now,
@@ -4458,6 +4477,41 @@ async def on_startup():
     await db.quotes_pool.create_index("text", unique=True)
     # warm quote pool in background (don't block startup)
     asyncio.create_task(ensure_quote_pool())
+
+    # ---- One-shot data heal: trial rows miscounted as ACTIVE_PAID -----
+    # Pre-fix, /trial/start wrote rows with `tier: "trial"` but not
+    # `is_trial: True`. Some code paths then stored
+    # `subscription_state: "ACTIVE_PAID"` on those rows, so the admin
+    # dashboard reported inflated paid counts. This backfill patches
+    # both fields on any legacy trial row. Runs once per boot, idempotent,
+    # cheap (few thousand rows tops). Remove after production data is
+    # confirmed clean.
+    asyncio.create_task(_heal_trial_rows())
+
+
+async def _heal_trial_rows() -> None:
+    try:
+        # Ensure is_trial=True on every trial-tier row that lacks it.
+        r1 = await db.premium_users.update_many(
+            {"tier": "trial", "is_trial": {"$ne": True}},
+            {"$set": {"is_trial": True, "updated_at": utcnow()}},
+        )
+        # Any stored `subscription_state = "ACTIVE_PAID"` on a trial row
+        # is stale — force re-derive by clearing it (the admin dashboard
+        # now always re-derives, but clearing prevents other callers
+        # from reading the wrong value).
+        r2 = await db.premium_users.update_many(
+            {"tier": "trial", "subscription_state": "ACTIVE_PAID"},
+            {"$unset": {"subscription_state": ""}, "$set": {"updated_at": utcnow()}},
+        )
+        if r1.modified_count or r2.modified_count:
+            logger.info(
+                "trial-row heal: flagged is_trial=True on %d rows, cleared "
+                "stale ACTIVE_PAID state on %d rows",
+                r1.modified_count, r2.modified_count,
+            )
+    except Exception as e:  # noqa: BLE001
+        logger.warning("trial-row heal failed: %s", e)
 
 
 @app.on_event("shutdown")
