@@ -15,7 +15,7 @@ import random
 import uuid
 from pathlib import Path
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Set
 from datetime import datetime, timezone, timedelta
 import json as _json_module
 
@@ -1925,9 +1925,111 @@ def _fallback_monthly_price_minor(tier: Optional[str], currency: str = "usd") ->
     return _FALLBACK_MONTHLY_PRICE_MINOR.get(tier, {}).get(currency, 0)
 
 
+# =====================================================================
+# Test-device exclusion — keep the admin dashboard clean of QA/dev data.
+# =====================================================================
+# The founder / QA testers install the app on their own devices to test
+# subscription and trial flows. Those devices otherwise show up in the
+# `trials_active` / `active_paid` / `MRR` metrics and skew every dashboard
+# number. The exclusion runs at metric-computation time (not at
+# insertion) so we never lose the underlying premium_users row — flipping
+# a device off the test list restores it to the metrics instantly.
+#
+# Test devices can be flagged by ANY of three identifiers:
+#   1. device_id            — canonical row key
+#   2. install_fingerprint  — SHA-256(ANDROID_ID + salt); survives reinstall
+#   3. email                — resolved to device_ids on the fly from
+#                             `users.email` / `devices.linked_email`
+#
+# Sources (all merged):
+#   • Env vars (comma-separated):
+#       IRONLOCK_TEST_DEVICE_EMAILS
+#       IRONLOCK_TEST_DEVICE_IDS
+#       IRONLOCK_TEST_INSTALL_FINGERPRINTS
+#   • MongoDB collection `test_devices` (managed via /api/admin/test-devices)
+
+
+def _split_csv_env(name: str) -> Set[str]:
+    """Parse an env var like 'a@b.com, c@d.com' into a lowercased set."""
+    raw = os.environ.get(name, "") or ""
+    return {p.strip().lower() for p in raw.split(",") if p.strip()}
+
+
+async def _resolve_test_device_exclusions() -> Dict[str, Set[str]]:
+    """Return {device_ids, install_fingerprints, emails} to exclude from
+    admin metrics. Merges env-var seeds with the `test_devices` collection
+    and resolves emails → device_ids by scanning `users` + `devices`.
+
+    Emitted set semantics:
+      device_ids           — direct match on `premium_users.device_id`
+      install_fingerprints — direct match on `premium_users.install_fingerprint`
+      emails               — INFORMATIONAL only; already resolved into
+                             device_ids at query time (kept for logs).
+    """
+    ids: Set[str] = _split_csv_env("IRONLOCK_TEST_DEVICE_IDS")
+    fps: Set[str] = {v.lower() for v in _split_csv_env("IRONLOCK_TEST_INSTALL_FINGERPRINTS")}
+    emails: Set[str] = _split_csv_env("IRONLOCK_TEST_DEVICE_EMAILS")
+
+    # Merge the `test_devices` collection on top.
+    try:
+        async for row in db.test_devices.find({}, {"_id": 0}):
+            if row.get("device_id"):
+                ids.add(str(row["device_id"]).strip())
+            if row.get("install_fingerprint"):
+                fps.add(str(row["install_fingerprint"]).strip().lower())
+            if row.get("email"):
+                emails.add(str(row["email"]).strip().lower())
+    except Exception as _e:  # pragma: no cover — missing collection is fine
+        logger.debug("test_devices collection unavailable: %s", _e)
+
+    # Resolve each excluded email → its linked device_id(s) so we can
+    # match by device_id at the premium_users layer. Users can have
+    # multiple linked devices; we grab them all.
+    if emails:
+        # 1. Match users.email (canonical) and users.linked_email variants
+        async for u in db.users.find(
+            {"$or": [
+                {"email": {"$in": list(emails)}},
+                {"linked_email": {"$in": list(emails)}},
+            ]},
+            {"_id": 0, "device_id": 1, "linked_devices": 1},
+        ):
+            if u.get("device_id"):
+                ids.add(str(u["device_id"]).strip())
+            for d in (u.get("linked_devices") or []):
+                ids.add(str(d).strip())
+        # 2. Match devices.linked_email
+        async for d in db.devices.find(
+            {"linked_email": {"$in": list(emails)}},
+            {"_id": 0, "device_id": 1, "install_fingerprint": 1},
+        ):
+            if d.get("device_id"):
+                ids.add(str(d["device_id"]).strip())
+            if d.get("install_fingerprint"):
+                fps.add(str(d["install_fingerprint"]).strip().lower())
+
+    return {"device_ids": ids, "install_fingerprints": fps, "emails": emails}
+
+
+def _is_test_device(doc: Dict[str, Any], excl: Dict[str, Set[str]]) -> bool:
+    """True when a premium_users row should be treated as a test device
+    and therefore EXCLUDED from every admin dashboard metric."""
+    if (doc.get("device_id") or "").strip() in excl["device_ids"]:
+        return True
+    fp = (doc.get("install_fingerprint") or "").strip().lower()
+    if fp and fp in excl["install_fingerprints"]:
+        return True
+    return False
+
+
 async def _compute_business_metrics(now: datetime, currency: str = "usd") -> Dict[str, Any]:
     """Aggregate premium_users into the metrics the admin dashboard displays."""
-    total = await db.premium_users.count_documents({})
+    # Resolve test-device exclusions ONCE per call (email→device_id lookup
+    # is a bit chatty, we don't want it inside the main loop).
+    excl = await _resolve_test_device_exclusions()
+    excluded_count = 0
+
+    total_all = await db.premium_users.count_documents({})
 
     # Bucket every user into a subscription_state — on-the-fly derivation
     # so legacy rows (pre-Option-B) are still counted correctly.
@@ -1939,6 +2041,14 @@ async def _compute_business_metrics(now: datetime, currency: str = "usd") -> Dic
     seven_days_out = now + timedelta(days=7)
 
     async for doc in db.premium_users.find({}, {"_id": 0}):
+        # 🧪 Test-device exclusion — skip QA/dev devices before ANY
+        # counting so they never appear in totals, MRR, conversion,
+        # churn, or trial buckets. Captured in `excluded_count` for
+        # transparency on the dashboard.
+        if _is_test_device(doc, excl):
+            excluded_count += 1
+            continue
+
         # ALWAYS re-derive on the fly for the admin dashboard. We used
         # to prefer the stored `subscription_state` for perf, but that
         # let stale/buggy stored states (e.g. trial rows accidentally
@@ -1985,10 +2095,27 @@ async def _compute_business_metrics(now: datetime, currency: str = "usd") -> Dic
                 if now < trial_end <= seven_days_out:
                     trial_end_soon += 1
 
+    # Build a Mongo filter fragment that EXCLUDES any test-device row.
+    # Used across all `count_documents()` calls below so churn / conversion
+    # / active-30d denominators all match the loop-based totals above.
+    _test_exclude_filter: Dict[str, Any] = {}
+    if excl["device_ids"] or excl["install_fingerprints"]:
+        _test_exclude_filter = {
+            "$and": [
+                {"device_id": {"$nin": list(excl["device_ids"])}},
+                {"$or": [
+                    {"install_fingerprint": {"$exists": False}},
+                    {"install_fingerprint": None},
+                    {"install_fingerprint": {"$nin": list(excl["install_fingerprints"])}},
+                ]},
+            ]
+        }
+
     # --- Conversion rate: trials → paid over last 30 days -------------
     thirty_days_ago = now - timedelta(days=30)
     # Trials that STARTED >30 days ago (their trial-end window has passed by now).
     trials_started_30d = await db.premium_users.count_documents({
+        **_test_exclude_filter,
         "$or": [
             {"is_trial": True, "created_at": {"$gte": thirty_days_ago}},
             # Also count docs where trial has since ended but was a trial.
@@ -1997,6 +2124,7 @@ async def _compute_business_metrics(now: datetime, currency: str = "usd") -> Dic
     })
     # Of trials created in that window, how many became ACTIVE_PAID today?
     trials_converted_30d = await db.premium_users.count_documents({
+        **_test_exclude_filter,
         "created_at": {"$gte": thirty_days_ago},
         "$or": [
             {"payment_state": 2, "subscription_state": SUB_STATE_ACTIVE_PAID},
@@ -2010,16 +2138,21 @@ async def _compute_business_metrics(now: datetime, currency: str = "usd") -> Dic
 
     # --- Churn: canceled/revoked/expired in last 30 days ---------------
     churned_30d = await db.premium_users.count_documents({
+        **_test_exclude_filter,
         "status": {"$in": ["canceled", "expired", "revoked"]},
         "updated_at": {"$gte": thirty_days_ago},
     })
     # Users who were active 30 days ago (rough denominator).
     active_30d_ago = await db.premium_users.count_documents({
+        **_test_exclude_filter,
         "created_at": {"$lt": thirty_days_ago},
     })
     churn_pct = (
         round(100.0 * churned_30d / active_30d_ago, 1) if active_30d_ago else None
     )
+
+    # `total` = real users, i.e. total_all minus test-device rows we excluded.
+    total = total_all - excluded_count
 
     return {
         "generated_at": iso(now),
@@ -2036,6 +2169,12 @@ async def _compute_business_metrics(now: datetime, currency: str = "usd") -> Dic
             "expired": state_counts.get(SUB_STATE_EXPIRED, 0),
             "revoked": state_counts.get(SUB_STATE_REVOKED, 0),
             "lifetime": state_counts.get(SUB_STATE_LIFETIME, 0),
+        },
+        "test_devices": {
+            "excluded_count": excluded_count,
+            "device_ids_flagged": len(excl["device_ids"]),
+            "fingerprints_flagged": len(excl["install_fingerprints"]),
+            "emails_flagged": len(excl["emails"]),
         },
         "revenue": {
             "mrr_minor": mrr_minor,
@@ -2078,6 +2217,149 @@ async def admin_business_metrics(
     if currency.lower() not in ("usd", "inr", "eur", "gbp"):
         currency = "usd"
     return await _compute_business_metrics(utcnow(), currency=currency)
+
+
+# =====================================================================
+# Test-device management — flag QA/dev devices so they're excluded
+# from all admin metrics (active trials, paid, MRR, conversion, churn).
+# =====================================================================
+class TestDeviceAdd(BaseModel):
+    device_id: Optional[str] = None
+    install_fingerprint: Optional[str] = None
+    email: Optional[str] = None
+    note: Optional[str] = None
+
+
+@api_router.get("/admin/test-devices")
+async def admin_list_test_devices(
+    admin: Dict[str, Any] = Depends(require_admin),
+):
+    """List every device flagged as a test device.
+
+    Merges the `test_devices` collection with the env-var seeds and
+    returns the resolved device_id / fingerprint / email sets so the
+    admin can see the exact exclusion surface.
+    """
+    excl = await _resolve_test_device_exclusions()
+    # Also enumerate the raw `test_devices` rows so the admin can
+    # delete a specific one by id.
+    rows: List[Dict[str, Any]] = []
+    async for row in db.test_devices.find({}, {"_id": 0}):
+        # Sanitize datetime -> iso for JSON.
+        for k, v in list(row.items()):
+            if isinstance(v, datetime):
+                row[k] = iso(v)
+        rows.append(row)
+    # Count how many premium_users rows are currently masked by the
+    # combined exclusion set — matches the dashboard's excluded_count.
+    excluded_count = 0
+    async for doc in db.premium_users.find({}, {"_id": 0}):
+        if _is_test_device(doc, excl):
+            excluded_count += 1
+    return {
+        "rows": rows,
+        "env_seeds": {
+            "IRONLOCK_TEST_DEVICE_IDS": sorted(_split_csv_env("IRONLOCK_TEST_DEVICE_IDS")),
+            "IRONLOCK_TEST_INSTALL_FINGERPRINTS": sorted(_split_csv_env("IRONLOCK_TEST_INSTALL_FINGERPRINTS")),
+            "IRONLOCK_TEST_DEVICE_EMAILS": sorted(_split_csv_env("IRONLOCK_TEST_DEVICE_EMAILS")),
+        },
+        "resolved": {
+            "device_ids": sorted(excl["device_ids"]),
+            "install_fingerprints": sorted(excl["install_fingerprints"]),
+            "emails": sorted(excl["emails"]),
+        },
+        "premium_users_excluded_count": excluded_count,
+    }
+
+
+@api_router.post("/admin/test-devices")
+async def admin_add_test_device(
+    payload: TestDeviceAdd,
+    admin: Dict[str, Any] = Depends(require_admin),
+):
+    """Register a device/email as a test device.
+
+    At least ONE of `device_id`, `install_fingerprint`, or `email` must
+    be supplied. All three can be combined for maximum coverage —
+    device_id matches an existing premium_users row directly,
+    fingerprint survives uninstall/reinstall, and email auto-attaches
+    to any device that ever links this email via signup/phone-auth.
+    """
+    dev = (payload.device_id or "").strip()
+    fp = (payload.install_fingerprint or "").strip().lower()
+    email = (payload.email or "").strip().lower()
+    if not (dev or fp or email):
+        raise HTTPException(
+            status_code=400,
+            detail="Provide at least one of device_id, install_fingerprint, or email.",
+        )
+    if email and "@" not in email:
+        raise HTTPException(status_code=400, detail="Invalid email format.")
+
+    # Upsert on (device_id, install_fingerprint, email) so the same
+    # human calling twice doesn't create duplicate rows.
+    key = {
+        "device_id": dev or None,
+        "install_fingerprint": fp or None,
+        "email": email or None,
+    }
+    now = utcnow()
+    doc = {
+        **key,
+        "note": (payload.note or "").strip() or None,
+        "added_by": admin.get("email") or admin.get("id"),
+        "added_at": now,
+        "updated_at": now,
+    }
+    await db.test_devices.update_one(key, {"$set": doc}, upsert=True)
+    logger.info(
+        "admin.test_device_added by=%s device_id=%s fp=%s email=%s note=%s",
+        admin.get("email"), dev, fp, email, doc["note"],
+    )
+    # Return the freshly-resolved exclusion set so the caller can see
+    # exactly how many rows will be masked from metrics after the add.
+    excl = await _resolve_test_device_exclusions()
+    excluded_count = 0
+    async for prem in db.premium_users.find({}, {"_id": 0}):
+        if _is_test_device(prem, excl):
+            excluded_count += 1
+    return {
+        "ok": True,
+        "created": True,
+        "row": {**doc, "added_at": iso(now), "updated_at": iso(now)},
+        "premium_users_excluded_count": excluded_count,
+    }
+
+
+@api_router.delete("/admin/test-devices")
+async def admin_remove_test_device(
+    device_id: Optional[str] = None,
+    install_fingerprint: Optional[str] = None,
+    email: Optional[str] = None,
+    admin: Dict[str, Any] = Depends(require_admin),
+):
+    """Un-flag a test device. Match by exactly one identifier at a time.
+
+    Only removes from the `test_devices` collection — env-var seeds
+    stay put (they're managed by ops, not by the admin UI)."""
+    query: Dict[str, Any] = {}
+    if device_id:
+        query["device_id"] = device_id.strip()
+    elif install_fingerprint:
+        query["install_fingerprint"] = install_fingerprint.strip().lower()
+    elif email:
+        query["email"] = email.strip().lower()
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide exactly one of device_id, install_fingerprint, or email.",
+        )
+    result = await db.test_devices.delete_many(query)
+    logger.info(
+        "admin.test_device_removed by=%s query=%s deleted=%d",
+        admin.get("email"), query, result.deleted_count,
+    )
+    return {"ok": True, "deleted": result.deleted_count}
 
 
 @api_router.post("/devices/register")
