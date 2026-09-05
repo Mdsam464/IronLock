@@ -102,16 +102,31 @@ export async function skipToPaywall(
   // Grant the trial before routing so Vault renders with premium UI on
   // first paint. Best-effort — a failure just leaves the user on free
   // tier, which is safe.
+  //
+  // ⚠️ HARD GATE: only fire /trial/start on real native Android builds.
+  // Web preview / Expo Go / non-android have no valid install_fingerprint,
+  // and every browser visit would otherwise insert a fresh trial row that
+  // pollutes the admin dashboard's `trials_active` count on every publish.
+  // The trial anti-abuse fingerprint is meaningless without a real Android
+  // install, so skip the API call entirely off-native.
   try {
     // Dynamic imports avoid a circular dep at module-load time
     // (api → device → onboarding-store).
+    const { NATIVE_AVAILABLE } = await import("@/src/lib/native-bridge");
+    if (!NATIVE_AVAILABLE) {
+      // Off-native (web preview, Expo Go) — route without touching the
+      // premium_users collection. User will see free-tier which is
+      // correct for a preview environment.
+      router.replace("/(tabs)");
+      return;
+    }
     const { api } = await import("@/src/lib/api");
     const { getOrCreateDeviceId } = await import("@/src/lib/device");
+    const native = (await import("@/src/lib/native-bridge")).default;
     let fingerprint: string | null = null;
     try {
-      const native = (await import("@/src/lib/native-bridge")).default;
       fingerprint = await native.getInstallFingerprint();
-    } catch { /* preview / non-native — send null */ }
+    } catch { /* leave as null; backend will refuse the insert */ }
     const cur = await loadOnboarding();
     const deviceId = await getOrCreateDeviceId();
     await api.trialStart(deviceId, cur.intent ?? null, fingerprint);

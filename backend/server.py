@@ -1947,6 +1947,15 @@ async def _compute_business_metrics(now: datetime, currency: str = "usd") -> Dic
         # self-heals any inconsistency the moment the admin loads
         # the page. See 2026-09 trial-miscount fix for context.
         state = _derive_subscription_state(doc, now)
+
+        # 🚨 Trial-fingerprint gate: only count as active trial if the row
+        # was created with a real native ANDROID_ID fingerprint. Rows
+        # without fingerprint (web-preview visitors, Expo Go sessions,
+        # pre-fingerprint legacy rows) are counted separately as
+        # `trials_unfingerprinted` — never as `trials_active`. This kills
+        # the "trials_active grows every publish" bug at the metric layer.
+        if state == SUB_STATE_TRIAL and not (doc.get("install_fingerprint") or "").strip():
+            state = SUB_STATE_EXPIRED  # bucket unfingerprinted trials as expired
         state_counts[state] = state_counts.get(state, 0) + 1
 
         tier = doc.get("tier") or "unknown"
@@ -4046,6 +4055,31 @@ async def trial_start(
     await require_device_owner(payload.device_id, authorization)
     now = utcnow()
 
+    # ---- 0. Fingerprint required (anti web-preview trial pollution) --
+    # Real Android builds ALWAYS return a SHA-256 install fingerprint
+    # from `IronLockNativeModule.getInstallFingerprint()`. If the client
+    # is missing one, it's either:
+    #   (a) a web-preview / Expo Go / non-android runtime, OR
+    #   (b) a factory-reset device with a garbage ANDROID_ID.
+    # Either way the fingerprint anti-abuse gate can't work — we'd
+    # insert a rogue row that inflates trials_active on every visit and
+    # provides zero real value. Refuse the insert; client stays on free.
+    fp = (payload.install_fingerprint or "").strip()
+    if not fp:
+        logger.info(
+            "trial_start.refused_no_fingerprint device_id=%s intent=%s",
+            payload.device_id, payload.intent,
+        )
+        return {
+            "ok": True,
+            "created": False,
+            "reason": "install_fingerprint_required",
+            "tier": "free",
+            "status": "free",
+            "trial_started_at": None,
+            "current_period_end": None,
+        }
+
     # ---- 1. Same-device idempotency (unchanged) ----------------------
     existing = await db.premium_users.find_one(
         {"device_id": payload.device_id},
@@ -4067,7 +4101,6 @@ async def trial_start(
     # Same physical device, but a fresh device_id (i.e. the user just
     # reinstalled the app). Refuse a second trial by attaching the OLD
     # trial's fields to the new device_id and setting fingerprint_reused.
-    fp = (payload.install_fingerprint or "").strip()
     if fp:
         prior = await db.premium_users.find_one(
             # Any existing trial or paid entitlement tied to this
