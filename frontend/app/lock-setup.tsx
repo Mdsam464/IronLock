@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  TextInput,
   ScrollView,
   Alert,
   KeyboardAvoidingView,
@@ -56,7 +55,11 @@ export default function LockSetup() {
   const [categories, setCategories] = useState<string[]>(
     isMarketPreset ? ["trading"] : ["social_media", "adult"],
   );
-  const [confirmation, setConfirmation] = useState("");
+  // Checkbox-based agreement — replaces the old "type I AGREE" TextInput.
+  // The backend still expects the literal string "I AGREE" as the
+  // confirmation payload, so when this is checked we send that constant
+  // downstream (see `submit()` below). Purely a UX simplification.
+  const [agreedChecked, setAgreedChecked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [whitelist, setWhitelist] = useState<string[]>([]);
   const { show: showRewardedAd } = useRewardedAd();
@@ -127,10 +130,11 @@ export default function LockSetup() {
     );
   };
 
-  // In JIT mode we don't ask users to type "I AGREE" — they've already
+  // In JIT mode we don't ask users to confirm — they've already
   // committed by tapping the CTA and (about to) watching an ad. Otherwise
-  // require the confirmation string for our standard nuclear-lock UX.
-  const canSubmit = (isJit || confirmation.trim().toUpperCase() === "I AGREE")
+  // require the "I agree" checkbox to be ticked before we let them
+  // start the nuclear lock.
+  const canSubmit = (isJit || agreedChecked)
     && categories.length > 0
     && !submitting
     && !isDurationLocked(seconds);
@@ -448,19 +452,26 @@ export default function LockSetup() {
             </Text>
           </View>
           {!isJit && (
-            <>
-              <Text style={styles.commitLabel}>Type I AGREE to commit</Text>
-              <TextInput
-                value={confirmation}
-                onChangeText={setConfirmation}
-                placeholder="I AGREE"
-                placeholderTextColor={colors.textTertiary}
-                autoCapitalize="characters"
-                autoCorrect={false}
-                style={styles.commitInput}
-                testID="commit-agreement-input"
-              />
-            </>
+            <Pressable
+              style={styles.agreeCheckRow}
+              onPress={() => setAgreedChecked((v) => !v)}
+              testID="commit-agreement-check"
+              hitSlop={8}
+            >
+              <View
+                style={[
+                  styles.agreeCheckBox,
+                  agreedChecked && styles.agreeCheckBoxOn,
+                ]}
+              >
+                {agreedChecked && (
+                  <Ionicons name="checkmark" size={18} color="#fff" />
+                )}
+              </View>
+              <Text style={styles.agreeCheckLabel}>
+                I AGREE — commit me to this lock
+              </Text>
+            </Pressable>
           )}
           {isJit && (
             <View style={styles.jitHintBox}>
@@ -649,6 +660,42 @@ const styles = StyleSheet.create({
     letterSpacing: 4,
     textAlign: "center",
     marginBottom: space.lg,
+  },
+  // Checkbox row replacing the old "type I AGREE" input. Layout mirrors
+  // native settings toggles — square check box on the left, plain-language
+  // label on the right, sized for a comfortable thumb tap (44px min).
+  agreeCheckRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.sm,
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    marginBottom: space.lg,
+    minHeight: 52,
+  },
+  agreeCheckBox: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: colors.border,
+    backgroundColor: colors.bg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  agreeCheckBoxOn: {
+    backgroundColor: colors.brand,
+    borderColor: colors.brand,
+  },
+  agreeCheckLabel: {
+    color: colors.textPrimary,
+    fontSize: 15,
+    fontWeight: "700",
+    flex: 1,
   },
   startBtn: {
     backgroundColor: colors.nuclear,
