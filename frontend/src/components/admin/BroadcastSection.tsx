@@ -396,7 +396,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    borderRadius: radii.sm,
+    borderRadius: radii.pill,
   },
   sendBtnDisabled: {
     opacity: 0.4,

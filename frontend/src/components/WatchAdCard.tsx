@@ -306,7 +306,7 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: colors.brand,
     paddingVertical: 14,
-    borderRadius: radii.sm,
+    borderRadius: radii.pill,
   },
   watchBtnDisabled: {
     opacity: 0.55,

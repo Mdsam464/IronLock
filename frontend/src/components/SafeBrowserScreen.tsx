@@ -598,7 +598,7 @@ const styles = StyleSheet.create({
     height: 32,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
   },
 
   // --- Progress bar ---
@@ -721,7 +721,7 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 14,
     backgroundColor: colors.brand,
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
   },
   primaryBtnText: {
     color: colors.bg,
@@ -731,7 +731,7 @@ const styles = StyleSheet.create({
   },
   secondaryBtn: {
     paddingVertical: 12,
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: colors.border,
     alignItems: "center",
@@ -880,7 +880,7 @@ const styles = StyleSheet.create({
   errorBtn: {
     paddingVertical: 12,
     paddingHorizontal: 32,
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
     backgroundColor: colors.brand,
   },
   errorBtnText: {

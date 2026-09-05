@@ -390,7 +390,7 @@ const styles = StyleSheet.create({
   skipBtn: {
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: radii.pill,
   },
   skipText: {
     fontSize: 14,
@@ -433,7 +433,7 @@ const styles = StyleSheet.create({
   primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
   secondaryBtn: {
     backgroundColor: "#FFFFFF",
-    borderRadius: 12,
+    borderRadius: radii.pill,
     paddingVertical: 15,
     borderWidth: 1.5,
     borderColor: BRAND,

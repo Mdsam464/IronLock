@@ -700,7 +700,7 @@ const styles = StyleSheet.create({
   startBtn: {
     backgroundColor: colors.nuclear,
     paddingVertical: 18,
-    borderRadius: radii.sm,
+    borderRadius: radii.pill,
     flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",

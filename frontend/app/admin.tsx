@@ -716,7 +716,7 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 12,
     paddingHorizontal: space.md,
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
@@ -734,7 +734,7 @@ const styles = StyleSheet.create({
   saveBtn: {
     backgroundColor: colors.brand,
     paddingVertical: 16,
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
     alignItems: "center",
   },
   saveBtnText: {
@@ -761,7 +761,7 @@ const styles = StyleSheet.create({
     marginTop: space.lg,
     paddingHorizontal: space.lg,
     paddingVertical: 12,
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
     borderWidth: 1,
     borderColor: colors.border,
   },

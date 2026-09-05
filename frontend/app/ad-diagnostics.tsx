@@ -375,7 +375,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md, paddingVertical: space.sm,
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
   },
-  backBtn: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  backBtn: { width: 36, height: 36, borderRadius: radii.pill, alignItems: "center", justifyContent: "center" },
   headerTitle: { fontSize: 17, fontWeight: "700", color: colors.textPrimary, letterSpacing: -0.2 },
   refreshBtn: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
   body: { paddingHorizontal: space.lg, paddingBottom: space.xxl },
@@ -421,7 +421,7 @@ const styles = StyleSheet.create({
   },
   addBtn: {
     width: 44, height: 44,
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
     backgroundColor: colors.brand,
     alignItems: "center",
     justifyContent: "center",
@@ -444,7 +444,7 @@ const styles = StyleSheet.create({
   actionText: { color: colors.brand, fontSize: 14, fontWeight: "600" },
   primaryBtn: {
     backgroundColor: colors.brand,
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
     paddingVertical: 14,
     alignItems: "center",
     justifyContent: "center",
@@ -455,7 +455,7 @@ const styles = StyleSheet.create({
   primaryBtnText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
   secondaryBtn: {
     backgroundColor: "#FFFFFF",
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
     borderWidth: 1.5,
     borderColor: colors.brand,
     paddingVertical: 12,

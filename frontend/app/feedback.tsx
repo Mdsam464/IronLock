@@ -254,7 +254,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   backBtn: {
-    width: 36, height: 36, borderRadius: 18,
+    width: 36, height: 36, borderRadius: radii.pill,
     alignItems: "center", justifyContent: "center",
   },
   headerTitle: {
@@ -350,7 +350,7 @@ const styles = StyleSheet.create({
   },
   submitBtn: {
     backgroundColor: colors.brand,
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
     paddingVertical: 16,
     alignItems: "center",
     justifyContent: "center",

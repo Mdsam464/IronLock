@@ -968,7 +968,7 @@ const styles = StyleSheet.create({
   },
   statusTitle: { color: colors.textPrimary, fontWeight: "800", letterSpacing: 1.5, fontSize: 14 },
   statusSub: { color: colors.textSecondary, fontSize: 12, marginTop: 4 },
-  upgradeBtn: { backgroundColor: colors.brand, paddingHorizontal: 14, paddingVertical: 8, borderRadius: radii.sm },
+  upgradeBtn: { backgroundColor: colors.brand, paddingHorizontal: 14, paddingVertical: 8, borderRadius: radii.pill },
   upgradeBtnText: { color: colors.bg, fontWeight: "800", fontSize: 11, letterSpacing: 1.5 },
   row: { flexDirection: "row", alignItems: "center", padding: space.md, gap: space.sm },
   rowLabel: { color: colors.textPrimary, fontSize: 14 },
@@ -986,7 +986,7 @@ const styles = StyleSheet.create({
     fontFamily: "monospace",
     fontSize: 14,
   },
-  smallBtn: { backgroundColor: colors.brand, paddingVertical: 12, alignItems: "center", borderRadius: radii.sm },
+  smallBtn: { backgroundColor: colors.brand, paddingVertical: 12, alignItems: "center", borderRadius: radii.pill },
   smallBtnText: { color: colors.bg, fontWeight: "800", letterSpacing: 1.5, fontSize: 12 },
   deviceId: { color: colors.brand, fontFamily: "monospace", marginTop: 4, fontSize: 12 },
   dangerRow: {

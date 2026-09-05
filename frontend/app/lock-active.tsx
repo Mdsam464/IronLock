@@ -279,7 +279,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.borderActive,
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
     paddingVertical: 14,
     paddingHorizontal: space.md,
     marginTop: space.xl,

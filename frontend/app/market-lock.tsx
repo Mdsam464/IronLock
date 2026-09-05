@@ -698,7 +698,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
-  backBtn: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  backBtn: { width: 36, height: 36, borderRadius: radii.pill, alignItems: "center", justifyContent: "center" },
   headerTitle: { fontSize: 17, fontWeight: "700", color: colors.textPrimary, letterSpacing: -0.2 },
   body: {
     paddingHorizontal: space.lg,
@@ -1030,7 +1030,7 @@ const styles = StyleSheet.create({
   durationText: { fontSize: 13, color: colors.textSecondary },
   sealBtn: {
     backgroundColor: colors.brand,
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
     paddingVertical: 16,
     alignItems: "center",
     justifyContent: "center",

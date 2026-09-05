@@ -154,6 +154,6 @@ const styles = StyleSheet.create({
   },
   checkBoxOn: { backgroundColor: colors.brand, borderColor: colors.brand },
   footer: { padding: space.lg, borderTopWidth: 1, borderTopColor: colors.border },
-  saveBtn: { backgroundColor: colors.brand, paddingVertical: 16, borderRadius: radii.sm, alignItems: "center" },
+  saveBtn: { backgroundColor: colors.brand, paddingVertical: 16, borderRadius: radii.pill, alignItems: "center" },
   saveBtnText: { color: colors.bg, fontWeight: "800", letterSpacing: 2, fontSize: 13 },
 });

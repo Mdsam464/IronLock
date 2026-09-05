@@ -257,7 +257,7 @@ const styles = StyleSheet.create({
     width: "100%",
     backgroundColor: colors.brand,
     paddingVertical: 14,
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
     alignItems: "center",
     marginBottom: space.sm,
   },
@@ -270,7 +270,7 @@ const styles = StyleSheet.create({
   secondaryBtn: {
     width: "100%",
     paddingVertical: 12,
-    borderRadius: radii.md,
+    borderRadius: radii.pill,
     alignItems: "center",
   },
   secondaryBtnText: {
