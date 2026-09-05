@@ -23,6 +23,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { signInWithGoogle, requestEmailOtp, verifyEmailOtp } from "@/src/lib/auth";
+import {
+  requestPhoneOtp,
+  verifyPhoneOtp,
+  resetPhoneAuth,
+  isIndianRegion,
+  normalizeIndianPhone,
+} from "@/src/lib/phone-auth";
 import { mixpanel } from "@/src/lib/mixpanel";
 import { markSignupSeen } from "@/src/lib/onboarding-store";
 
@@ -36,7 +43,7 @@ const TEXT_LIGHT = "#94A3B8";
 const BORDER = "#E2E8F0";
 const SURFACE = "#F8FAFC";
 
-type Step = "provider" | "email" | "code";
+type Step = "provider" | "email" | "code" | "phone" | "phoneCode";
 
 export default function SignupScreen() {
   const router = useRouter();
@@ -46,11 +53,21 @@ export default function SignupScreen() {
   const [step, setStep] = useState<Step>("provider");
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
+  // Phone-auth state — separate from email state so the two flows
+  // can be entered independently without stomping each other.
+  const [phoneInput, setPhoneInput] = useState("");
+  const [phoneE164, setPhoneE164] = useState<string | null>(null);
+  const [phoneOtp, setPhoneOtp] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
   const cooldownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const otpInputRef = useRef<TextInput>(null);
+  const phoneOtpInputRef = useRef<TextInput>(null);
+  // India-only gate — computed ONCE on mount. Users outside India
+  // (e.g. a US region setting) never see the "Sign in with Phone"
+  // button. The backend enforces the same +91 rule server-side.
+  const [showPhoneOption] = useState<boolean>(() => isIndianRegion());
 
   useEffect(() => {
     mixpanel.track("signup_screen_view", { from: params.from ?? "settings" });
@@ -167,6 +184,80 @@ export default function SignupScreen() {
     setError(null);
   }, []);
 
+  // ---- Phone OTP handlers ----
+  // The `busy` / `cooldown` / `error` state is SHARED with the email
+  // flow because only one flow can be active at a time (the two paths
+  // don't visually coexist — they alternate via `step`).
+  const doRequestPhoneOtp = useCallback(async () => {
+    const e164 = normalizeIndianPhone(phoneInput);
+    if (!e164) {
+      setError("Enter a valid 10-digit Indian mobile number.");
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      const { e164: verifiedE164 } = await requestPhoneOtp(e164);
+      setPhoneE164(verifiedE164);
+      startCooldown(60);
+      mixpanel.track("signup_phone_otp_requested", { from: params.from ?? "settings" });
+      setStep("phoneCode");
+      setTimeout(() => phoneOtpInputRef.current?.focus(), 250);
+    } catch (e: any) {
+      const msg = String(e?.message || "").toLowerCase();
+      if (msg === "native_build_required") {
+        setError("Phone sign-in only works on the installed Android app.");
+      } else if (msg === "invalid_number") {
+        setError("That doesn't look like a valid Indian mobile.");
+      } else if (msg === "too_many_requests") {
+        setError("Too many attempts. Try again in a few minutes.");
+      } else {
+        setError(e?.message || "Failed to send SMS. Please try again.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [phoneInput, params.from, startCooldown]);
+
+  const doVerifyPhoneOtp = useCallback(async () => {
+    const code = phoneOtp.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setError("Enter the 6-digit code from the SMS.");
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      const s = await verifyPhoneOtp(code);
+      mixpanel.track("signup_success", { provider: "phone", from: params.from ?? "settings" });
+      Alert.alert("Welcome!", `Signed in as ${s.user.phone_number}.`);
+      await routeAfterSignIn();
+    } catch (e: any) {
+      const msg = String(e?.message || "").toLowerCase();
+      if (msg === "invalid_code") setError("Incorrect code. Please check the SMS.");
+      else if (msg === "code_expired") setError("That code expired. Tap Resend for a new one.");
+      else if (msg === "region_not_supported") setError("Phone sign-in is only available for Indian (+91) numbers.");
+      else setError(e?.message || "Verification failed");
+    } finally {
+      setBusy(false);
+    }
+  }, [phoneOtp, params.from, routeAfterSignIn]);
+
+  const doResendPhone = useCallback(() => {
+    if (cooldown > 0) return;
+    setPhoneOtp("");
+    resetPhoneAuth();
+    void doRequestPhoneOtp();
+  }, [cooldown, doRequestPhoneOtp]);
+
+  const changePhone = useCallback(() => {
+    setStep("phone");
+    setPhoneOtp("");
+    setPhoneE164(null);
+    resetPhoneAuth();
+    setError(null);
+  }, []);
+
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <KeyboardAvoidingView
@@ -229,6 +320,24 @@ export default function SignupScreen() {
               >
                 <Text style={styles.secondaryBtnText}>Continue with Email</Text>
               </Pressable>
+
+              {/* Phone sign-in — India only. Hidden entirely for
+                  users whose device region is not IN so we don't
+                  advertise a feature they can't use. */}
+              {showPhoneOption && (
+                <Pressable
+                  onPress={() => { setStep("phone"); setError(null); }}
+                  disabled={busy}
+                  style={({ pressed }) => [
+                    styles.secondaryBtn,
+                    { marginTop: 12 },
+                    pressed && styles.secondaryBtnPressed,
+                  ]}
+                  testID="signup-phone-btn"
+                >
+                  <Text style={styles.secondaryBtnText}>Continue with Phone (India)</Text>
+                </Pressable>
+              )}
 
               {error && <Text style={styles.errorText}>{error}</Text>}
 
@@ -361,6 +470,142 @@ export default function SignupScreen() {
               {error && <Text style={styles.errorText}>{error}</Text>}
             </View>
           )}
+
+          {step === "phone" && (
+            <View>
+              <Text style={styles.title}>What&apos;s your mobile number?</Text>
+              <Text style={styles.subtitle}>
+                We&apos;ll SMS a 6-digit code to sign you in. India (+91) only.
+              </Text>
+
+              <View style={styles.phoneRow}>
+                <View style={styles.phonePrefixWrap}>
+                  <Text style={styles.phonePrefixText}>+91</Text>
+                </View>
+                <TextInput
+                  value={phoneInput}
+                  onChangeText={(t) => {
+                    // Allow digits + spaces only; strip everything else.
+                    const clean = t.replace(/[^\d\s]/g, "");
+                    setPhoneInput(clean);
+                    if (error) setError(null);
+                  }}
+                  placeholder="98765 43210"
+                  placeholderTextColor={TEXT_LIGHT}
+                  keyboardType="phone-pad"
+                  autoComplete="tel"
+                  textContentType="telephoneNumber"
+                  maxLength={13}
+                  editable={!busy}
+                  style={[styles.input, styles.phoneInput]}
+                  testID="signup-phone-input"
+                  onSubmitEditing={doRequestPhoneOtp}
+                  returnKeyType="send"
+                />
+              </View>
+
+              <Pressable
+                onPress={doRequestPhoneOtp}
+                disabled={busy}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  pressed && styles.primaryBtnPressed,
+                  busy && { opacity: 0.6 },
+                ]}
+                testID="signup-request-phone-otp-btn"
+              >
+                {busy ? <ActivityIndicator color="#fff" /> : (
+                  <Text style={styles.primaryBtnText}>Send SMS Code</Text>
+                )}
+              </Pressable>
+
+              <Pressable
+                onPress={() => { setStep("provider"); setError(null); }}
+                style={({ pressed }) => [styles.linkBtn, pressed && { opacity: 0.6 }]}
+              >
+                <Text style={styles.linkText}>← Back</Text>
+              </Pressable>
+
+              {error && <Text style={styles.errorText}>{error}</Text>}
+            </View>
+          )}
+
+          {step === "phoneCode" && (
+            <View>
+              <Text style={styles.title}>Enter your code</Text>
+              <Text style={styles.subtitle}>
+                We sent a 6-digit code to{" "}
+                <Text style={{ fontWeight: "700", color: TEXT_DARK }}>{phoneE164 ?? ""}</Text>
+                . It expires in 5 minutes.
+              </Text>
+
+              <TextInput
+                ref={phoneOtpInputRef}
+                value={phoneOtp}
+                onChangeText={(t) => {
+                  const digitsOnly = t.replace(/\D/g, "").slice(0, 6);
+                  setPhoneOtp(digitsOnly);
+                  if (error) setError(null);
+                }}
+                placeholder="123456"
+                placeholderTextColor={TEXT_LIGHT}
+                keyboardType="number-pad"
+                autoComplete="sms-otp"
+                textContentType="oneTimeCode"
+                maxLength={6}
+                editable={!busy}
+                style={[styles.input, styles.otpInput]}
+                testID="signup-phone-otp-input"
+                onSubmitEditing={doVerifyPhoneOtp}
+                returnKeyType="done"
+              />
+
+              <Pressable
+                onPress={doVerifyPhoneOtp}
+                disabled={busy || phoneOtp.length !== 6}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  pressed && styles.primaryBtnPressed,
+                  (busy || phoneOtp.length !== 6) && { opacity: 0.6 },
+                ]}
+                testID="signup-verify-phone-otp-btn"
+              >
+                {busy ? <ActivityIndicator color="#fff" /> : (
+                  <Text style={styles.primaryBtnText}>Verify & Sign In</Text>
+                )}
+              </Pressable>
+
+              <View style={styles.resendRow}>
+                <Pressable
+                  onPress={doResendPhone}
+                  disabled={cooldown > 0 || busy}
+                  style={({ pressed }) => [
+                    styles.linkBtn,
+                    pressed && cooldown === 0 && { opacity: 0.6 },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.linkText,
+                      (cooldown > 0 || busy) && { color: TEXT_LIGHT },
+                    ]}
+                  >
+                    {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
+                  </Text>
+                </Pressable>
+                <Text style={styles.dot}>·</Text>
+                <Pressable
+                  onPress={changePhone}
+                  disabled={busy}
+                  style={({ pressed }) => [styles.linkBtn, pressed && { opacity: 0.6 }]}
+                >
+                  <Text style={styles.linkText}>Change number</Text>
+                </Pressable>
+              </View>
+
+              {error && <Text style={styles.errorText}>{error}</Text>}
+            </View>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -468,6 +713,38 @@ const styles = StyleSheet.create({
     letterSpacing: 8,
     textAlign: "center",
     fontWeight: "700",
+  },
+  // Phone-input row: `+91` chip on the left, 10-digit field on the right.
+  // Wrapping in a row lets us share the same border/height treatment as
+  // the plain `input` style so the two entry surfaces feel identical.
+  phoneRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 8,
+    marginBottom: 20,
+  },
+  phonePrefixWrap: {
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    backgroundColor: SURFACE,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BORDER,
+    minWidth: 68,
+    minHeight: 52,
+  },
+  phonePrefixText: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: TEXT_DARK,
+    letterSpacing: 0.5,
+  },
+  phoneInput: {
+    flex: 1,
+    marginBottom: 0,
+    letterSpacing: 2,
+    fontWeight: "600",
   },
   linkBtn: { paddingVertical: 8, paddingHorizontal: 6, alignItems: "center" },
   linkText: { color: BRAND, fontSize: 14, fontWeight: "600" },

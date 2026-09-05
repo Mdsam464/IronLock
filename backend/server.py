@@ -713,6 +713,154 @@ async def auth_google(body: GoogleAuthIn):
 
 
 # =============================================================================
+# FIREBASE PHONE AUTH — India-only (+91) SMS OTP sign-in
+# =============================================================================
+# Flow (client-side, using @react-native-firebase/auth):
+#   1. User taps "Sign in with Phone" (only visible when SIM/device region=IN)
+#   2. App: `auth().signInWithPhoneNumber("+91XXXXXXXXXX")` — Firebase sends SMS
+#   3. User enters the 6-digit code
+#   4. App: `confirmation.confirm(code)` → signed in on Firebase's side
+#   5. App: `user.getIdToken()` → JWT signed by Firebase
+#   6. App POSTs {firebase_id_token, device_id} to this endpoint
+#   7. Server verifies token via firebase-admin, enforces +91 prefix,
+#      upserts users collection, issues our own HS256 session JWT.
+#
+# Why +91 gate on the server (belt-and-suspenders, alongside the client
+# region gate): a jailbroken/modified client could bypass the UI check
+# but cannot forge a Firebase ID token — Firebase itself signed it and
+# the phone number in the token is what Firebase saw at OTP time.
+# =============================================================================
+from firebase_admin import auth as _firebase_auth
+from services import push as _fb_push  # ensures firebase_admin.initialize_app() ran
+
+
+class PhoneAuthIn(BaseModel):
+    firebase_id_token: str
+    device_id: Optional[str] = None
+
+
+async def _migrate_device_to_phone_user(device_id: str, firebase_uid: str, phone_number: str) -> Dict[str, int]:
+    """Same shape as `_migrate_device_to_user` but stamps phone-user
+    identifiers instead of `google_sub`. Kept as a separate helper so
+    the two auth flows don't step on each other's fields."""
+    updates = {"$set": {
+        "firebase_uid": firebase_uid,
+        "phone_number": phone_number,
+        "linked_at": utcnow(),
+    }}
+    r1 = await db.premium_users.update_many({"device_id": device_id}, updates)
+    r2 = await db.devices.update_many({"device_id": device_id}, updates)
+    r3 = await db.lock_sessions.update_many({"device_id": device_id}, updates)
+    return {
+        "premium_users": r1.modified_count,
+        "devices": r2.modified_count,
+        "lock_sessions": r3.modified_count,
+    }
+
+
+@api_router.post("/auth/phone/verify")
+async def auth_phone_verify(body: PhoneAuthIn):
+    """Verify a Firebase Phone Auth ID token and issue an IronLock session.
+
+    The ID token is signed by Firebase itself — the client CANNOT forge
+    a phone_number claim. Firebase writes the exact E.164 number that
+    was verified via SMS into the token; we just read it out.
+    """
+    if not _fb_push.is_available():
+        # push.py holds the shared firebase_admin init; if it failed at boot,
+        # verify_id_token will also fail. Surface a clean 5xx.
+        raise HTTPException(503, "Firebase Admin SDK not initialized on server")
+    if not IRONLOCK_JWT_SECRET or IRONLOCK_JWT_SECRET.startswith("change-me"):
+        raise HTTPException(500, "IRONLOCK_JWT_SECRET not configured on server")
+
+    # 1. Verify token — auth.verify_id_token also checks signature,
+    #    expiry, issuer, and audience. Raises ValueError on any failure.
+    try:
+        decoded = _firebase_auth.verify_id_token(body.firebase_id_token, check_revoked=False)
+    except Exception as e:
+        # firebase_admin raises a mix of AuthError subclasses; surface as 401.
+        raise HTTPException(401, f"Invalid Firebase ID token: {e}")
+
+    firebase_uid: Optional[str] = decoded.get("uid") or decoded.get("user_id")
+    phone_number: Optional[str] = decoded.get("phone_number")
+    if not firebase_uid:
+        raise HTTPException(401, "Token missing uid claim")
+    if not phone_number:
+        # Only phone-signin tokens have `phone_number`. A Google or
+        # anonymous Firebase token would land here — refuse.
+        raise HTTPException(400, "Not a phone-verified token (missing phone_number)")
+
+    # 2. INDIA-ONLY GATE (server-side enforcement).
+    # E.164 rule: numbers always start with +, then country code.
+    # +91 = India. This blocks anyone bypassing the client-side region
+    # check via a modified build or a rooted device.
+    if not phone_number.startswith("+91"):
+        logger.warning(
+            "phone_verify.rejected_non_indian phone=%s uid=%s",
+            phone_number, firebase_uid,
+        )
+        raise HTTPException(
+            403,
+            "Phone sign-in is currently available for Indian (+91) numbers only.",
+        )
+
+    now = utcnow()
+
+    # 3. Upsert user record — keyed by firebase_uid (stable across
+    # re-installs) with phone_number as the human-readable handle.
+    existing = await db.users.find_one({"firebase_uid": firebase_uid}, {"_id": 0})
+    if existing:
+        update_ops: Dict[str, Any] = {
+            "$set": {
+                "phone_number": phone_number,
+                "last_login_at": now,
+                "updated_at": now,
+            },
+        }
+        if body.device_id:
+            update_ops["$addToSet"] = {"device_ids": body.device_id}
+        await db.users.update_one({"firebase_uid": firebase_uid}, update_ops)
+        user_id = existing["id"]
+    else:
+        user_id = str(uuid.uuid4())
+        await db.users.insert_one({
+            "id": user_id,
+            "firebase_uid": firebase_uid,
+            "phone_number": phone_number,
+            "auth_method": "phone",
+            "device_ids": [body.device_id] if body.device_id else [],
+            "created_at": now,
+            "updated_at": now,
+            "last_login_at": now,
+        })
+
+    # 4. Migrate anonymous device data → this user (idempotent).
+    migration_summary: Dict[str, int] = {}
+    if body.device_id:
+        migration_summary = await _migrate_device_to_phone_user(
+            body.device_id, firebase_uid, phone_number,
+        )
+
+    # 5. Issue our own JWT. `sub` claim carries the firebase_uid so the
+    # rest of the auth middleware (which just checks `sub`) works
+    # unchanged. Reuse the existing helper — it doesn't care whether
+    # sub is a Google sub or a Firebase uid.
+    session_token = _issue_session_jwt(firebase_uid, user_id)
+
+    return {
+        "access_token": session_token,
+        "token_type": "bearer",
+        "user": {
+            "id": user_id,
+            "firebase_uid": firebase_uid,
+            "phone_number": phone_number,
+            "auth_method": "phone",
+        },
+        "migration": migration_summary,
+    }
+
+
+# =============================================================================
 # EMAIL OTP SIGN-IN (Emergent Resend)
 # =============================================================================
 # Flow:
@@ -4472,6 +4620,10 @@ async def on_startup():
     await db.premium_users.create_index("install_fingerprint", sparse=True)
     await db.users.create_index("google_sub", unique=True, sparse=True)
     await db.users.create_index("email", sparse=True)
+    # Firebase Phone Auth users are keyed by firebase_uid (E.164 phone
+    # is a secondary attribute; uid is the stable Firebase identifier).
+    await db.users.create_index("firebase_uid", unique=True, sparse=True)
+    await db.users.create_index("phone_number", sparse=True)
     await db.rtdn_events.create_index("message_id", sparse=True)
     await db.rtdn_events.create_index("received_at")
     await db.quotes_pool.create_index("text", unique=True)

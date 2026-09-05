@@ -98,7 +98,8 @@
             }
           }
         }
-      ]
+      ],
+      "@react-native-firebase/auth"
     ],
     "experiments": {
       "typedRoutes": true
