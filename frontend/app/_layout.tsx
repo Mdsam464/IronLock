@@ -9,7 +9,12 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { ErrorBoundary } from "@/src/components/ErrorBoundary";
 import { installCrashHandlers, addBreadcrumb } from "@/src/lib/crash-reporter";
-import { getOnboardingStepNumber, getOnboardingStepKey, ONBOARDING_TOTAL_STEPS } from "@/src/lib/analytics/onboarding-steps";
+import {
+  getOnboardingStepNumber,
+  getOnboardingStepKey,
+  getOnboardingMeta,
+  ONBOARDING_TOTAL_STEPS,
+} from "@/src/lib/analytics/onboarding-steps";
 import {
   crashlyticsEnable,
   crashlyticsSetUserId,
@@ -163,12 +168,18 @@ export default function RootLayout() {
         // onboarding_step_completed[step=2] → ... → paywall_purchase_completed.
         const prevOnboardingStep = getOnboardingStepNumber(prev.name);
         const prevStepKey = getOnboardingStepKey(prev.name);
+        const prevMeta = getOnboardingMeta(prev.name);
         if (prevOnboardingStep != null && prevStepKey) {
           const nextStepKey = getOnboardingStepKey(clean);
           mixpanel.track("onboarding_step_completed", {
             step_number: prevOnboardingStep,
             step_name: prevStepKey,
+            // Human-readable name for Mixpanel dashboards — matches
+            // the display name used in per-screen events above.
+            step_display_name: prevMeta?.displayName ?? prevStepKey,
+            flow: prevMeta?.flow ?? "shared",
             total_steps: ONBOARDING_TOTAL_STEPS,
+            total_steps_in_flow: prevMeta?.totalStepsInFlow ?? ONBOARDING_TOTAL_STEPS,
             dwell_ms: now - prev.enteredAt,
             next_screen: clean,
             // "advanced" = moved forward in onboarding; false = went to
@@ -182,6 +193,37 @@ export default function RootLayout() {
         screen: clean,
         previous_screen: previousScreenName,
       });
+
+      // ---- Per-screen onboarding tracking ----
+      // Fire a dedicated, human-readable Mixpanel event for every
+      // onboarding screen the user lands on. This gives the analytics
+      // team one clearly-named event per screen (visible in the Events
+      // tab as "Onboarding: Guess Weekly Hours", "Onboarding: Trader:
+      // FOMO Warning", etc.) INSTEAD of having to filter the generic
+      // `screen_enter` event by a `screen` property. The rich params
+      // (step_number, flow, total_steps_in_flow) also unlock funnel
+      // slicing without SQL — just pick "Onboarding: <name>" in the
+      // funnel builder.
+      const meta = getOnboardingMeta(clean);
+      if (meta) {
+        const commonParams = {
+          screen_key: meta.key,
+          screen_name: meta.displayName,
+          step_number: meta.stepNumber,
+          total_steps_in_flow: meta.totalStepsInFlow,
+          flow: meta.flow,
+          previous_screen: previousScreenName,
+        };
+        // 1) One shared "Onboarding Screen Viewed" event — enables a
+        //    single funnel that spans ALL onboarding regardless of
+        //    which screens are added/removed later.
+        mixpanel.track("Onboarding Screen Viewed", commonParams);
+        // 2) One dedicated event per screen — enables per-screen
+        //    drop-off analysis at a glance in Mixpanel's Events tab
+        //    without any filtering setup. Event name is stable across
+        //    releases even if the display copy changes on the screen.
+        mixpanel.track(`Onboarding: ${meta.displayName}`, commonParams);
+      }
 
       analytics.logScreenView(clean, undefined, { previous_screen: previousScreenName });
       addBreadcrumb(`nav ${pathname}`);
