@@ -32,6 +32,7 @@ import {
 } from "@/src/lib/phone-auth";
 import { mixpanel } from "@/src/lib/mixpanel";
 import { markSignupSeen } from "@/src/lib/onboarding-store";
+import { radii } from "@/src/lib/theme";
 
 // IronLock brand blue — hard-coded here so this screen keeps its
 // signature white/blue look even if theme tokens change later.

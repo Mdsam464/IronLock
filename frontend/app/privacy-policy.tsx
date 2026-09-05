@@ -9,7 +9,7 @@ import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import Markdown from "react-native-markdown-display";
 
-import { colors, space, typography } from "@/src/lib/theme";
+import { colors, radii, space, typography } from "@/src/lib/theme";
 import { PRIVACY_POLICY_MD } from "@/src/lib/privacy-policy-content";
 import { mixpanel } from "@/src/lib/mixpanel";
 
