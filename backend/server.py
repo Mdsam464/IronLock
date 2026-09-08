@@ -4219,7 +4219,15 @@ async def premium_status(
     await require_device_owner(device_id, authorization)
     doc = await db.premium_users.find_one({"device_id": device_id}, {"_id": 0})
     if not doc:
-        return {"active": False, "tier": None}
+        # Even users with no premium_users row can be test devices
+        # (e.g. flagged by email allowlist before they've ever hit
+        # /trial/start). Resolve exclusions and check by device_id.
+        try:
+            _excl = await _resolve_test_device_exclusions()
+            _is_test = device_id.strip() in _excl["device_ids"]
+        except Exception:
+            _is_test = False
+        return {"active": False, "tier": None, "is_test_device": _is_test}
     status = doc.get("status")
     cpe = doc.get("current_period_end")
     if cpe:
@@ -4277,6 +4285,14 @@ async def premium_status(
     # time-based expiry check has already flipped `status` off active,
     # OR the row simply became inactive with the trial tier stamp.
     is_trial_expired = doc.get("tier") == "trial" and not active
+    # Resolve test-device flag so the client can tag it as an analytics
+    # user property (`is_test_device=true`) — lets you filter QA sessions
+    # out of any GA4 / Mixpanel dashboard, funnel, or cohort.
+    try:
+        _excl = await _resolve_test_device_exclusions()
+        is_test_device = _is_test_device(doc, _excl)
+    except Exception:
+        is_test_device = False
     return {
         "active": active,
         "tier": doc.get("tier"),
@@ -4292,6 +4308,9 @@ async def premium_status(
         "is_trial_expired": is_trial_expired,
         "trial_started_at": iso(doc["trial_started_at"]) if isinstance(doc.get("trial_started_at"), datetime) else None,
         "trial_ends_at": iso(cpe) if is_trial and isinstance(cpe, datetime) else None,
+        # Test-device flag — set to True for admin/QA devices flagged
+        # via IRONLOCK_TEST_DEVICE_EMAILS or the `test_devices` collection.
+        "is_test_device": is_test_device,
     }
 
 

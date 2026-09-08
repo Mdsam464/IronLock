@@ -35,6 +35,7 @@ import { analytics } from "@/src/lib/analytics";
 import { mixpanel } from "@/src/lib/mixpanel";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { saveOnboarding } from "@/src/lib/onboarding-store";
+import { trackTrialLifecycle } from "@/src/lib/trial-analytics";
 import {
   checkIAPAvailable,
   purchaseTier,
@@ -385,6 +386,15 @@ export default function PaywallScreen() {
         });
       } catch { /* analytics best-effort */ }
 
+      // Re-poll premium status so `trackTrialLifecycle` can detect the
+      // trial → active_paid transition and fire `trial_converted` NOW
+      // instead of waiting for the next cold-start. Fire-and-forget.
+      try {
+        const idForLifecycle = await getOrCreateDeviceId();
+        const freshStatus = await api.premiumStatus(idForLifecycle);
+        void trackTrialLifecycle(freshStatus);
+      } catch { /* noop */ }
+
       router.replace("/(tabs)");
     } catch (e: any) {
       setErrorMsg(e?.message || "Purchase failed. Please try again.");
@@ -491,6 +501,12 @@ export default function PaywallScreen() {
       }
       if (restoredOne) {
         analytics.logEvent("paywall_restore_success", restoreContext);
+        // Also re-poll premium so trial→paid transition is captured.
+        try {
+          const idForLifecycle = await getOrCreateDeviceId();
+          const freshStatus = await api.premiumStatus(idForLifecycle);
+          void trackTrialLifecycle(freshStatus);
+        } catch { /* noop */ }
         Alert.alert(
           "Purchase Restored",
           "Your IronLock premium is now active on this device.",

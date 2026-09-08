@@ -6,6 +6,7 @@ import { colors, typography } from "@/src/lib/theme";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { api } from "@/src/lib/api";
 import { loadOnboarding } from "@/src/lib/onboarding-store";
+import { trackTrialLifecycle } from "@/src/lib/trial-analytics";
 
 export default function Index() {
   const router = useRouter();
@@ -45,6 +46,12 @@ export default function Index() {
         try {
           const status = await api.premiumStatus(id);
           isPremium = !!status.active;
+          // Fire trial-lifecycle analytics on every cold-start.
+          // Dual-tracks GA4 + Mixpanel (daily active-ping, expiring-soon
+          // nudges at 7d/3d, expired, converted) + sets user properties
+          // (subscription_state, trial_active, trial_days_remaining).
+          // Fire-and-forget — dedup + error swallowing live inside.
+          void trackTrialLifecycle(status);
         } catch {
           isPremium = false;
         }

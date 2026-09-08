@@ -113,8 +113,18 @@ export default function IntentScreen() {
         try {
           fingerprint = await native.getInstallFingerprint();
         } catch { /* non-native / preview — send null */ }
-        await api.trialStart(deviceId, opt.key, fingerprint);
-        analytics.logEvent("trial_started", { intent: opt.key });
+        const trialRes = await api.trialStart(deviceId, opt.key, fingerprint);
+        // Enhanced trial_started event — carries the props we need to
+        // segment the funnel in GA4 + Mixpanel (fingerprint-backed vs
+        // preview, days granted, source screen).
+        analytics.logEvent("trial_started", {
+          intent: opt.key,
+          days_granted: 30,
+          has_fingerprint: !!fingerprint,
+          source_screen: "intent",
+          created: !!trialRes?.created,
+          fingerprint_reused: !!trialRes?.fingerprint_reused,
+        });
       } catch { /* trial grant is best-effort; failure just means user
                     stays on free tier, which is safe. */ }
     } catch { /* non-fatal */ }

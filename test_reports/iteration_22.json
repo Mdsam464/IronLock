@@ -1,0 +1,32 @@
+{
+  "summary": "Backend regression test for /api/premium/status is_test_device field, /api/trial/start install_fingerprint gate, and /api/admin/test-devices CRUD. All 17 test cases across 8 test classes passed on the first run. Verified: (1) fresh unknown device returns {active:false, tier:null, is_test_device:false} without 500, (2) devices with premium_users row return full field set including new is_test_device bool, (3) devices linked via users.email to md.salman.fb73@gmail.com are correctly flagged is_test_device:true in BOTH the no-doc branch and the doc-present branch, (4) /trial/start with null/blank install_fingerprint returns {ok:true, created:false, reason:'install_fingerprint_required', tier:'free'} and does NOT write a premium_users row, (5) /trial/start with a real fingerprint creates a ~30-day trial row, (6) /admin/business-metrics response includes test_devices {excluded_count, device_ids_flagged, fingerprints_flagged, emails_flagged} (all ints), (7) /admin/test-devices GET returns rows/env_seeds/resolved/premium_users_excluded_count with env-seeded email present, (8) POST /admin/test-devices upserts and returns {ok, created, row, premium_users_excluded_count}, (9) DELETE /admin/test-devices removes and returns {ok, deleted:N}, (10) /trial/start idempotency — second call returns the existing row without duplicating in premium_users. Also verified that flagging a device via POST /admin/test-devices immediately flips is_test_device to true on the next /premium/status call. No regressions detected.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_premium_status_test_device.py",
+    "/app/test_reports/pytest/iter22_premium_status_test_device.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py is 5006 lines — well past the 700-line guideline. Consider splitting into modules (auth, premium, admin, trial) in a future refactor pass. Not blocking.",
+    "In premium_status(), the no-doc branch checks only excl['device_ids'] (not fingerprints) — this is fine because a device with no premium_users row also has no stored fingerprint to compare against, but worth noting: emails are already pre-resolved to device_ids inside _resolve_test_device_exclusions, so the coverage is correct."
+  ],
+  "updated_files": [],
+  "success_rate": {
+    "backend": "100% (17/17)",
+    "frontend": "n/a (backend-only run)"
+  },
+  "seed_data_creation": "Created transient users row (google_sub=test-admin-premium-status) for admin JWT — left in place for future runs. All test-created premium_users, users(test-link*), and test_devices rows are cleaned up in test teardown. Test data prefixed with TEST- for identifiability.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Reusable pytest file at /app/backend/tests/test_premium_status_test_device.py — covers the entire test-device exclusion surface + install_fingerprint gate on /trial/start. Admin auth is minted locally via HS256 with IRONLOCK_JWT_SECRET; a users row for that sub is upserted in the admin_headers fixture. If ADMIN_EMAILS env changes, the fixture picks the first entry automatically.",
+  "rca_of_issue": "N/A — no regressions found. All new behavior works as designed."
+}

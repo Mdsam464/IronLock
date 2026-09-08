@@ -149,9 +149,16 @@ export const analytics = {
 
   /** User property (avoid PII — Firebase limits: 25 properties, 24-char name, 36-char value). */
   setUserProperty(key: string, value: string | null): void {
-    // Also send to Mixpanel super-properties (People.set for durable ones).
+    // Also send to Mixpanel — BOTH people.set (durable per-user profile
+    // field) AND super properties (auto-attached to every future event
+    // without the caller having to include it). This gives you
+    // Mixpanel-side segmentation "trial_active=true" out of the box on
+    // every downstream event.
     try {
-      if (value != null) mixpanel.peopleSet({ [key]: value });
+      if (value != null) {
+        mixpanel.peopleSet({ [key]: value });
+        mixpanel.super({ [key]: value });
+      }
     } catch { /* noop */ }
     const mod = getModule();
     if (!mod) return;

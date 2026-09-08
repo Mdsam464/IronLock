@@ -1,0 +1,275 @@
+/**
+ * Trial-lifecycle analytics.
+ *
+ * Fires GA4 + Mixpanel events + user properties so both dashboards can
+ * answer: "How many users are currently in a trial? Who converted?
+ * Who let it expire? Who's approaching the 7-day / 3-day nudge window?"
+ *
+ * Design decisions (locked in by product):
+ *   1. FRONTEND-ONLY. Every event fires from the client on cold-start
+ *      after we poll /api/premium/status. No backend RTDN mirror.
+ *   2. ONCE PER CALENDAR DAY for `trial_active_ping`. Deduped via
+ *      AsyncStorage using UTC calendar date so a user who opens the
+ *      app 10× a day only pings once.
+ *   3. TWO expiring-soon thresholds: 7-day AND 3-day, each fired
+ *      exactly once per install (dedup flag persisted).
+ *   4. `trial_expired` and `trial_converted` are ALSO once-per-install.
+ *      A previously-converted user re-installing is a fresh install
+ *      (device_id changes), which is correct.
+ *
+ * Public API:
+ *   • trackTrialLifecycle(status) — call after every /premium/status poll
+ *   • resetTrialLifecycleDedup() — dev/test only, clears all one-shot flags
+ *
+ * Events fired (dual GA4 + Mixpanel via analytics.logEvent):
+ *   • trial_active_ping        — once per UTC day while in trial
+ *   • trial_expiring_soon_7d   — once when 3 < days_remaining ≤ 7
+ *   • trial_expiring_soon_3d   — once when days_remaining ≤ 3
+ *   • trial_expired            — once when we observe is_trial_expired=true
+ *   • trial_converted          — once when we observe trial → active_paid
+ *
+ * User properties set (both dashboards):
+ *   • subscription_state       — trial | active_paid | free | expired | lifetime
+ *   • trial_active             — "true" | "false"
+ *   • trial_days_remaining     — 0–30 (string, GA4 max 36 chars for values)
+ *   • days_since_trial_start   — 0–999
+ *   • trial_intent             — trading | productivity | both | null
+ *   • is_test_device           — "true" if this device is on the admin
+ *                                test-device allowlist (auto-tagged
+ *                                elsewhere; see IRONLOCK_TEST_DEVICE_*)
+ */
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+import { analytics } from "@/src/lib/analytics";
+
+// -------------------------------------------------------------------
+// AsyncStorage keys — versioned so a schema change forces a re-fire.
+// -------------------------------------------------------------------
+const K_PING_LAST_DATE = "ironlock.trial.ping.last_utc_date.v1";
+const K_LAST_SUB_STATE = "ironlock.trial.last_sub_state.v1";
+const K_FIRED_7D = "ironlock.trial.fired_expiring_7d.v1";
+const K_FIRED_3D = "ironlock.trial.fired_expiring_3d.v1";
+const K_FIRED_EXPIRED = "ironlock.trial.fired_expired.v1";
+const K_FIRED_CONVERTED = "ironlock.trial.fired_converted.v1";
+const K_TRIAL_START_TS = "ironlock.trial.start_ts_epoch_ms.v1";
+
+// -------------------------------------------------------------------
+// Types — mirror the shape returned by api.premiumStatus.
+// -------------------------------------------------------------------
+export interface PremiumStatusForAnalytics {
+  active: boolean;
+  tier: string | null;
+  status?: string | null;
+  is_trial?: boolean;
+  is_trial_expired?: boolean;
+  trial_started_at?: string | null;
+  trial_ends_at?: string | null;
+  current_period_end?: string | null;
+  is_test_device?: boolean;
+}
+
+// -------------------------------------------------------------------
+// Helpers
+// -------------------------------------------------------------------
+
+/** Derive a single canonical subscription-state string from the API shape. */
+function deriveSubscriptionState(s: PremiumStatusForAnalytics): string {
+  if (s.tier === "lifetime") return "lifetime";
+  if (s.active && s.is_trial) return "trial";
+  if (s.active) return "active_paid";
+  if (s.is_trial_expired) return "expired";
+  return "free";
+}
+
+/** UTC "YYYY-MM-DD" — dedup key for once-per-calendar-day. */
+function utcDateStr(d: Date = new Date()): string {
+  return d.toISOString().slice(0, 10);
+}
+
+/** Best-effort parse of an ISO string → epoch ms. Returns null on failure. */
+function parseIsoMs(iso: string | null | undefined): number | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** Days remaining until `endMs`, floored to 0. Rounded to whole days. */
+function daysUntil(endMs: number | null, nowMs: number): number {
+  if (endMs == null) return 0;
+  const ms = endMs - nowMs;
+  if (ms <= 0) return 0;
+  return Math.max(0, Math.ceil(ms / (24 * 60 * 60 * 1000)));
+}
+
+/** Whole days between two epoch-ms timestamps, floored. */
+function daysBetween(startMs: number | null, nowMs: number): number {
+  if (startMs == null) return 0;
+  const ms = nowMs - startMs;
+  if (ms <= 0) return 0;
+  return Math.floor(ms / (24 * 60 * 60 * 1000));
+}
+
+/** Fire a one-shot event only if the AsyncStorage flag isn't set. */
+async function fireOnce(
+  flagKey: string,
+  eventName: string,
+  params: Record<string, string | number | boolean>,
+): Promise<boolean> {
+  try {
+    const already = await AsyncStorage.getItem(flagKey);
+    if (already) return false;
+  } catch { /* storage failure — proceed and fire; worst case is a dupe. */ }
+  try {
+    analytics.logEvent(eventName, params);
+  } catch { /* analytics must never crash the caller */ }
+  try {
+    await AsyncStorage.setItem(flagKey, String(Date.now()));
+  } catch { /* dedup persistence best-effort */ }
+  return true;
+}
+
+// -------------------------------------------------------------------
+// Public API
+// -------------------------------------------------------------------
+
+/**
+ * Main entrypoint. Called from _layout.tsx cold-start (after we've polled
+ * /premium/status) and can also be called after any manual refresh
+ * (e.g. after user upgrades on the paywall).
+ *
+ * Safe to call repeatedly — the internal dedup ensures no double-fires.
+ */
+export async function trackTrialLifecycle(
+  status: PremiumStatusForAnalytics,
+): Promise<void> {
+  try {
+    const now = new Date();
+    const nowMs = now.getTime();
+    const subState = deriveSubscriptionState(status);
+
+    // --- User properties (fired every call — cheap on both platforms) ---
+    // Firebase user-property values must be strings, ≤ 36 chars.
+    analytics.setUserProperty("subscription_state", subState);
+    analytics.setUserProperty("trial_active", status.is_trial ? "true" : "false");
+    // Test-device tag — set once we've seen the flag come back true even
+    // once. Sticky so a network hiccup on a later poll doesn't un-flag
+    // your QA session (both GA4 and Mixpanel treat "true" as sticky).
+    if (status.is_test_device) {
+      analytics.setUserProperty("is_test_device", "true");
+    }
+
+    const trialEndMs = parseIsoMs(status.trial_ends_at ?? status.current_period_end);
+    const trialStartMs = parseIsoMs(status.trial_started_at);
+    const daysRemaining = status.is_trial ? daysUntil(trialEndMs, nowMs) : 0;
+    const daysSinceStart = trialStartMs ? daysBetween(trialStartMs, nowMs) : 0;
+
+    if (status.is_trial) {
+      analytics.setUserProperty("trial_days_remaining", String(daysRemaining));
+      analytics.setUserProperty("days_since_trial_start", String(daysSinceStart));
+    }
+
+    // Persist the trial_started_ts once so we can compute `days_used`
+    // on the `trial_converted` event even if the user has since expired
+    // (backend no longer returns trial_started_at once active_paid).
+    if (trialStartMs) {
+      try {
+        const existing = await AsyncStorage.getItem(K_TRIAL_START_TS);
+        if (!existing) {
+          await AsyncStorage.setItem(K_TRIAL_START_TS, String(trialStartMs));
+        }
+      } catch { /* noop */ }
+    }
+
+    // --- Detect transitions vs. the previous cold-start ------------------
+    // Used to fire `trial_converted` when we observe trial → active_paid.
+    let prevState: string | null = null;
+    try {
+      prevState = await AsyncStorage.getItem(K_LAST_SUB_STATE);
+    } catch { /* noop */ }
+
+    // --- Lifecycle events -----------------------------------------------
+    if (subState === "trial") {
+      // -- (a) Daily active-trial ping --
+      // Fire ONCE per UTC calendar date. Gives GA4/Mixpanel a clean DAU-
+      // in-trial signal without event-count inflation from power users.
+      try {
+        const today = utcDateStr(now);
+        const last = await AsyncStorage.getItem(K_PING_LAST_DATE);
+        if (last !== today) {
+          analytics.logEvent("trial_active_ping", {
+            days_remaining: daysRemaining,
+            days_since_start: daysSinceStart,
+          });
+          await AsyncStorage.setItem(K_PING_LAST_DATE, today);
+        }
+      } catch { /* noop */ }
+
+      // -- (b) 7-day expiring-soon warning --
+      if (daysRemaining > 3 && daysRemaining <= 7) {
+        await fireOnce(K_FIRED_7D, "trial_expiring_soon_7d", {
+          days_remaining: daysRemaining,
+        });
+      }
+
+      // -- (c) 3-day expiring-soon warning --
+      if (daysRemaining <= 3) {
+        await fireOnce(K_FIRED_3D, "trial_expiring_soon_3d", {
+          days_remaining: daysRemaining,
+        });
+      }
+    }
+
+    // -- (d) trial_expired — fire when server flag flips OR when a user
+    //        who was in a trial last time is no longer active + not paid --
+    const wasInTrial = prevState === "trial";
+    const nowExpired = !!status.is_trial_expired || (wasInTrial && subState === "free");
+    if (nowExpired) {
+      await fireOnce(K_FIRED_EXPIRED, "trial_expired", {
+        days_since_start: daysSinceStart,
+      });
+    }
+
+    // -- (e) trial_converted — fire when we observe trial → active_paid --
+    if (subState === "active_paid" && (wasInTrial || status.is_trial === false)) {
+      // Only fire if we've seen a trial on this device at some point —
+      // avoids counting users who paid directly without a trial.
+      let daysUsed = daysSinceStart;
+      try {
+        const startedStr = await AsyncStorage.getItem(K_TRIAL_START_TS);
+        const startedMs = startedStr ? Number(startedStr) : null;
+        if (startedMs && Number.isFinite(startedMs)) {
+          daysUsed = daysBetween(startedMs, nowMs);
+        }
+      } catch { /* noop */ }
+      // Guard against firing for users who never had a trial on this
+      // install — daysUsed will be 0 with no persisted start ts.
+      if (wasInTrial || daysUsed > 0) {
+        await fireOnce(K_FIRED_CONVERTED, "trial_converted", {
+          days_used: daysUsed,
+          tier_purchased: status.tier || "unknown",
+        });
+      }
+    }
+
+    // --- Persist current state so we can detect transitions next boot ---
+    try {
+      await AsyncStorage.setItem(K_LAST_SUB_STATE, subState);
+    } catch { /* noop */ }
+  } catch { /* analytics must never crash caller */ }
+}
+
+/**
+ * Reset all one-shot dedup flags. Dev/test-only — DO NOT call from
+ * production UI unless you want the user to receive repeat nudges.
+ */
+export async function resetTrialLifecycleDedup(): Promise<void> {
+  await Promise.allSettled([
+    AsyncStorage.removeItem(K_PING_LAST_DATE),
+    AsyncStorage.removeItem(K_LAST_SUB_STATE),
+    AsyncStorage.removeItem(K_FIRED_7D),
+    AsyncStorage.removeItem(K_FIRED_3D),
+    AsyncStorage.removeItem(K_FIRED_EXPIRED),
+    AsyncStorage.removeItem(K_FIRED_CONVERTED),
+    AsyncStorage.removeItem(K_TRIAL_START_TS),
+  ]);
+}

@@ -288,6 +288,19 @@ export default function RootLayout() {
             sessionStartRef.current = Date.now();
           }
           mixpanel.track("app_foregrounded", { screen: prev.name });
+          // Also re-run trial lifecycle so the once-per-UTC-day
+          // `trial_active_ping` fires if we just crossed midnight while
+          // the app was in the background. Fire-and-forget.
+          (async () => {
+            try {
+              const { getOrCreateDeviceId: getDev } = await import("@/src/lib/device");
+              const { api: apiMod } = await import("@/src/lib/api");
+              const { trackTrialLifecycle: tt } = await import("@/src/lib/trial-analytics");
+              const dev = await getDev();
+              const st = await apiMod.premiumStatus(dev);
+              await tt(st);
+            } catch { /* noop */ }
+          })();
         }
       } catch { /* analytics must never crash the app */ }
     });
