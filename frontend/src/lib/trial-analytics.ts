@@ -27,6 +27,11 @@
  *   • trial_expiring_soon_3d   — once when days_remaining ≤ 3
  *   • trial_expired            — once when we observe is_trial_expired=true
  *   • trial_converted          — once when we observe trial → active_paid
+ *   • trial_cancelled          — once when user turns off auto-renew during trial
+ *   • subscription_cancelled   — once when paid user turns off auto-renew
+ *   • subscription_renewed     — once when canceled_active → active_paid (rare)
+ *   • grace_period_entered     — once when payment fails and Play grants grace
+ *   • on_hold_entered          — once when payment fails and entitlement is revoked
  *
  * User properties set (both dashboards):
  *   • subscription_state       — trial | active_paid | free | expired | lifetime
@@ -51,7 +56,13 @@ const K_FIRED_7D = "ironlock.trial.fired_expiring_7d.v1";
 const K_FIRED_3D = "ironlock.trial.fired_expiring_3d.v1";
 const K_FIRED_EXPIRED = "ironlock.trial.fired_expired.v1";
 const K_FIRED_CONVERTED = "ironlock.trial.fired_converted.v1";
+const K_FIRED_TRIAL_CANCELLED = "ironlock.trial.fired_trial_cancelled.v1";
+const K_FIRED_SUB_CANCELLED = "ironlock.trial.fired_sub_cancelled.v1";
+const K_FIRED_SUB_RENEWED = "ironlock.trial.fired_sub_renewed.v1";
+const K_FIRED_GRACE = "ironlock.trial.fired_grace.v1";
+const K_FIRED_ON_HOLD = "ironlock.trial.fired_on_hold.v1";
 const K_TRIAL_START_TS = "ironlock.trial.start_ts_epoch_ms.v1";
+const K_PAID_START_TS = "ironlock.trial.paid_start_ts_epoch_ms.v1";
 
 // -------------------------------------------------------------------
 // Types — mirror the shape returned by api.premiumStatus.
@@ -72,9 +83,32 @@ export interface PremiumStatusForAnalytics {
 // Helpers
 // -------------------------------------------------------------------
 
-/** Derive a single canonical subscription-state string from the API shape. */
+/** Derive a single canonical subscription-state string from the API shape.
+ * Matches the backend's SUB_STATE_* enum so we can wire straight-through.
+ */
 function deriveSubscriptionState(s: PremiumStatusForAnalytics): string {
   if (s.tier === "lifetime") return "lifetime";
+
+  const raw = (s.status || "").toLowerCase();
+  const cpeMs = parseIsoMs(s.current_period_end);
+  const isFuture = cpeMs != null && cpeMs > Date.now();
+
+  // Google Play sub states surfaced by /api/premium/status:
+  //   raw "canceled"  → auto-renew OFF; still valid while current_period_end
+  //                     is in the future ⇒ CANCELED_ACTIVE (paid or trial-canceled)
+  //                                       otherwise ⇒ expired
+  //   raw "on_hold"   → payment failed, entitlement revoked (30-day dunning)
+  //   raw "grace"     → payment failed, entitlement kept during dunning
+  //   raw "paused"    → user paused (Google Play pause feature)
+  //   raw "revoked"   → refund/chargeback
+  if (raw === "canceled") {
+    return isFuture ? "canceled_active" : "expired";
+  }
+  if (raw === "on_hold") return "on_hold";
+  if (raw === "grace") return "grace";
+  if (raw === "paused") return "paused";
+  if (raw === "revoked") return "revoked";
+
   if (s.active && s.is_trial) return "trial";
   if (s.active) return "active_paid";
   if (s.is_trial_expired) return "expired";
@@ -249,6 +283,91 @@ export async function trackTrialLifecycle(
           tier_purchased: status.tier || "unknown",
         });
       }
+      // Persist paid_start_ts once so future subscription_cancelled
+      // events can report `days_before_cancel` accurately.
+      try {
+        const existingPaid = await AsyncStorage.getItem(K_PAID_START_TS);
+        if (!existingPaid) {
+          await AsyncStorage.setItem(K_PAID_START_TS, String(nowMs));
+        }
+      } catch { /* noop */ }
+    }
+
+    // Also stamp paid_start_ts on any first-observed active_paid state
+    // even without a trial (e.g. lifetime upgrade or restore).
+    if (subState === "active_paid" || subState === "lifetime") {
+      try {
+        const existingPaid = await AsyncStorage.getItem(K_PAID_START_TS);
+        if (!existingPaid) {
+          await AsyncStorage.setItem(K_PAID_START_TS, String(nowMs));
+        }
+      } catch { /* noop */ }
+    }
+
+    // -- (f) trial_cancelled — user was in trial, auto-renew now OFF.
+    //        Detected when we observe trial → canceled_active / expired
+    //        while a trial was active on the previous poll. Distinct
+    //        from `trial_expired` which fires when the trial simply
+    //        ran its 30-day course without an explicit cancel.
+    if (
+      wasInTrial &&
+      (subState === "canceled_active" ||
+        (subState === "expired" && (status.status || "").toLowerCase() === "canceled"))
+    ) {
+      await fireOnce(K_FIRED_TRIAL_CANCELLED, "trial_cancelled", {
+        days_before_cancel: daysSinceStart,
+        intent: status.tier === "trial" ? "trading" : (status.tier || "unknown"),
+      });
+    }
+
+    // -- (g) subscription_cancelled — paid user turned off auto-renew.
+    //        Detected on any active_paid → canceled_active/expired-with-
+    //        canceled-status transition, OR when we first observe
+    //        canceled_active on a device where paid_start_ts is set.
+    const wasPaid = prevState === "active_paid";
+    const observedCancel =
+      subState === "canceled_active" ||
+      (subState === "expired" && (status.status || "").toLowerCase() === "canceled");
+    if (observedCancel) {
+      let daysBeforeCancel: number | null = null;
+      try {
+        const paidStr = await AsyncStorage.getItem(K_PAID_START_TS);
+        const paidMs = paidStr ? Number(paidStr) : null;
+        if (paidMs && Number.isFinite(paidMs)) {
+          daysBeforeCancel = daysBetween(paidMs, nowMs);
+        }
+      } catch { /* noop */ }
+      // Only fire subscription_cancelled if we know the user was paid
+      // at some point — otherwise this transition is a trial cancel
+      // (handled in (f) above) and we'd double-count.
+      if (wasPaid || (daysBeforeCancel != null && !wasInTrial)) {
+        await fireOnce(K_FIRED_SUB_CANCELLED, "subscription_cancelled", {
+          tier: status.tier || "unknown",
+          days_before_cancel: daysBeforeCancel ?? daysSinceStart,
+        });
+      }
+    }
+
+    // -- (h) subscription_renewed — canceled sub came back to life
+    //        (user tapped "Resubscribe" in Play Store).
+    if (prevState === "canceled_active" && subState === "active_paid") {
+      await fireOnce(K_FIRED_SUB_RENEWED, "subscription_renewed", {
+        tier: status.tier || "unknown",
+      });
+    }
+
+    // -- (i) Payment-failure states (grace + on_hold). Fires once each
+    //        per install so we can measure dunning outcomes without
+    //        flooding on every poll.
+    if (subState === "grace" && prevState !== "grace") {
+      await fireOnce(K_FIRED_GRACE, "grace_period_entered", {
+        tier: status.tier || "unknown",
+      });
+    }
+    if (subState === "on_hold" && prevState !== "on_hold") {
+      await fireOnce(K_FIRED_ON_HOLD, "on_hold_entered", {
+        tier: status.tier || "unknown",
+      });
     }
 
     // --- Persist current state so we can detect transitions next boot ---
@@ -270,6 +389,12 @@ export async function resetTrialLifecycleDedup(): Promise<void> {
     AsyncStorage.removeItem(K_FIRED_3D),
     AsyncStorage.removeItem(K_FIRED_EXPIRED),
     AsyncStorage.removeItem(K_FIRED_CONVERTED),
+    AsyncStorage.removeItem(K_FIRED_TRIAL_CANCELLED),
+    AsyncStorage.removeItem(K_FIRED_SUB_CANCELLED),
+    AsyncStorage.removeItem(K_FIRED_SUB_RENEWED),
+    AsyncStorage.removeItem(K_FIRED_GRACE),
+    AsyncStorage.removeItem(K_FIRED_ON_HOLD),
     AsyncStorage.removeItem(K_TRIAL_START_TS),
+    AsyncStorage.removeItem(K_PAID_START_TS),
   ]);
 }

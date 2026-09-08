@@ -16,6 +16,7 @@ import { mixpanel } from "@/src/lib/mixpanel";
 import { analytics } from "@/src/lib/analytics";
 import { showPrivacyOptionsForm, shouldShowPrivacyOptions } from "@/src/ads/consent";
 import { loadOnboarding, saveOnboarding, type UserIntent } from "@/src/lib/onboarding-store";
+import { openManageSubscription } from "@/src/lib/manage-subscription";
 import * as Clipboard from "expo-clipboard";
 import type { PushSettings } from "@/src/lib/api";
 
@@ -274,6 +275,30 @@ export default function SettingsScreen() {
                 </Pressable>
               )}
             </View>
+            {/* Manage-subscription row — visible only for active recurring
+                subscribers (not lifetime, not free). Deep-links straight
+                into Play Store's cancel/pause/change-plan page for THIS
+                app and fires `manage_subscription_opened` as a leading
+                indicator that gets paired with `subscription_cancelled`
+                downstream. */}
+            {premium?.active && premium.tier !== "lifetime" && (
+              <Pressable
+                onPress={() =>
+                  openManageSubscription(premium.tier ?? null, "settings")
+                }
+                testID="manage-subscription"
+                style={styles.manageSubRow}
+                accessibilityRole="button"
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.manageSubLabel}>Manage subscription</Text>
+                  <Text style={styles.manageSubHint}>
+                    Cancel, pause, or change plan in Play Store
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+              </Pressable>
+            )}
           </View>
         </View>
 
@@ -970,6 +995,16 @@ const styles = StyleSheet.create({
   statusSub: { color: colors.textSecondary, fontSize: 12, marginTop: 4 },
   upgradeBtn: { backgroundColor: colors.brand, paddingHorizontal: 14, paddingVertical: 8, borderRadius: radii.pill },
   upgradeBtnText: { color: colors.bg, fontWeight: "800", fontSize: 11, letterSpacing: 1.5 },
+  manageSubRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingTop: 14,
+    marginTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  manageSubLabel: { color: colors.text, fontWeight: "700", fontSize: 14 },
+  manageSubHint: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
   row: { flexDirection: "row", alignItems: "center", padding: space.md, gap: space.sm },
   rowLabel: { color: colors.textPrimary, fontSize: 14 },
   rowValue: { color: colors.textSecondary, fontSize: 12, marginRight: 6 },
