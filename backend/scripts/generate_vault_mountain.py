@@ -18,19 +18,22 @@ from emergentintegrations.llm.chat import LlmChat, UserMessage  # noqa: E402
 OUT = Path("/app/frontend/assets/images/vault-mountain.png")
 
 PROMPT = (
-    "A minimalist stylized illustration of blue watercolor mountains with a "
-    "small red flag planted on the tallest summit. The mountains overlap in "
-    "layered peaks — 3 to 4 peaks arranged left-to-right with the tallest "
-    "in the center-left, using shades from deep navy (#1E3A8A) at the back "
-    "to soft baby blue (#DBEAFE) at the front. Each peak has crisp geometric "
-    "edges and clean flat-color fills, NOT photorealistic. The flag is a "
-    "small triangular red pennant (#DC2626) on a slender dark pole atop the "
-    "tallest peak. Wide banner/panoramic composition — 3:1 aspect ratio, "
-    "16:9 or wider. The background is pure transparent (alpha channel), NO "
-    "sky, NO clouds, NO sun, NO ground below the mountains. Only the "
-    "mountain silhouettes and flag are drawn. Flat vector art style, sharp "
-    "clean edges, motivational-app aesthetic like Duolingo achievement art. "
-    "Ultra-crisp, high resolution."
+    "A soft painterly illustration of overlapping layered mountains rendered "
+    "in cool blues, with a SMALL BLUE TRIANGULAR FLAG (not red) planted on "
+    "the tallest peak. The mountains are ROUNDED and gentle, not sharp — "
+    "each peak has a slight snow-cap edge and soft curved silhouettes. "
+    "4 to 5 overlapping peaks arranged with the tallest peak in the "
+    "center-left, using a palette from deep steel blue (#3B82F6) at the "
+    "back to very pale sky blue (#DBEAFE / #E0F2FE) at the front. Each "
+    "layer has a subtle vertical gradient (darker at the bottom, lighter "
+    "at the top) to give an airy watercolor feel. The flag is a small "
+    "triangular pennant in medium blue (#2563EB) on a slender dark navy "
+    "pole atop the tallest peak. Wide panoramic composition, ~3:1 aspect "
+    "ratio. Background is PURE TRANSPARENT (alpha channel) — no sky, no "
+    "clouds, no sun, no ground below the mountains. Only the mountain "
+    "silhouettes and flag are drawn. Soft painterly flat-illustration "
+    "style like Duolingo achievement art or Headspace onboarding — NOT "
+    "sharp geometric triangles. Ultra crisp high resolution."
 )
 
 
