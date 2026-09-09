@@ -351,8 +351,11 @@ export default function Dashboard() {
             ? Math.max(1, Math.round((endMs - startMs) / (24 * 60 * 60 * 1000)))
             : 30;
           return (
-            <View
-              style={[styles.trialCard, runningLow && { backgroundColor: RED }]}
+            <LinearGradient
+              colors={runningLow ? ["#F87171", "#DC2626"] : ["#3E8DFA", "#2570F4"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.trialCard}
               testID="free-trial-chip"
             >
               <View style={styles.trialIcon}>
@@ -378,7 +381,7 @@ export default function Dashboard() {
                 <Text style={styles.upgradeText}>Upgrade</Text>
                 <ChevronRight size={17} color={BLUE} />
               </Pressable>
-            </View>
+            </LinearGradient>
           );
         })()}
 
@@ -402,8 +405,11 @@ export default function Dashboard() {
           const passLabel = tier === "day1" ? "1-DAY PASS" : tier === "day3" ? "3-DAY PASS" : "7-DAY PASS";
           const runningLow = remainMs < 24 * 60 * 60 * 1000;
           return (
-            <View
-              style={[styles.trialCard, runningLow && { backgroundColor: RED }]}
+            <LinearGradient
+              colors={runningLow ? ["#F87171", "#DC2626"] : ["#3E8DFA", "#2570F4"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.trialCard}
               testID="day-pass-countdown"
             >
               <View style={styles.trialIcon}>
@@ -423,7 +429,7 @@ export default function Dashboard() {
                 <Text style={styles.upgradeText}>Extend</Text>
                 <ChevronRight size={17} color={BLUE} />
               </Pressable>
-            </View>
+            </LinearGradient>
           );
         })()}
 
@@ -537,14 +543,14 @@ export default function Dashboard() {
                     testID={`perm-row-${it.key}`}
                   >
                     <View style={styles.permissionIcon}>
-                      <it.Icon size={21} color={BLUE} />
+                      <it.Icon size={20} color="#FFFFFF" />
                     </View>
                     <View style={styles.permissionText}>
                       <Text style={styles.permissionTitle}>{it.label}</Text>
                       <Text style={styles.permissionSubtitle} testID={`perm-hint-${it.key}`}>{it.hint}</Text>
                     </View>
                     <Text style={styles.fixText}>Fix</Text>
-                    <ChevronRight size={19} color={BLUE} />
+                    <ChevronRight size={19} color="#1857F3" />
                   </Pressable>
                 ))}
               </View>
@@ -934,7 +940,7 @@ const styles = StyleSheet.create({
   },
   trialContent: { flex: 1 },
   trialTitle: { color: "#FFFFFF", fontSize: 12, fontWeight: "900", letterSpacing: 1.2 },
-  trialTime: { color: "#FFFFFF", fontSize: 15, fontWeight: "800", marginTop: 5 },
+  trialTime: { color: "#FFFFFF", fontSize: 17, fontWeight: "800", marginTop: 5 },
   upgradeButton: {
     backgroundColor: "#FFFFFF",
     paddingHorizontal: 14,
@@ -948,9 +954,9 @@ const styles = StyleSheet.create({
 
   // ---- Quote card ----
   quoteCard: {
-    backgroundColor: "#F0F6FF",
+    backgroundColor: "#E8F1FD",
     borderWidth: 1,
-    borderColor: "#C7DDFF",
+    borderColor: "#D3E4FB",
     borderRadius: 19,
     marginTop: 14,
     paddingVertical: 19,
@@ -958,7 +964,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
   },
-  quoteLine: { width: 4, height: 58, borderRadius: 2, backgroundColor: BLUE, marginRight: 14 },
+  quoteLine: { width: 4, height: 58, borderRadius: 2, backgroundColor: "#1571F3", marginRight: 14 },
   quoteIcon: { marginRight: 11 },
   quoteText: {
     color: DARK,
@@ -966,7 +972,7 @@ const styles = StyleSheet.create({
     fontStyle: "italic",
     lineHeight: 24,
     flex: 1,
-    fontWeight: "600",
+    fontWeight: "700",
   },
 
   // ---- Streak card ----
@@ -995,9 +1001,9 @@ const styles = StyleSheet.create({
   // ---- Permissions ----
   permissionsCard: {
     marginTop: 14,
-    backgroundColor: "#FFF1F2",
+    backgroundColor: "#FEE8E9",
     borderWidth: 1,
-    borderColor: "#FFB6BB",
+    borderColor: "#FBC7CC",
     borderRadius: 21,
     padding: 16,
   },
@@ -1006,11 +1012,11 @@ const styles = StyleSheet.create({
     width: 37,
     height: 37,
     borderRadius: 19,
-    backgroundColor: RED,
+    backgroundColor: "#F1213A",
     alignItems: "center",
     justifyContent: "center",
   },
-  permissionsTitle: { color: DARK, fontSize: 14, fontWeight: "900", letterSpacing: 1.3 },
+  permissionsTitle: { color: "#E12A38", fontSize: 14, fontWeight: "900", letterSpacing: 1.3 },
   permissionsDescription: { color: TEXT, fontSize: 12, lineHeight: 18, marginTop: 5 },
   permissionList: {
     backgroundColor: "rgba(255,255,255,0.72)",
@@ -1023,14 +1029,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     borderBottomWidth: 1,
-    borderBottomColor: "#E7D7D8",
+    borderBottomColor: "#F0DADC",
   },
   permissionRowLast: { borderBottomWidth: 0 },
   permissionIcon: {
-    width: 39,
-    height: 39,
-    borderRadius: 20,
-    backgroundColor: "#E5F0FF",
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: "#1857F3",
     alignItems: "center",
     justifyContent: "center",
     marginRight: 10,
@@ -1038,7 +1044,7 @@ const styles = StyleSheet.create({
   permissionText: { flex: 1 },
   permissionTitle: { color: DARK, fontSize: 13, fontWeight: "800" },
   permissionSubtitle: { color: MUTED, fontSize: 10, marginTop: 3 },
-  fixText: { color: BLUE, fontSize: 12, fontWeight: "900", marginRight: 1 },
+  fixText: { color: "#1857F3", fontSize: 12, fontWeight: "900", marginRight: 1 },
 
   // ---- Section (Quick Nuclear Lock) ----
   section: {
