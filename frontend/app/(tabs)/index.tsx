@@ -583,7 +583,8 @@ export default function Dashboard() {
                 testID={`quick-lock-button-${q.seconds}`}
               >
                 <View style={styles.lockOptionIcon}>
-                  <q.Icon size={22} color={q.tint} />
+                  <q.Icon size={24} color={q.tint} style={[styles.lockIconShadow, { color: q.tint }]} />
+                  <q.Icon size={24} color={q.tint} />
                 </View>
                 <Text style={styles.lockOptionText}>{q.label}</Text>
                 <Lock size={19} color="#173257" strokeWidth={2.5} style={styles.lockOptionAdorn} />
@@ -1086,7 +1087,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   pressed: { transform: [{ scale: 0.98 }], opacity: 0.85 },
-  lockOptionIcon: { alignSelf: "flex-start" },
+  lockOptionIcon: { alignSelf: "flex-start", width: 24, height: 24, alignItems: "center", justifyContent: "center" },
+  lockIconShadow: { position: "absolute", top: 2.5, left: 1.5, opacity: 0.38 },
   lockOptionText: { color: DARK, fontSize: 17, fontWeight: "800" },
   lockOptionAdorn: { position: "absolute", top: 15, right: 15 },
 
