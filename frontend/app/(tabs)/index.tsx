@@ -13,10 +13,9 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import {
-  ShieldCheck,
-  Unlock,
-  MoreHorizontal,
   Clock3,
   CalendarDays,
   Rocket,
@@ -33,7 +32,6 @@ import {
   CheckCircle2,
   Eye,
   Zap,
-  Diamond,
   Flame,
   Lock,
 } from "lucide-react-native";
@@ -247,52 +245,56 @@ export default function Dashboard() {
 
   return (
     <View style={styles.root}>
+      {/* ================== NAVY HEADER (fixed band) ==================
+          Dark-blue gradient band with a shield badge on the left and a
+          filled PRO pill + kebab on the right. The status hero card
+          below overlaps its rounded bottom edge. */}
+      <LinearGradient
+        colors={["#1E5AA8", "#0C2350"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={[styles.header, { paddingTop: insets.top + 16 }]}
+      >
+        <View style={styles.brandContainer}>
+          <View style={styles.shieldWrap}>
+            <Ionicons name="shield" size={54} color="#3E82F7" />
+            <Ionicons name="lock-closed" size={20} color="#FFFFFF" style={styles.shieldLock} />
+          </View>
+          <View>
+            <Text style={styles.brand}>IRONLOCK</Text>
+            <Text style={styles.headerSubtitle}>The Vault Is Open</Text>
+          </View>
+        </View>
+        <View style={styles.headerActions}>
+          <View style={styles.proButton} testID="premium-badge">
+            <Ionicons name="diamond" size={13} color="#FFFFFF" />
+            <Text style={styles.proText}>
+              {premium?.tier === "lifetime" ? "LIFETIME" : "PRO"}
+            </Text>
+          </View>
+          <Pressable
+            hitSlop={12}
+            onPress={() => router.push("/settings" as any)}
+            testID="header-settings-button"
+          >
+            <Ionicons name="ellipsis-horizontal" size={24} color="#FFFFFF" />
+          </Pressable>
+        </View>
+      </LinearGradient>
+
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[
-          styles.scroll,
-          { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 40 },
-        ]}
+        style={styles.scrollView}
+        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 40 }]}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={BLUE} />
         }
       >
-        {/* ================== HEADER ==================
-            Brand mark on the left, PRO pill + kebab on the right. */}
-        <View style={styles.header}>
-          <View style={styles.brandContainer}>
-            <View style={styles.logo}>
-              <ShieldCheck size={29} color="#FFFFFF" strokeWidth={2.5} />
-            </View>
-            <View>
-              <Text style={styles.brand}>IRONLOCK</Text>
-              <Text style={styles.headerSubtitle}>The Vault Is Open</Text>
-            </View>
-          </View>
-          <View style={styles.headerActions}>
-            <View style={styles.proButton} testID="premium-badge">
-              <Diamond size={15} color={BLUE} />
-              <Text style={styles.proText}>
-                {premium?.tier === "lifetime" ? "LIFETIME" : "PRO"}
-              </Text>
-            </View>
-            <Pressable
-              hitSlop={12}
-              onPress={() => router.push("/settings" as any)}
-              testID="header-settings-button"
-            >
-              <MoreHorizontal size={26} color={TEXT} />
-            </Pressable>
-          </View>
-        </View>
-
         {/* ================== STATUS HERO CARD ================== */}
         <View style={styles.statusCard} testID="dashboard-status-card">
           <View style={styles.statusGlow} />
           <View style={styles.statusIcon}>
-            <View style={styles.statusIconInner}>
-              <Unlock size={34} color="#FFFFFF" strokeWidth={2.5} />
-            </View>
+            <Ionicons name="lock-open" size={40} color="#FFFFFF" />
           </View>
           <View style={styles.statusContent}>
             <View style={styles.unlockedBadge}>
@@ -797,44 +799,41 @@ export default function Dashboard() {
 // =====================================================================
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: BG },
-  scroll: { paddingHorizontal: 18 },
+  scrollView: { flex: 1, marginTop: -18 },
+  scroll: { paddingHorizontal: 18, paddingTop: 0 },
 
-  // ---- Header ----
+  // ---- Navy header band ----
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 22,
+    paddingHorizontal: 20,
+    paddingBottom: 46,
+    borderBottomLeftRadius: 30,
+    borderBottomRightRadius: 30,
   },
   brandContainer: { flexDirection: "row", alignItems: "center", flex: 1 },
-  logo: {
-    width: 52,
-    height: 52,
-    borderRadius: 17,
-    backgroundColor: BLUE,
+  shieldWrap: {
+    width: 54,
+    height: 60,
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 11,
-    shadowColor: BLUE,
-    shadowOpacity: 0.25,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 5,
+    marginRight: 12,
   },
-  brand: { fontSize: 21, fontWeight: "900", letterSpacing: 2, color: DARK },
-  headerSubtitle: { fontSize: 13, color: TEXT, marginTop: 3, letterSpacing: 0.1 },
+  shieldLock: { position: "absolute", marginTop: -2 },
+  brand: { fontSize: 24, fontWeight: "800", letterSpacing: 1.2, color: "#FFFFFF" },
+  headerSubtitle: { fontSize: 14, color: "rgba(255,255,255,0.82)", marginTop: 3 },
   headerActions: { flexDirection: "row", alignItems: "center", gap: 10 },
   proButton: {
-    height: 35,
-    paddingHorizontal: 12,
-    borderWidth: 1.5,
-    borderColor: "#9BC3FF",
+    height: 34,
+    paddingHorizontal: 16,
     borderRadius: 18,
+    backgroundColor: "#2F7DF6",
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    gap: 6,
   },
-  proText: { color: BLUE, fontSize: 13, fontWeight: "800", letterSpacing: 1 },
+  proText: { color: "#FFFFFF", fontSize: 13, fontWeight: "800", letterSpacing: 1 },
 
   // ---- Status hero card ----
   statusCard: {
@@ -857,21 +856,18 @@ const styles = StyleSheet.create({
     backgroundColor: "#D9F7E9",
   },
   statusIcon: {
-    width: 70,
-    height: 70,
-    borderRadius: 35,
-    backgroundColor: "#D5F8E7",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 18,
-  },
-  statusIconInner: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
+    width: 90,
+    height: 90,
+    borderRadius: 45,
     backgroundColor: GREEN,
     alignItems: "center",
     justifyContent: "center",
+    marginRight: 18,
+    shadowColor: GREEN,
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
   },
   statusContent: { flex: 1 },
   unlockedBadge: {
