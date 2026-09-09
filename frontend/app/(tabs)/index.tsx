@@ -28,8 +28,9 @@ import {
   BatteryCharging,
   ChevronRight,
   TrendingUp,
+  History,
   Ban,
-  CheckCircle2,
+  Check,
   Eye,
   Zap,
   Flame,
@@ -56,7 +57,6 @@ const BG = "#F5F9FD";
 const CARD = "#FFFFFF";
 const BORDER = "#DFE6F0";
 const GREEN = "#1FCE82";
-const RED = "#F0444F";
 const PURPLE = "#7555FD";
 
 // ---- Preset "Quick Nuclear Lock" tiles ----
@@ -586,7 +586,7 @@ export default function Dashboard() {
                   <q.Icon size={22} color={q.tint} />
                 </View>
                 <Text style={styles.lockOptionText}>{q.label}</Text>
-                <Lock size={19} color={TEXT} strokeWidth={2.5} style={styles.lockOptionAdorn} />
+                <Lock size={19} color="#173257" strokeWidth={2.5} style={styles.lockOptionAdorn} />
               </Pressable>
             ))}
           </View>
@@ -600,16 +600,23 @@ export default function Dashboard() {
               router.push("/market-lock" as any);
             }}
             testID="market-lock-button"
-            style={({ pressed }) => [styles.marketCard, pressed && styles.pressed]}
+            style={({ pressed }) => [pressed && styles.pressed]}
           >
-            <View style={styles.marketIcon}>
-              <TrendingUp size={29} color="#FFFFFF" />
-            </View>
-            <View style={styles.marketContent}>
-              <Text style={styles.marketTitle}>SEAL FOR MARKET HOURS</Text>
-              <Text style={styles.marketSubtitle}>One tap · lock all brokers until close</Text>
-            </View>
-            <ChevronRight size={28} color="#FFFFFF" />
+            <LinearGradient
+              colors={["#4FA1FC", "#2C80F6"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.marketCard}
+            >
+              <View style={styles.marketIcon}>
+                <History size={28} color="#FFFFFF" strokeWidth={2.2} />
+              </View>
+              <View style={styles.marketContent}>
+                <Text style={styles.marketTitle}>SEAL FOR MARKET HOURS</Text>
+                <Text style={styles.marketSubtitle}>One tap · lock all brokers until close</Text>
+              </View>
+              <ChevronRight size={28} color="#FFFFFF" />
+            </LinearGradient>
           </Pressable>
         )}
 
@@ -617,11 +624,18 @@ export default function Dashboard() {
         <Pressable
           onPress={() => router.push("/lock-setup" as any)}
           testID="custom-lock-button"
-          style={({ pressed }) => [styles.customLockButton, pressed && styles.pressed]}
+          style={({ pressed }) => [pressed && styles.pressed]}
         >
-          <Lock size={20} color="#FFFFFF" />
-          <Text style={styles.customLockText}>CUSTOM LOCK</Text>
-          <ChevronRight size={23} color="#FFFFFF" />
+          <LinearGradient
+            colors={["#2A7CF4", "#1C6BEC"]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.customLockButton}
+          >
+            <Lock size={20} color="#FFFFFF" />
+            <Text style={styles.customLockText}>CUSTOM LOCK</Text>
+            <ChevronRight size={23} color="#FFFFFF" />
+          </LinearGradient>
         </Pressable>
 
         {/* ================== FEATURES CARD ================== */}
@@ -640,8 +654,8 @@ export default function Dashboard() {
             onPress={() => router.push("/blocklist" as any)}
             testID="open-blocklist"
           >
-            <View style={[styles.featureIcon, { backgroundColor: "#FFE5E7" }]}>
-              <Ban size={22} color={RED} />
+            <View style={[styles.featureIcon, { backgroundColor: "#FDE6E8" }]}>
+              <Ban size={22} color="#F2263C" />
             </View>
             <View style={styles.featureText}>
               <Text style={styles.featureTitle}>Blocklist</Text>
@@ -654,8 +668,8 @@ export default function Dashboard() {
             onPress={() => router.push("/whitelist" as any)}
             testID="open-whitelist"
           >
-            <View style={[styles.featureIcon, { backgroundColor: "#DDF9EA" }]}>
-              <CheckCircle2 size={22} color={GREEN} />
+            <View style={[styles.featureIcon, { backgroundColor: "#12C05A" }]}>
+              <Check size={24} color="#FFFFFF" strokeWidth={3} />
             </View>
             <View style={styles.featureText}>
               <Text style={styles.featureTitle}>Whitelist</Text>
@@ -668,8 +682,8 @@ export default function Dashboard() {
             onPress={() => router.push("/lock-preview" as any)}
             testID="preview-lock-screen"
           >
-            <View style={[styles.featureIcon, { backgroundColor: "#EAE5FF" }]}>
-              <Eye size={22} color={PURPLE} />
+            <View style={[styles.featureIcon, { backgroundColor: "#E9E2FC" }]}>
+              <Eye size={22} color="#6A46F2" />
             </View>
             <View style={styles.featureText}>
               <Text style={styles.featureTitle}>Preview</Text>
@@ -1066,8 +1080,8 @@ const styles = StyleSheet.create({
     marginBottom: 11,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: "#CFE0F8",
-    backgroundColor: "#F8FBFF",
+    borderColor: "#E1EAF6",
+    backgroundColor: "#F2F6FD",
     padding: 15,
     justifyContent: "space-between",
   },
@@ -1132,14 +1146,14 @@ const styles = StyleSheet.create({
     padding: 4,
     marginRight: 8,
   },
-  gridDot: { width: 8, height: 8, backgroundColor: BLUE, borderRadius: 2 },
+  gridDot: { width: 8, height: 8, backgroundColor: "#12315E", borderRadius: 2 },
   featuresTitle: { color: DARK, fontSize: 14, fontWeight: "900", letterSpacing: 1.2 },
   featureRow: {
     minHeight: 82,
     borderRadius: 17,
     borderWidth: 1,
-    borderColor: "#DCE7F5",
-    backgroundColor: "#FBFDFF",
+    borderColor: "#E2E9F3",
+    backgroundColor: "#EFF3F9",
     marginTop: 9,
     padding: 11,
     flexDirection: "row",
