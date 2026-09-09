@@ -1,0 +1,27 @@
+{
+  "summary": "Frontend-only verification of the redesigned Vault (main tab). Reached the Vault via AsyncStorage seed of `ironlock.onboarding.v2` (completed+dismissedPaywall+intent=both) and direct navigation to /(tabs). Live UI-tap path: `intent-both` card is tappable and routes to /trader-1 correctly. Redesigned Vault renders without red-screen, without console errors, and matches the reference visually: light header with blue rounded shield logo + IRONLOCK title + 'The Vault Is Open' subtitle + white PRO pill with diamond + kebab; mint/green status hero with nested green circle, UNLOCKED badge, 'No active lock.' title, 'All systems calm' row; two stat cards (FOCUS TIME SAVED w/ blue clock, LONGEST w/ purple calendar) each showing 0m; QUICK NUCLEAR LOCK card with 2x2 grid (1 Hour / 4 Hours / 1 Day / 7 Days, icon top-left + lock top-right); blue SEAL FOR MARKET HOURS card (trader mode); blue CUSTOM LOCK pill; FEATURES card with Blocklist (red)/Whitelist (green)/Preview (purple); mountain-illustration footer with 'Small steps. Big focus.'. Navigation smoke test: 6/6 buttons navigate to the correct route (quick-lock-button-3600 → /lock-setup?seconds=3600, custom-lock-button → /lock-setup, open-blocklist → /blocklist, open-whitelist → /whitelist, preview-lock-screen → /lock-preview, header-settings-button → /settings).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": [
+      {"component": "shadow* style props", "issue": "Console warns 'shadow* style props are deprecated. Use boxShadow.' — emitted from the redesigned Vault styles (e.g. logo shadowColor/shadowOpacity/shadowRadius/shadowOffset). React-Native-Web has deprecated shadow* in favor of boxShadow. Non-blocking but should be migrated. Reference: /app/frontend/app/(tabs)/index.tsx:818-822 (logo shadow* props)."}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "(Optional / non-blocking) Migrate shadow*/elevation on the Vault logo to a single `boxShadow` (or platform-gated style) to silence the RN-Web deprecation warning. Native iOS/Android still needs shadow* props, so use Platform.select or the new unified boxShadow shorthand.",
+    "(Known — main-agent already flagged) On RN-Web, Playwright `click()` on the Text child of a Pressable does not always trigger onPress for the trader-1/trader-2/etc onboarding CONTINUE/SKIP buttons. `intent-*` cards on the intent screen ARE tappable, and every Pressable on the Vault itself is tappable. Not a runtime bug in the new Vault design; call out only if automated onboarding smoke coverage is required — in that case add explicit `onPress`-friendly wrappers or bump Pressable hitSlop / add `role='button'` to the outermost Pressable so Playwright's text-based clicks land on the pressable node."
+  ],
+  "critical_code_review_comments": [
+    "index.tsx is ~1240 lines. Consider splitting the Vault into subcomponents (StatusHero, StatsRow, TrialBanner, DayPassBanner, QuickLockGrid, FeaturesCard, ExtendPassModal) — long-term maintainability. Not blocking this change."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a (skipped per request)", "frontend": "100% (14/14 testIDs present, 6/6 nav routes correct, 0 red-screen, 0 console errors)"},
+  "seed_data_creation": "Set localStorage keys `ironlock.onboarding.v2` (completed:true, dismissedPaywall:true, intent:'both') and `ironlock.trial_paywall_acknowledged`:'1' before navigating to /(tabs) to bypass onboarding — no persistent server-side seed data was created.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Onboarding cannot be walked entirely via Playwright text-clicks on RN-Web (CONTINUE/SKIP on trader-* screens do not advance when the Text descendant is clicked). Fastest reliable path to reach the Vault: seed AsyncStorage-backed localStorage key `ironlock.onboarding.v2` = {completed:true,dismissedPaywall:true,intent:'both',...defaults} and `ironlock.trial_paywall_acknowledged`='1', then navigate to http://localhost:3000/(tabs). All Vault testIDs are stable: premium-badge, dashboard-status-card, dashboard-status-label, total-time-saved-metric, header-settings-button, quick-lock-button-{3600,14400,86400,604800}, custom-lock-button, open-blocklist, open-whitelist, preview-lock-screen, market-lock-button.",
+  "rca_of_issue": "N/A — this was a redesign verification, no bug to root-cause. The redesigned Vault renders correctly and every navigation button works. Only observation is a `shadow*` RN-Web deprecation warning, which is cosmetic."
+}

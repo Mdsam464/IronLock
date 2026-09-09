@@ -10,12 +10,33 @@ import {
   Alert,
   Modal,
   Image,
-  Platform,
 } from "react-native";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
+import {
+  ShieldCheck,
+  Unlock,
+  MoreHorizontal,
+  Clock3,
+  CalendarDays,
+  Rocket,
+  Hourglass,
+  Target,
+  AlertCircle,
+  Accessibility,
+  Smartphone,
+  Layers,
+  BatteryCharging,
+  ChevronRight,
+  TrendingUp,
+  Ban,
+  CheckCircle2,
+  Eye,
+  Zap,
+  Diamond,
+  Flame,
+  Lock,
+} from "lucide-react-native";
 
 import { colors, space, radii } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
@@ -28,25 +49,33 @@ import { analytics } from "@/src/lib/analytics";
 import { loadOnboarding, type UserIntent } from "@/src/lib/onboarding-store";
 import { buyDayPass, type DayPassTier } from "@/src/lib/day-pass";
 
+// ---- Reference palette (extracted from user-supplied design code) ----
+const BLUE = "#287BEF";
+const DARK = "#0F1D38";
+const TEXT = "#43526A";
+const MUTED = "#8292AA";
+const BG = "#F8FAFD";
+const CARD = "#FFFFFF";
+const BORDER = "#DFE6F0";
+const GREEN = "#16C76A";
+const RED = "#F0444F";
+const PURPLE = "#7357E8";
+
 // ---- Preset "Quick Nuclear Lock" tiles ----
 // Each tile carries its icon + tint so the 2x2 grid stays scannable at a
 // glance. Tapping any preset prefills /lock-setup with that duration so
 // the user still gets one confirmation tap before we ship them into the
-// blackout screen (matches the "prefill for one more tap" spec).
-// Icon tints match the reference screenshots exactly:
-//   • Clock (time) = brand blue #227BFE
-//   • Calendar 1 Day = same blue
-//   • Calendar 7 Days = purple #7C3AED
+// blackout screen.
 const QUICK_LOCKS: {
   label: string;
   seconds: number;
-  icon: keyof typeof Ionicons.glyphMap;
+  Icon: typeof Clock3;
   tint: string;
 }[] = [
-  { label: "1 Hour",  seconds: 3600,   icon: "time-outline",     tint: "#227BFE" },
-  { label: "4 Hours", seconds: 14400,  icon: "time-outline",     tint: "#227BFE" },
-  { label: "1 Day",   seconds: 86400,  icon: "calendar-outline", tint: "#227BFE" },
-  { label: "7 Days",  seconds: 604800, icon: "calendar-outline", tint: "#7C3AED" },
+  { label: "1 Hour", seconds: 3600, Icon: Clock3, tint: BLUE },
+  { label: "4 Hours", seconds: 14400, Icon: Clock3, tint: BLUE },
+  { label: "1 Day", seconds: 86400, Icon: CalendarDays, tint: BLUE },
+  { label: "7 Days", seconds: 604800, Icon: CalendarDays, tint: PURPLE },
 ];
 
 export default function Dashboard() {
@@ -206,117 +235,101 @@ export default function Dashboard() {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.root}>
-        <ActivityIndicator color={colors.brand} style={{ marginTop: 80 }} />
-      </SafeAreaView>
+      <View style={[styles.root, { paddingTop: insets.top }]}>
+        <ActivityIndicator color={BLUE} style={{ marginTop: 80 }} />
+      </View>
     );
   }
 
   // Trader mode drives the Market-Hours CTA (traders always see the
-  // gradient card; other intents see it as a plain feature link).
+  // solid-blue card; other intents see the plain grey link variant).
   const traderMode = intent === "trading" || intent === "both";
 
   return (
     <View style={styles.root}>
-      {/* ================== DARK BLUE HEADER ==================
-          Sticky-ish top band. Includes brand mark on the left, PRO
-          pill + kebab on the right. Uses SafeAreaView-style padding
-          so the status bar plays nicely on notched devices. */}
-      <View style={[styles.header, { paddingTop: insets.top + 14 }]}>
-        <View style={styles.headerLeft}>
-          <View style={styles.shieldWrap}>
-            <Ionicons name="shield-checkmark" size={26} color="#FFFFFF" />
-          </View>
-          <View>
-            <Text style={styles.brand}>IRONLOCK</Text>
-            <Text style={styles.subtitle}>The Vault Is Open</Text>
-          </View>
-        </View>
-        <View style={styles.headerRight}>
-          <View style={styles.proPill} testID="premium-badge">
-            <Ionicons name="diamond" size={12} color="#FFFFFF" />
-            <Text style={styles.proPillText}>
-              {premium?.tier === "lifetime" ? "LIFETIME" : "PRO"}
-            </Text>
-          </View>
-          <Pressable
-            hitSlop={12}
-            onPress={() => router.push("/settings" as any)}
-            testID="header-settings-button"
-            style={styles.kebabWrap}
-          >
-            <Ionicons name="ellipsis-horizontal" size={22} color="#FFFFFF" />
-          </Pressable>
-        </View>
-      </View>
-
       <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + space.xxl }]}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 40 },
+        ]}
         refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={colors.brand}
-          />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={BLUE} />
         }
       >
-        {/* ================== STATUS HERO CARD (green when unlocked) ==================
-            The green tint communicates "safe/idle" at a glance. If a lock
-            is active the user is auto-routed to /lock-active before this
-            renders (see load() above) — so this card always renders in
-            the unlocked state on the Vault tab. */}
-        <View style={styles.statusCard} testID="dashboard-status-card">
-          <View style={styles.statusIconWrap}>
-            <Ionicons name="lock-open" size={44} color="#FFFFFF" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <View style={styles.statusPill}>
-              <Text style={styles.statusPillText}>UNLOCKED</Text>
+        {/* ================== HEADER ==================
+            Brand mark on the left, PRO pill + kebab on the right. */}
+        <View style={styles.header}>
+          <View style={styles.brandContainer}>
+            <View style={styles.logo}>
+              <ShieldCheck size={29} color="#FFFFFF" strokeWidth={2.5} />
             </View>
-            <Text style={styles.statusBig} testID="dashboard-status-label">No active lock.</Text>
-            <Text style={styles.statusSub}>Your discipline is yours to choose.</Text>
-            <View style={styles.statusFooter}>
-              <Ionicons name="ellipse" size={9} color="#12C772" />
-              <Text style={styles.statusFooterText}>All systems calm</Text>
+            <View>
+              <Text style={styles.brand}>IRONLOCK</Text>
+              <Text style={styles.headerSubtitle}>The Vault Is Open</Text>
+            </View>
+          </View>
+          <View style={styles.headerActions}>
+            <View style={styles.proButton} testID="premium-badge">
+              <Diamond size={15} color={BLUE} />
+              <Text style={styles.proText}>
+                {premium?.tier === "lifetime" ? "LIFETIME" : "PRO"}
+              </Text>
+            </View>
+            <Pressable
+              hitSlop={12}
+              onPress={() => router.push("/settings" as any)}
+              testID="header-settings-button"
+            >
+              <MoreHorizontal size={26} color={TEXT} />
+            </Pressable>
+          </View>
+        </View>
+
+        {/* ================== STATUS HERO CARD ================== */}
+        <View style={styles.statusCard} testID="dashboard-status-card">
+          <View style={styles.statusGlow} />
+          <View style={styles.statusIcon}>
+            <View style={styles.statusIconInner}>
+              <Unlock size={34} color="#FFFFFF" strokeWidth={2.5} />
+            </View>
+          </View>
+          <View style={styles.statusContent}>
+            <View style={styles.unlockedBadge}>
+              <View style={styles.greenDot} />
+              <Text style={styles.unlockedText}>UNLOCKED</Text>
+            </View>
+            <Text style={styles.statusTitle} testID="dashboard-status-label">No active lock.</Text>
+            <Text style={styles.statusDescription}>Your discipline is yours to choose.</Text>
+            <View style={styles.systemStatus}>
+              <View style={styles.systemDot} />
+              <Text style={styles.systemText}>All systems calm</Text>
             </View>
           </View>
         </View>
 
-        {/* ================== STATS ROW ==================
-            FOCUS TIME SAVED + LONGEST side-by-side. Icons on top-left in
-            round tinted circles; big monospace numbers below. */}
+        {/* ================== STATS ROW ================== */}
         <View style={styles.statsRow}>
           <View style={styles.statCard} testID="total-time-saved-metric">
-            <View style={[styles.statIconHalo, { backgroundColor: "#DCE9FF" }]}>
-              <View style={[styles.statIconWrap, { backgroundColor: "#227BFE" }]}>
-                <Ionicons name="time-outline" size={20} color="#FFFFFF" />
-              </View>
+            <View style={[styles.statIcon, { backgroundColor: BLUE }]}>
+              <Clock3 size={22} color="#FFFFFF" />
             </View>
-            <Text style={styles.statLabel}>FOCUS TIME SAVED</Text>
-            <Text style={styles.statBig}>
-              {formatFocusTime(stats?.total_focus_seconds || 0)}
-            </Text>
-            <Text style={styles.statCaption}>
+            <Text style={styles.statTitle}>FOCUS TIME SAVED</Text>
+            <Text style={styles.statValue}>{formatFocusTime(stats?.total_focus_seconds || 0)}</Text>
+            <Text style={styles.statSubtitle}>
               {stats?.sessions_completed || 0} sessions completed
             </Text>
           </View>
           <View style={styles.statCard}>
-            <View style={[styles.statIconHalo, { backgroundColor: "#EADEFF" }]}>
-              <View style={[styles.statIconWrap, { backgroundColor: "#8B5CF6" }]}>
-                <Ionicons name="calendar-outline" size={20} color="#FFFFFF" />
-              </View>
+            <View style={[styles.statIcon, { backgroundColor: PURPLE }]}>
+              <CalendarDays size={22} color="#FFFFFF" />
             </View>
-            <Text style={styles.statLabel}>LONGEST</Text>
-            <Text style={styles.statBig}>
-              {formatDuration(stats?.longest_session_seconds || 0)}
-            </Text>
+            <Text style={styles.statTitle}>LONGEST</Text>
+            <Text style={styles.statValue}>{formatDuration(stats?.longest_session_seconds || 0)}</Text>
           </View>
         </View>
 
-        {/* ================== TRIAL COUNTDOWN BANNER (blue gradient) ==================
-            Only while the 30-day trial is active. Renders a live "N days ·
-            Hh · Mm left" and an Upgrade pill. Warn variant fires under
-            24h remaining. */}
+        {/* ================== TRIAL COUNTDOWN BANNER ================== */}
         {premium?.is_trial && (() => {
           const endStr = premium.trial_ends_at || premium.current_period_end;
           const endMs = endStr ? Date.parse(endStr) : NaN;
@@ -336,43 +349,38 @@ export default function Dashboard() {
             ? Math.max(1, Math.round((endMs - startMs) / (24 * 60 * 60 * 1000)))
             : 30;
           return (
-            <LinearGradient
-              colors={runningLow ? ["#F87171", "#DC2626"] : ["#5AAAFE", "#227BFE"]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.trialCard}
+            <View
+              style={[styles.trialCard, runningLow && { backgroundColor: RED }]}
               testID="free-trial-chip"
             >
-              <View style={styles.trialIconWrap}>
-                <Ionicons
-                  name={runningLow ? "hourglass-outline" : "rocket-outline"}
-                  size={24}
-                  color="#FFFFFF"
-                />
+              <View style={styles.trialIcon}>
+                {runningLow ? (
+                  <Hourglass size={27} color="#FFFFFF" strokeWidth={2} />
+                ) : (
+                  <Rocket size={27} color="#FFFFFF" strokeWidth={2} />
+                )}
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.trialLabel}>
+              <View style={styles.trialContent}>
+                <Text style={styles.trialTitle}>
                   {runningLow ? "TRIAL ENDING SOON" : `${trialLenDays}-DAY FREE TRIAL`}
                 </Text>
-                <Text style={styles.trialRemaining} testID="trial-remaining">
+                <Text style={styles.trialTime} testID="trial-remaining">
                   {chunks.join(" · ")} left
                 </Text>
               </View>
               <Pressable
                 onPress={() => router.push("/paywall" as any)}
-                style={styles.trialUpgradeBtn}
+                style={styles.upgradeButton}
                 testID="trial-upgrade"
               >
-                <Text style={styles.trialUpgradeText}>Upgrade</Text>
-                <Ionicons name="arrow-forward" size={14} color={colors.brand} />
+                <Text style={styles.upgradeText}>Upgrade</Text>
+                <ChevronRight size={17} color={BLUE} />
               </Pressable>
-            </LinearGradient>
+            </View>
           );
         })()}
 
-        {/* ================== DAY-PASS COUNTDOWN ==================
-            Same visual language as trial banner. Only for active
-            day-pass tiers. */}
+        {/* ================== DAY-PASS COUNTDOWN ================== */}
         {(() => {
           const tier = premium?.tier;
           const cpe = premium?.current_period_end;
@@ -392,54 +400,45 @@ export default function Dashboard() {
           const passLabel = tier === "day1" ? "1-DAY PASS" : tier === "day3" ? "3-DAY PASS" : "7-DAY PASS";
           const runningLow = remainMs < 24 * 60 * 60 * 1000;
           return (
-            <LinearGradient
-              colors={runningLow ? ["#F87171", "#DC2626"] : ["#5AAAFE", "#227BFE"]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.trialCard}
+            <View
+              style={[styles.trialCard, runningLow && { backgroundColor: RED }]}
               testID="day-pass-countdown"
             >
-              <View style={styles.trialIconWrap}>
-                <Ionicons name={runningLow ? "hourglass-outline" : "flash-outline"} size={24} color="#FFFFFF" />
+              <View style={styles.trialIcon}>
+                {runningLow ? (
+                  <Hourglass size={27} color="#FFFFFF" strokeWidth={2} />
+                ) : (
+                  <Zap size={27} color="#FFFFFF" strokeWidth={2} />
+                )}
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.trialLabel}>{passLabel}</Text>
-                <Text style={styles.trialRemaining} testID="day-pass-remaining">
+              <View style={styles.trialContent}>
+                <Text style={styles.trialTitle}>{passLabel}</Text>
+                <Text style={styles.trialTime} testID="day-pass-remaining">
                   {chunks.join(" · ")} left
                 </Text>
               </View>
-              <Pressable
-                onPress={openExtend}
-                style={styles.trialUpgradeBtn}
-                testID="day-pass-extend"
-              >
-                <Text style={styles.trialUpgradeText}>Extend</Text>
-                <Ionicons name="arrow-forward" size={14} color={colors.brand} />
+              <Pressable onPress={openExtend} style={styles.upgradeButton} testID="day-pass-extend">
+                <Text style={styles.upgradeText}>Extend</Text>
+                <ChevronRight size={17} color={BLUE} />
               </Pressable>
-            </LinearGradient>
+            </View>
           );
         })()}
 
-        {/* ================== QUOTE CARD ==================
-            Motivational quote in a soft-blue tinted card with a target
-            icon accent bar. Hidden if the backend returned no quote. */}
+        {/* ================== QUOTE CARD ================== */}
         {!!quote && (
           <View style={styles.quoteCard} testID="dashboard-quote">
-            <View style={styles.quoteAccent} />
-            <View style={styles.quoteIconWrap}>
-              <Ionicons name="locate-outline" size={16} color={colors.brand} />
-            </View>
+            <View style={styles.quoteLine} />
+            <Target size={24} color={BLUE} style={styles.quoteIcon} />
             <Text style={styles.quoteText}>{quote}</Text>
           </View>
         )}
 
-        {/* ================== STREAK CARD (kept, styled) ==================
-            Positive-reinforcement chip. Only appears after the user has
-            at least one clean session this week. */}
+        {/* ================== STREAK CARD ================== */}
         {streak && streak.clean_sessions_week > 0 && (
           <View style={styles.streakCard} testID="trading-streak-widget">
             <View style={styles.streakIconWrap}>
-              <Ionicons name="flame" size={20} color={colors.brand} />
+              <Flame size={20} color="#F59E0B" />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.streakBig} testID="streak-headline">
@@ -457,30 +456,27 @@ export default function Dashboard() {
           </View>
         )}
 
-        {/* ================== PERMISSIONS NEEDED (only if missing) ==================
-            Red-tinted card. Each row: icon-in-circle + label + hint text
-            + Fix → link. Tapping a row opens the corresponding Settings
-            page and re-checks after 2.5s. */}
+        {/* ================== PERMISSIONS NEEDED ================== */}
         {NATIVE_AVAILABLE && perms && (() => {
           const items: {
             key: keyof typeof perms;
             label: string;
             hint: string;
-            icon: keyof typeof Ionicons.glyphMap;
+            Icon: typeof Accessibility;
             fix: () => void;
           }[] = [
             {
               key: "accessibility",
               label: "Accessibility Service",
               hint: "Installed apps > IronLock > Toggle ON",
-              icon: "accessibility",
+              Icon: Accessibility,
               fix: () => native.openAccessibilitySettings(),
             },
             {
               key: "deviceAdmin",
               label: "Device Administrator",
               hint: "Enable device administrator",
-              icon: "phone-portrait-outline",
+              Icon: Smartphone,
               fix: async () => {
                 try { await native.requestDeviceAdmin(); } catch {}
                 setTimeout(() => {
@@ -501,72 +497,75 @@ export default function Dashboard() {
               key: "overlay",
               label: "Display Over Other Apps",
               hint: "Allow draw over other apps",
-              icon: "phone-portrait-outline",
+              Icon: Layers,
               fix: () => native.requestOverlayPermission(),
             },
             {
               key: "battery",
               label: "Battery Optimization Off",
               hint: "Keep it off for stable blocking",
-              icon: "battery-half-outline",
+              Icon: BatteryCharging,
               fix: () => native.requestBatteryOptimizationExemption(),
             },
           ];
           const missing = items.filter((i) => !perms[i.key]);
           if (missing.length === 0) return null;
           return (
-            <View style={styles.permCard} testID="permission-status-card">
-              <View style={styles.permHeaderRow}>
-                <View style={styles.permBangWrap}>
-                  <Ionicons name="alert-circle" size={18} color="#FFFFFF" />
+            <View style={styles.permissionsCard} testID="permission-status-card">
+              <View style={styles.permissionsHeader}>
+                <View style={styles.alertIcon}>
+                  <AlertCircle size={22} color="#FFFFFF" />
                 </View>
-                <Text style={styles.permTitle}>PERMISSIONS NEEDED</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.permissionsTitle}>PERMISSIONS NEEDED</Text>
+                  <Text style={styles.permissionsDescription}>
+                    Tap each missing item below to grant. The lock works best with all 4.
+                  </Text>
+                </View>
               </View>
-              <Text style={styles.permSubtitle}>
-                Tap each missing item below to grant. The lock works best with all 4.
-              </Text>
-              {missing.map((it) => (
-                <Pressable
-                  key={it.key}
-                  style={styles.permRow}
-                  onPress={async () => {
-                    try { await it.fix(); } catch {}
-                    setTimeout(checkPerms, 2500);
-                  }}
-                  testID={`perm-row-${it.key}`}
-                >
-                  <View style={styles.permIconWrap}>
-                    <Ionicons name={it.icon} size={18} color="#FFFFFF" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.permLabel}>{it.label}</Text>
-                    <Text style={styles.permHint} testID={`perm-hint-${it.key}`}>{it.hint}</Text>
-                  </View>
-                  <View style={styles.permFixWrap}>
-                    <Text style={styles.permFix}>Fix</Text>
-                    <Ionicons name="arrow-forward" size={13} color={colors.brand} />
-                  </View>
-                </Pressable>
-              ))}
+              <View style={styles.permissionList}>
+                {missing.map((it, idx) => (
+                  <Pressable
+                    key={it.key}
+                    style={[styles.permissionRow, idx === missing.length - 1 && styles.permissionRowLast]}
+                    onPress={async () => {
+                      try { await it.fix(); } catch {}
+                      setTimeout(checkPerms, 2500);
+                    }}
+                    testID={`perm-row-${it.key}`}
+                  >
+                    <View style={styles.permissionIcon}>
+                      <it.Icon size={21} color={BLUE} />
+                    </View>
+                    <View style={styles.permissionText}>
+                      <Text style={styles.permissionTitle}>{it.label}</Text>
+                      <Text style={styles.permissionSubtitle} testID={`perm-hint-${it.key}`}>{it.hint}</Text>
+                    </View>
+                    <Text style={styles.fixText}>Fix</Text>
+                    <ChevronRight size={19} color={BLUE} />
+                  </Pressable>
+                ))}
+              </View>
             </View>
           );
         })()}
 
-        {/* ================== QUICK NUCLEAR LOCK CARD ==================
-            White card. Lightning icon header, subtitle, then 2x2 grid of
-            preset tiles (1H / 4H / 1D / 7D). Tapping a preset prefills
-            /lock-setup with that duration for one confirmation tap. */}
+        {/* ================== QUICK NUCLEAR LOCK ================== */}
         <View style={styles.section}>
-          <View style={styles.sectionHeaderRow}>
-            <Ionicons name="flash" size={20} color={colors.brand} />
-            <Text style={styles.sectionHeader}>QUICK NUCLEAR LOCK</Text>
+          <View style={styles.sectionHeader}>
+            <View style={styles.sectionIcon}>
+              <Zap size={22} color={BLUE} fill={BLUE} />
+            </View>
+            <View>
+              <Text style={styles.sectionTitle}>QUICK NUCLEAR LOCK</Text>
+              <Text style={styles.sectionSubtitle}>Lock everything. Stay focused.</Text>
+            </View>
           </View>
-          <Text style={styles.sectionSub}>Lock everything. Stay focused.</Text>
-          <View style={styles.quickGrid}>
+          <View style={styles.lockGrid}>
             {QUICK_LOCKS.map((q) => (
               <Pressable
                 key={q.label}
-                style={({ pressed }) => [styles.quickTile, pressed && { opacity: 0.9 }]}
+                style={({ pressed }) => [styles.lockOption, pressed && styles.pressed]}
                 onPress={() =>
                   router.push({
                     pathname: "/lock-setup" as any,
@@ -575,22 +574,17 @@ export default function Dashboard() {
                 }
                 testID={`quick-lock-button-${q.seconds}`}
               >
-                <Ionicons name={q.icon} size={24} color={q.tint} style={styles.quickIcon} />
-                <Ionicons
-                  name="lock-closed"
-                  size={15}
-                  color="#94A3B8"
-                  style={styles.quickLockAdorn}
-                />
-                <Text style={styles.quickLabel}>{q.label}</Text>
+                <View style={styles.lockOptionIcon}>
+                  <q.Icon size={22} color={q.tint} />
+                </View>
+                <Text style={styles.lockOptionText}>{q.label}</Text>
+                <Lock size={19} color={TEXT} strokeWidth={2.5} style={styles.lockOptionAdorn} />
               </Pressable>
             ))}
           </View>
         </View>
 
-        {/* ================== SEAL FOR MARKET HOURS (traders only) ==================
-            Blue gradient CTA. For non-trader intents we render the plain
-            grey link variant lower in the flow. */}
+        {/* ================== SEAL FOR MARKET HOURS (traders) ================== */}
         {traderMode && (
           <Pressable
             onPress={() => {
@@ -598,103 +592,86 @@ export default function Dashboard() {
               router.push("/market-lock" as any);
             }}
             testID="market-lock-button"
-            style={({ pressed }) => [pressed && { opacity: 0.94 }]}
+            style={({ pressed }) => [styles.marketCard, pressed && styles.pressed]}
           >
-            <LinearGradient
-              colors={["#50A2FC", "#227BFE"]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.marketCard}
-            >
-              <View style={styles.marketIconWrap}>
-                <Ionicons name="time-outline" size={30} color="#FFFFFF" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.marketTitle}>SEAL FOR MARKET HOURS</Text>
-                <Text style={styles.marketSub}>One tap · lock all brokers until close</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={22} color="#FFFFFF" />
-            </LinearGradient>
+            <View style={styles.marketIcon}>
+              <TrendingUp size={29} color="#FFFFFF" />
+            </View>
+            <View style={styles.marketContent}>
+              <Text style={styles.marketTitle}>SEAL FOR MARKET HOURS</Text>
+              <Text style={styles.marketSubtitle}>One tap · lock all brokers until close</Text>
+            </View>
+            <ChevronRight size={28} color="#FFFFFF" />
           </Pressable>
         )}
 
-        {/* ================== CUSTOM LOCK CTA (big blue gradient pill) ================== */}
+        {/* ================== CUSTOM LOCK CTA ================== */}
         <Pressable
           onPress={() => router.push("/lock-setup" as any)}
           testID="custom-lock-button"
-          style={({ pressed }) => [pressed && { opacity: 0.94 }]}
+          style={({ pressed }) => [styles.customLockButton, pressed && styles.pressed]}
         >
-          <LinearGradient
-            colors={["#227BFE", "#1C6EEF"]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.customLockBtn}
-          >
-            <Ionicons name="lock-closed" size={20} color="#FFFFFF" />
-            <Text style={styles.customLockText}>CUSTOM LOCK</Text>
-            <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
-          </LinearGradient>
+          <Lock size={20} color="#FFFFFF" />
+          <Text style={styles.customLockText}>CUSTOM LOCK</Text>
+          <ChevronRight size={23} color="#FFFFFF" />
         </Pressable>
 
-        {/* ================== FEATURES CARD ==================
-            White card containing 3 tap-through rows: Blocklist, Whitelist,
-            and Preview. Replaces the old horizontal manager row so users
-            get a clearer information hierarchy + description per row. */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeaderRow}>
-            <Ionicons name="grid" size={18} color={colors.brand} />
-            <Text style={styles.sectionHeader}>FEATURES</Text>
+        {/* ================== FEATURES CARD ================== */}
+        <View style={styles.featuresCard}>
+          <View style={styles.featuresHeader}>
+            <View style={styles.featuresHeaderIcon}>
+              <View style={styles.gridDot} />
+              <View style={styles.gridDot} />
+              <View style={styles.gridDot} />
+              <View style={styles.gridDot} />
+            </View>
+            <Text style={styles.featuresTitle}>FEATURES</Text>
           </View>
-          <View style={styles.featureList}>
-            <Pressable
-              style={({ pressed }) => [styles.featureRow, pressed && { opacity: 0.92 }]}
-              onPress={() => router.push("/blocklist" as any)}
-              testID="open-blocklist"
-            >
-              <View style={[styles.featureIconWrap, { backgroundColor: "#FCDFE3" }]}>
-                <Ionicons name="ban" size={26} color="#E75765" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.featureTitle}>Blocklist</Text>
-                <Text style={styles.featureHint}>Manage apps and websites to block.</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color="#B0BAC7" />
-            </Pressable>
-            <Pressable
-              style={({ pressed }) => [styles.featureRow, pressed && { opacity: 0.92 }]}
-              onPress={() => router.push("/whitelist" as any)}
-              testID="open-whitelist"
-            >
-              <View style={[styles.featureIconWrap, { backgroundColor: "#1CBC63" }]}>
-                <Ionicons name="checkmark" size={26} color="#FFFFFF" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.featureTitle}>Whitelist</Text>
-                <Text style={styles.featureHint}>Allow only what you need.</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color="#B0BAC7" />
-            </Pressable>
-            <Pressable
-              style={({ pressed }) => [styles.featureRow, pressed && { opacity: 0.92 }]}
-              onPress={() => router.push("/lock-preview" as any)}
-              testID="preview-lock-screen"
-            >
-              <View style={[styles.featureIconWrap, { backgroundColor: "#F3ECFF" }]}>
-                <Ionicons name="eye" size={24} color="#7C3AED" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.featureTitle}>Preview</Text>
-                <Text style={styles.featureHint}>See what gets blocked before you lock.</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color="#B0BAC7" />
-            </Pressable>
-          </View>
+          <Pressable
+            style={({ pressed }) => [styles.featureRow, pressed && styles.pressed]}
+            onPress={() => router.push("/blocklist" as any)}
+            testID="open-blocklist"
+          >
+            <View style={[styles.featureIcon, { backgroundColor: "#FFE5E7" }]}>
+              <Ban size={22} color={RED} />
+            </View>
+            <View style={styles.featureText}>
+              <Text style={styles.featureTitle}>Blocklist</Text>
+              <Text style={styles.featureSubtitle}>Manage apps and websites to block.</Text>
+            </View>
+            <ChevronRight size={21} color="#6B7C94" />
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.featureRow, pressed && styles.pressed]}
+            onPress={() => router.push("/whitelist" as any)}
+            testID="open-whitelist"
+          >
+            <View style={[styles.featureIcon, { backgroundColor: "#DDF9EA" }]}>
+              <CheckCircle2 size={22} color={GREEN} />
+            </View>
+            <View style={styles.featureText}>
+              <Text style={styles.featureTitle}>Whitelist</Text>
+              <Text style={styles.featureSubtitle}>Allow only what you need.</Text>
+            </View>
+            <ChevronRight size={21} color="#6B7C94" />
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.featureRow, pressed && styles.pressed]}
+            onPress={() => router.push("/lock-preview" as any)}
+            testID="preview-lock-screen"
+          >
+            <View style={[styles.featureIcon, { backgroundColor: "#EAE5FF" }]}>
+              <Eye size={22} color={PURPLE} />
+            </View>
+            <View style={styles.featureText}>
+              <Text style={styles.featureTitle}>Preview</Text>
+              <Text style={styles.featureSubtitle}>See what gets blocked before you lock.</Text>
+            </View>
+            <ChevronRight size={21} color="#6B7C94" />
+          </Pressable>
         </View>
 
-        {/* ================== NON-TRADER MARKET-HOURS LINK ==================
-            Users with productivity-only intent still get access to the
-            market-hours lock, just not front-and-center. Small link row
-            keeps the surface discoverable without hijacking the screen. */}
+        {/* ================== NON-TRADER MARKET-HOURS LINK ================== */}
         {!traderMode && (
           <Pressable
             onPress={() => {
@@ -704,24 +681,20 @@ export default function Dashboard() {
             style={styles.plainLinkRow}
             testID="market-lock-button-plain"
           >
-            <Ionicons name="trending-up-outline" size={20} color={colors.brand} />
+            <TrendingUp size={20} color={BLUE} />
             <Text style={styles.plainLinkText}>Lock during market hours (9:30 – 4)</Text>
-            <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+            <ChevronRight size={16} color={MUTED} />
           </Pressable>
         )}
 
-        {/* ================== JIT WATCH-AD CARD (free-tier only) ==================
-            Keeps the AdMob rewarded-ad surface exactly as before. Hidden
-            for premium + trial users so ads never show for paying users. */}
+        {/* ================== JIT WATCH-AD CARD (free-tier only) ================== */}
         {deviceId && !premium?.active && (
           <SilentBoundary label="WatchAdCard">
             <WatchAdCard deviceId={deviceId} isPremium={false} />
           </SilentBoundary>
         )}
 
-        {/* ================== MOUNTAIN FOOTER ==================
-            AI-generated mountain art + "Small steps. Big focus." tagline.
-            Bottom-anchored motivational nudge. */}
+        {/* ================== MOUNTAIN FOOTER ================== */}
         <View style={styles.mountainFooter}>
           <Image
             source={require("@/assets/images/vault-mountain.png")}
@@ -745,7 +718,7 @@ export default function Dashboard() {
         )}
       </ScrollView>
 
-      {/* Extend-Pass modal — unchanged bottom-sheet with the 3 day-pass SKUs. */}
+      {/* Extend-Pass modal — bottom-sheet with the 3 day-pass SKUs. */}
       <Modal
         visible={extendOpen}
         transparent
@@ -761,7 +734,7 @@ export default function Dashboard() {
             </Text>
             {dayPassPricing == null ? (
               <View style={styles.extendLoading}>
-                <ActivityIndicator color={colors.brand} />
+                <ActivityIndicator color={BLUE} />
                 <Text style={styles.extendLoadingText}>Loading prices…</Text>
               </View>
             ) : (
@@ -787,9 +760,7 @@ export default function Dashboard() {
                             {dp.duration_days === 1 ? "DAY" : "DAYS"}
                           </Text>
                         </Text>
-                        <Text style={styles.extendRowSub}>
-                          Adds on top of your current pass
-                        </Text>
+                        <Text style={styles.extendRowSub}>Adds on top of your current pass</Text>
                       </View>
                       <View style={styles.extendRowRight}>
                         <Text style={styles.extendRowPrice}>{dp.amount_display}</Text>
@@ -822,398 +793,401 @@ export default function Dashboard() {
 }
 
 // =====================================================================
-// STYLES
-// The redesign brief: sleek fintech, premium & minimal, matching the
-// user-supplied screenshots exactly. Every card is white with soft
-// shadow, generous padding, and rounded corners. Colour accents are
-// pulled from the theme where possible so light/dark auto-swap works.
+// STYLES — mapped 1:1 from the user-supplied reference design code.
 // =====================================================================
-const HEADER_BG = "#0F295D"; // exact navy from reference (Ironlock Vault 1.png)
-const HEADER_BG_LIGHT = "#0F5DE3"; // PRO pill background from reference
-
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#FAFCFE" }, // reference screen bg
-  scroll: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.xxl },
+  root: { flex: 1, backgroundColor: BG },
+  scroll: { paddingHorizontal: 18 },
 
-  // ---- Dark navy header band ----
+  // ---- Header ----
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: space.lg,
-    paddingBottom: 22,
-    backgroundColor: HEADER_BG,
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
-    ...Platform.select({
-      ios: { shadowColor: "#0F295D", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.25, shadowRadius: 8 },
-      android: { elevation: 4 },
-    }),
+    marginBottom: 22,
   },
-  headerLeft: { flexDirection: "row", alignItems: "center", gap: 14 },
-  shieldWrap: {
+  brandContainer: { flexDirection: "row", alignItems: "center", flex: 1 },
+  logo: {
     width: 52,
     height: 52,
-    borderRadius: 14,
-    backgroundColor: "#328CFD", // bright blue shield tint from reference
+    borderRadius: 17,
+    backgroundColor: BLUE,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 11,
+    shadowColor: BLUE,
+    shadowOpacity: 0.25,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 5,
+  },
+  brand: { fontSize: 21, fontWeight: "900", letterSpacing: 2, color: DARK },
+  headerSubtitle: { fontSize: 13, color: TEXT, marginTop: 3, letterSpacing: 0.1 },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 10 },
+  proButton: {
+    height: 35,
+    paddingHorizontal: 12,
+    borderWidth: 1.5,
+    borderColor: "#9BC3FF",
+    borderRadius: 18,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  proText: { color: BLUE, fontSize: 13, fontWeight: "800", letterSpacing: 1 },
+
+  // ---- Status hero card ----
+  statusCard: {
+    backgroundColor: "#F3FFFA",
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: "#CDEFE0",
+    padding: 22,
+    flexDirection: "row",
+    overflow: "hidden",
+    minHeight: 190,
+  },
+  statusGlow: {
+    position: "absolute",
+    width: 130,
+    height: 130,
+    borderRadius: 65,
+    right: -40,
+    top: -45,
+    backgroundColor: "#D9F7E9",
+  },
+  statusIcon: {
+    width: 70,
+    height: 70,
+    borderRadius: 35,
+    backgroundColor: "#D5F8E7",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 18,
+  },
+  statusIconInner: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: GREEN,
     alignItems: "center",
     justifyContent: "center",
   },
-  brand: { color: "#FFFFFF", fontWeight: "800", fontSize: 26, letterSpacing: 1.5 },
-  subtitle: { color: "rgba(255,255,255,0.78)", fontSize: 13, marginTop: 2 },
-  headerRight: { flexDirection: "row", alignItems: "center", gap: 12 },
-  proPill: {
+  statusContent: { flex: 1 },
+  unlockedBadge: {
+    alignSelf: "flex-start",
+    backgroundColor: "#CCF6E0",
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 12,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: HEADER_BG_LIGHT,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: radii.pill,
   },
-  proPillText: { color: "#FFFFFF", fontSize: 11, fontWeight: "800", letterSpacing: 1.5 },
-  kebabWrap: { padding: 4 },
-
-  // ---- Status hero card (mint green tint) ----
-  statusCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 18,
-    backgroundColor: "#E9FBF3", // soft mint from reference
-    padding: 18,
-    borderRadius: 22,
-    marginTop: space.lg,
-    marginBottom: space.md,
-    borderWidth: 1,
-    borderColor: "rgba(18,199,114,0.18)",
-  },
-  statusIconWrap: {
-    width: 92,
-    height: 92,
-    borderRadius: 999,
-    backgroundColor: "#12C772", // vivid green from reference
-    alignItems: "center",
-    justifyContent: "center",
-    ...Platform.select({
-      ios: { shadowColor: "#12C772", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.30, shadowRadius: 10 },
-      android: { elevation: 3 },
-    }),
-  },
-  statusPill: {
-    alignSelf: "flex-start",
-    backgroundColor: "#B5F7E4", // exact reference tone
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: radii.pill,
-    marginBottom: 8,
-  },
-  statusPillText: { color: "#0F7B44", fontSize: 11, fontWeight: "800", letterSpacing: 1.2 },
-  statusBig: { fontSize: 26, fontWeight: "800", color: "#0F295D", letterSpacing: -0.5 },
-  statusSub: { color: "#5A6B85", fontSize: 14, marginTop: 4, lineHeight: 20 },
-  statusFooter: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 12 },
-  statusFooterText: { color: "#12A55D", fontSize: 13, fontWeight: "700" },
+  greenDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: GREEN },
+  unlockedText: { color: "#0EAC59", fontSize: 12, fontWeight: "900", letterSpacing: 1 },
+  statusTitle: { fontSize: 23, fontWeight: "800", color: DARK, marginTop: 12 },
+  statusDescription: { color: TEXT, fontSize: 14, lineHeight: 20, marginTop: 5 },
+  systemStatus: { flexDirection: "row", alignItems: "center", marginTop: 13, gap: 7 },
+  systemDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: GREEN },
+  systemText: { color: "#0EAF5B", fontWeight: "700", fontSize: 13 },
 
   // ---- Stats row ----
-  statsRow: { flexDirection: "row", gap: 12, marginBottom: space.md },
+  statsRow: { flexDirection: "row", gap: 12, marginTop: 14 },
   statCard: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
-    padding: 18,
-    borderRadius: 18,
+    minHeight: 170,
+    backgroundColor: CARD,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: "rgba(15,41,93,0.08)",
-    ...Platform.select({
-      ios: { shadowColor: "#0F172A", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.05, shadowRadius: 6 },
-      android: { elevation: 1 },
-    }),
+    borderColor: BORDER,
+    padding: 17,
   },
-  statIconHalo: {
-    width: 52,
-    height: 52,
-    borderRadius: 999,
+  statIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 12,
   },
-  statIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  statLabel: { color: "#5A6B85", fontSize: 11, fontWeight: "800", letterSpacing: 1.4 },
-  statBig: { fontSize: 32, fontWeight: "800", color: "#0F295D", marginTop: 8, letterSpacing: -1 },
-  statCaption: { color: "#94A3B8", fontSize: 12, marginTop: 6 },
+  statTitle: { color: TEXT, fontSize: 11, fontWeight: "800", letterSpacing: 1 },
+  statValue: { color: DARK, fontSize: 39, fontWeight: "900", marginTop: 5 },
+  statSubtitle: { color: MUTED, fontSize: 12, marginTop: 4 },
 
-  // ---- Trial / Day-Pass gradient banner ----
+  // ---- Trial / Day-Pass banner ----
   trialCard: {
+    backgroundColor: BLUE,
+    borderRadius: 21,
+    minHeight: 102,
+    marginTop: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 15,
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
-    padding: 18,
-    borderRadius: 20,
-    marginBottom: space.md,
-    ...Platform.select({
-      ios: { shadowColor: "#227BFE", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.30, shadowRadius: 12 },
-      android: { elevation: 4 },
-    }),
+    overflow: "hidden",
   },
-  trialIconWrap: {
+  trialIcon: {
     width: 54,
     height: 54,
-    borderRadius: 999,
-    backgroundColor: "rgba(255,255,255,0.22)",
+    borderRadius: 27,
+    backgroundColor: "rgba(255,255,255,0.16)",
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.30)",
+    marginRight: 12,
   },
-  trialLabel: { color: "#FFFFFF", fontSize: 12, fontWeight: "800", letterSpacing: 1.3 },
-  trialRemaining: { color: "#FFFFFF", fontSize: 18, fontWeight: "700", marginTop: 5 },
-  trialUpgradeBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
+  trialContent: { flex: 1 },
+  trialTitle: { color: "#FFFFFF", fontSize: 12, fontWeight: "900", letterSpacing: 1.2 },
+  trialTime: { color: "#FFFFFF", fontSize: 15, fontWeight: "800", marginTop: 5 },
+  upgradeButton: {
     backgroundColor: "#FFFFFF",
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: radii.pill,
-  },
-  trialUpgradeText: { color: "#227BFE", fontSize: 14, fontWeight: "700" },
-
-  // ---- Quote card (soft indigo tint) ----
-  quoteCard: {
+    paddingHorizontal: 14,
+    height: 42,
+    borderRadius: 21,
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
-    backgroundColor: "#E5F0FD", // reference tone
-    padding: 18,
-    borderRadius: 16,
-    marginBottom: space.md,
+    gap: 3,
   },
-  quoteAccent: {
-    width: 4,
-    alignSelf: "stretch",
-    backgroundColor: "#0E73FD",
-    borderRadius: 2,
-    marginRight: -4,
-  },
-  quoteIconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: 999,
-    backgroundColor: "rgba(14,115,253,0.14)",
+  upgradeText: { color: BLUE, fontSize: 13, fontWeight: "800" },
+
+  // ---- Quote card ----
+  quoteCard: {
+    backgroundColor: "#F0F6FF",
+    borderWidth: 1,
+    borderColor: "#C7DDFF",
+    borderRadius: 19,
+    marginTop: 14,
+    paddingVertical: 19,
+    paddingHorizontal: 15,
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
   },
-  quoteText: { flex: 1, color: "#0F295D", fontSize: 15, fontStyle: "italic", fontWeight: "700", lineHeight: 22 },
+  quoteLine: { width: 4, height: 58, borderRadius: 2, backgroundColor: BLUE, marginRight: 14 },
+  quoteIcon: { marginRight: 11 },
+  quoteText: {
+    color: DARK,
+    fontSize: 16,
+    fontStyle: "italic",
+    lineHeight: 24,
+    flex: 1,
+    fontWeight: "600",
+  },
 
   // ---- Streak card ----
   streakCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: space.md,
+    gap: 14,
     backgroundColor: "#FFFBEB",
-    padding: space.md,
+    padding: 14,
     borderRadius: 16,
-    marginBottom: space.md,
+    marginTop: 14,
     borderWidth: 1,
     borderColor: "rgba(245,158,11,0.28)",
   },
   streakIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 999,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: "rgba(245,158,11,0.14)",
     alignItems: "center",
     justifyContent: "center",
   },
-  streakBig: { color: "#0F295D", fontWeight: "800", fontSize: 14 },
-  streakSub: { color: "#5A6B85", fontSize: 12, marginTop: 3 },
+  streakBig: { color: DARK, fontWeight: "800", fontSize: 14 },
+  streakSub: { color: TEXT, fontSize: 12, marginTop: 3 },
 
-  // ---- Permissions card ----
-  permCard: {
-    backgroundColor: "#FEF1F2", // reference tone
-    padding: 18,
-    borderRadius: 20,
-    marginBottom: space.md,
+  // ---- Permissions ----
+  permissionsCard: {
+    marginTop: 14,
+    backgroundColor: "#FFF1F2",
+    borderWidth: 1,
+    borderColor: "#FFB6BB",
+    borderRadius: 21,
+    padding: 16,
   },
-  permHeaderRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  permBangWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 999,
-    backgroundColor: "#EE3448",
+  permissionsHeader: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  alertIcon: {
+    width: 37,
+    height: 37,
+    borderRadius: 19,
+    backgroundColor: RED,
     alignItems: "center",
     justifyContent: "center",
   },
-  permTitle: { color: "#DC2632", fontSize: 14, fontWeight: "800", letterSpacing: 1.4 },
-  permSubtitle: { color: "#5A6B85", fontSize: 13, marginTop: 12, marginBottom: 8, lineHeight: 19 },
-  permRow: {
+  permissionsTitle: { color: DARK, fontSize: 14, fontWeight: "900", letterSpacing: 1.3 },
+  permissionsDescription: { color: TEXT, fontSize: 12, lineHeight: 18, marginTop: 5 },
+  permissionList: {
+    backgroundColor: "rgba(255,255,255,0.72)",
+    borderRadius: 16,
+    marginTop: 14,
+    paddingHorizontal: 10,
+  },
+  permissionRow: {
+    minHeight: 72,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-    backgroundColor: "#F8FAFE",
-    borderRadius: 14,
-    marginTop: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: "#E7D7D8",
   },
-  permIconWrap: {
-    width: 42,
-    height: 42,
-    borderRadius: 999,
-    backgroundColor: "#1561F4",
+  permissionRowLast: { borderBottomWidth: 0 },
+  permissionIcon: {
+    width: 39,
+    height: 39,
+    borderRadius: 20,
+    backgroundColor: "#E5F0FF",
     alignItems: "center",
     justifyContent: "center",
+    marginRight: 10,
   },
-  permLabel: { color: "#0F295D", fontSize: 14, fontWeight: "800" },
-  permHint: { color: "#5A6B85", fontSize: 12, marginTop: 2 },
-  permFixWrap: { flexDirection: "row", alignItems: "center", gap: 4 },
-  permFix: { color: "#1561F4", fontSize: 14, fontWeight: "700" },
+  permissionText: { flex: 1 },
+  permissionTitle: { color: DARK, fontSize: 13, fontWeight: "800" },
+  permissionSubtitle: { color: MUTED, fontSize: 10, marginTop: 3 },
+  fixText: { color: BLUE, fontSize: 12, fontWeight: "900", marginRight: 1 },
 
-  // ---- Sections (white cards for Quick Nuclear Lock + Features) ----
+  // ---- Section (Quick Nuclear Lock) ----
   section: {
-    backgroundColor: "#FFFFFF",
-    padding: 18,
-    borderRadius: 20,
-    marginBottom: space.md,
+    backgroundColor: CARD,
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: "rgba(15,41,93,0.06)",
-    ...Platform.select({
-      ios: { shadowColor: "#0F172A", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.04, shadowRadius: 6 },
-      android: { elevation: 1 },
-    }),
-  },
-  sectionHeaderRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 4 },
-  sectionHeader: { color: "#0F295D", fontSize: 15, fontWeight: "800", letterSpacing: 1.3 },
-  sectionSub: { color: "#5A6B85", fontSize: 13, marginBottom: 14, marginLeft: 30 },
-
-  // ---- Quick locks 2x2 grid ----
-  quickGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 4 },
-  quickTile: {
-    flexBasis: "48%",
-    flexGrow: 1,
-    backgroundColor: "#F2F7FD", // exact reference tone
+    borderColor: BORDER,
     padding: 16,
-    borderRadius: 16,
-    minHeight: 100,
-    position: "relative",
+    marginTop: 14,
+  },
+  sectionHeader: { flexDirection: "row", alignItems: "center", marginBottom: 17 },
+  sectionIcon: { marginRight: 10 },
+  sectionTitle: { color: DARK, fontSize: 15, fontWeight: "900", letterSpacing: 1.3 },
+  sectionSubtitle: { color: MUTED, fontSize: 12, marginTop: 4 },
+  lockGrid: { flexDirection: "row", flexWrap: "wrap", gap: 11 },
+  lockOption: {
+    width: "48.3%",
+    height: 103,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#CFE0F8",
+    backgroundColor: "#F8FBFF",
+    padding: 15,
     justifyContent: "space-between",
   },
-  quickIcon: { marginBottom: 8 },
-  quickLabel: { color: "#0F295D", fontSize: 20, fontWeight: "800", letterSpacing: -0.3 },
-  quickLockAdorn: { position: "absolute", top: 16, right: 16 },
+  pressed: { transform: [{ scale: 0.98 }], opacity: 0.85 },
+  lockOptionIcon: { alignSelf: "flex-start" },
+  lockOptionText: { color: DARK, fontSize: 17, fontWeight: "800" },
+  lockOptionAdorn: { position: "absolute", top: 15, right: 15 },
 
-  // ---- Market-hours gradient card ----
+  // ---- Market card ----
   marketCard: {
+    marginTop: 14,
+    minHeight: 125,
+    borderRadius: 25,
+    backgroundColor: BLUE,
+    padding: 17,
     flexDirection: "row",
     alignItems: "center",
-    gap: 16,
-    padding: 18,
-    borderRadius: 20,
-    marginBottom: space.md,
-    ...Platform.select({
-      ios: { shadowColor: "#227BFE", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.30, shadowRadius: 12 },
-      android: { elevation: 4 },
-    }),
+    overflow: "hidden",
   },
-  marketIconWrap: {
-    width: 62,
-    height: 62,
-    borderRadius: 999,
-    backgroundColor: "rgba(255,255,255,0.18)",
+  marketIcon: {
+    width: 55,
+    height: 55,
+    borderRadius: 28,
+    backgroundColor: "rgba(255,255,255,0.16)",
     alignItems: "center",
     justifyContent: "center",
+    marginRight: 13,
+  },
+  marketContent: { flex: 1 },
+  marketTitle: { color: "#FFFFFF", fontSize: 15, fontWeight: "900", letterSpacing: 0.9 },
+  marketSubtitle: { color: "#DCEAFF", fontSize: 12, marginTop: 5, lineHeight: 18 },
+
+  // ---- Custom lock ----
+  customLockButton: {
+    marginTop: 14,
+    height: 74,
+    borderRadius: 37,
+    backgroundColor: BLUE,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+  },
+  customLockText: { color: "#FFFFFF", fontSize: 14, fontWeight: "900", letterSpacing: 2 },
+
+  // ---- Features ----
+  featuresCard: {
+    backgroundColor: CARD,
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.30)",
+    borderColor: BORDER,
+    padding: 15,
+    marginTop: 14,
   },
-  marketTitle: { color: "#FFFFFF", fontSize: 16, fontWeight: "800", letterSpacing: 0.5 },
-  marketSub: { color: "rgba(255,255,255,0.88)", fontSize: 13, marginTop: 4 },
-
-  // ---- Custom Lock big pill button ----
-  customLockBtn: {
+  featuresHeader: { flexDirection: "row", alignItems: "center", marginBottom: 11 },
+  featuresHeaderIcon: {
+    width: 28,
+    height: 28,
     flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 14,
-    paddingVertical: 20,
-    borderRadius: radii.pill,
-    marginBottom: space.md,
-    ...Platform.select({
-      ios: { shadowColor: "#227BFE", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.35, shadowRadius: 12 },
-      android: { elevation: 5 },
-    }),
+    flexWrap: "wrap",
+    gap: 3,
+    padding: 4,
+    marginRight: 8,
   },
-  customLockText: { color: "#FFFFFF", fontSize: 15, fontWeight: "800", letterSpacing: 2 },
-
-  // ---- Features list ----
-  featureList: { gap: 12, marginTop: 6 },
+  gridDot: { width: 8, height: 8, backgroundColor: BLUE, borderRadius: 2 },
+  featuresTitle: { color: DARK, fontSize: 14, fontWeight: "900", letterSpacing: 1.2 },
   featureRow: {
+    minHeight: 82,
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: "#DCE7F5",
+    backgroundColor: "#FBFDFF",
+    marginTop: 9,
+    padding: 11,
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
-    padding: 14,
-    backgroundColor: "#F5F9FE",
-    borderRadius: 16,
   },
-  featureIconWrap: {
-    width: 50,
-    height: 50,
-    borderRadius: 999,
+  featureIcon: {
+    width: 45,
+    height: 45,
+    borderRadius: 23,
     alignItems: "center",
     justifyContent: "center",
+    marginRight: 11,
   },
-  featureTitle: { color: "#0F295D", fontSize: 16, fontWeight: "800" },
-  featureHint: { color: "#5A6B85", fontSize: 13, marginTop: 3, lineHeight: 18 },
+  featureText: { flex: 1 },
+  featureTitle: { color: DARK, fontSize: 14, fontWeight: "800" },
+  featureSubtitle: { color: MUTED, fontSize: 11, marginTop: 4, lineHeight: 16 },
 
-  // ---- Plain link row (non-trader market-hours entry) ----
+  // ---- Plain link row (non-trader market entry) ----
   plainLinkRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    paddingVertical: 14,
-    paddingHorizontal: 18,
-    backgroundColor: "#FFFFFF",
+    paddingVertical: 16,
+    paddingHorizontal: 16,
+    backgroundColor: CARD,
     borderRadius: 16,
-    marginBottom: space.md,
+    marginTop: 14,
     borderWidth: 1,
-    borderColor: "rgba(15,41,93,0.08)",
+    borderColor: BORDER,
   },
-  plainLinkText: { flex: 1, color: "#0F295D", fontSize: 14, fontWeight: "700" },
+  plainLinkText: { flex: 1, color: DARK, fontSize: 14, fontWeight: "700" },
 
   // ---- Mountain footer ----
   mountainFooter: {
-    marginTop: space.lg,
+    marginTop: 20,
     minHeight: 160,
     flexDirection: "row",
     alignItems: "flex-end",
     justifyContent: "flex-end",
   },
   mountainImg: { width: 230, height: 160, position: "absolute", left: -10, bottom: 0 },
-  mountainCaptionWrap: {
-    paddingBottom: 30,
-    paddingRight: 20,
-  },
-  mountainCaption: { color: "#0F295D", fontSize: 22, fontWeight: "800", letterSpacing: -0.3, textAlign: "right" },
+  mountainCaptionWrap: { paddingBottom: 30, paddingRight: 20 },
+  mountainCaption: { color: DARK, fontSize: 22, fontWeight: "800", letterSpacing: -0.3, textAlign: "right" },
 
-  // ---- Preview-mode note (web preview / Expo Go only) ----
-  previewNote: {
-    backgroundColor: "#E5F0FD",
-    padding: space.md,
-    borderRadius: 14,
-    marginBottom: space.lg,
-  },
-  previewNoteLabel: { color: "#0E73FD", fontSize: 10, fontWeight: "800", letterSpacing: 1.5, marginBottom: 6 },
-  previewNoteText: { color: "#5A6B85", fontSize: 12, lineHeight: 18 },
+  // ---- Preview-mode note ----
+  previewNote: { backgroundColor: "#E5F0FD", padding: 16, borderRadius: 14, marginTop: 14 },
+  previewNoteLabel: { color: BLUE, fontSize: 10, fontWeight: "800", letterSpacing: 1.5, marginBottom: 6 },
+  previewNoteText: { color: TEXT, fontSize: 12, lineHeight: 18 },
 
-  // ---- Extend-pass modal (unchanged from prior implementation) ----
-  extendBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(15,23,42,0.45)",
-    justifyContent: "flex-end",
-  },
+  // ---- Extend-pass modal ----
+  extendBackdrop: { flex: 1, backgroundColor: "rgba(15,23,42,0.45)", justifyContent: "flex-end" },
   extendSheet: {
     backgroundColor: "#FFFFFF",
     borderTopLeftRadius: radii.lg,
@@ -1229,10 +1203,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.border,
     marginBottom: space.md,
   },
-  extendTitle: { color: colors.textPrimary, fontSize: 20, fontWeight: "800" },
-  extendSubtitle: { color: colors.textSecondary, fontSize: 13, marginTop: 4, lineHeight: 19, marginBottom: space.md },
+  extendTitle: { color: DARK, fontSize: 20, fontWeight: "800" },
+  extendSubtitle: { color: TEXT, fontSize: 13, marginTop: 4, lineHeight: 19, marginBottom: space.md },
   extendLoading: { flexDirection: "row", gap: 10, alignItems: "center", paddingVertical: space.lg },
-  extendLoadingText: { color: colors.textSecondary, fontSize: 13 },
+  extendLoadingText: { color: TEXT, fontSize: 13 },
   extendRows: { gap: space.sm },
   extendRow: {
     flexDirection: "row",
@@ -1244,13 +1218,13 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   extendRowPressed: { opacity: 0.85 },
-  extendRowDuration: { color: colors.textPrimary, fontSize: 20, fontWeight: "800" },
-  extendRowUnit: { color: colors.textSecondary, fontSize: 11, fontWeight: "700", letterSpacing: 1.2 },
-  extendRowSub: { color: colors.textSecondary, fontSize: 12, marginTop: 3 },
+  extendRowDuration: { color: DARK, fontSize: 20, fontWeight: "800" },
+  extendRowUnit: { color: TEXT, fontSize: 11, fontWeight: "700", letterSpacing: 1.2 },
+  extendRowSub: { color: TEXT, fontSize: 12, marginTop: 3 },
   extendRowRight: { alignItems: "flex-end", gap: 6 },
-  extendRowPrice: { color: colors.textPrimary, fontSize: 15, fontWeight: "700" },
+  extendRowPrice: { color: DARK, fontSize: 15, fontWeight: "700" },
   extendBuyChip: {
-    backgroundColor: colors.brand,
+    backgroundColor: BLUE,
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: radii.pill,
@@ -1259,5 +1233,5 @@ const styles = StyleSheet.create({
   },
   extendBuyText: { color: "#FFFFFF", fontSize: 11, fontWeight: "800", letterSpacing: 1.2 },
   extendCancel: { alignSelf: "center", paddingVertical: 12, marginTop: space.sm },
-  extendCancelText: { color: colors.textSecondary, fontSize: 13, fontWeight: "600" },
+  extendCancelText: { color: TEXT, fontSize: 13, fontWeight: "600" },
 });
