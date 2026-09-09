@@ -253,8 +253,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radii.lg,
     padding: space.md,
-    marginTop: space.md,
-    marginBottom: space.md,
+    marginTop: 16,
+    marginBottom: 0,
     gap: space.sm,
   },
   headerRow: {

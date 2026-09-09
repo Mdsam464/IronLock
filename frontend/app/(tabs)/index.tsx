@@ -910,7 +910,7 @@ const styles = StyleSheet.create({
   systemText: { color: "#12A24A", fontWeight: "700", fontSize: 13 },
 
   // ---- Stats row ----
-  statsRow: { flexDirection: "row", gap: 12, marginTop: 14 },
+  statsRow: { flexDirection: "row", gap: 12, marginTop: 16 },
   statCard: {
     flex: 1,
     minHeight: 170,
@@ -937,7 +937,7 @@ const styles = StyleSheet.create({
     backgroundColor: BLUE,
     borderRadius: 21,
     minHeight: 102,
-    marginTop: 14,
+    marginTop: 16,
     paddingHorizontal: 14,
     paddingVertical: 15,
     flexDirection: "row",
@@ -973,7 +973,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#D3E4FB",
     borderRadius: 19,
-    marginTop: 14,
+    marginTop: 16,
     paddingVertical: 19,
     paddingHorizontal: 15,
     flexDirection: "row",
@@ -998,7 +998,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFBEB",
     padding: 14,
     borderRadius: 16,
-    marginTop: 14,
+    marginTop: 16,
     borderWidth: 1,
     borderColor: "rgba(245,158,11,0.28)",
   },
@@ -1015,7 +1015,7 @@ const styles = StyleSheet.create({
 
   // ---- Permissions ----
   permissionsCard: {
-    marginTop: 14,
+    marginTop: 16,
     backgroundColor: "#FEE8E9",
     borderWidth: 1,
     borderColor: "#FBC7CC",
@@ -1036,7 +1036,7 @@ const styles = StyleSheet.create({
   permissionList: {
     backgroundColor: "rgba(255,255,255,0.72)",
     borderRadius: 16,
-    marginTop: 14,
+    marginTop: 16,
     paddingHorizontal: 10,
   },
   permissionRow: {
@@ -1068,7 +1068,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: BORDER,
     padding: 16,
-    marginTop: 14,
+    marginTop: 16,
   },
   sectionHeader: { flexDirection: "row", alignItems: "center", marginBottom: 17 },
   sectionIcon: { marginRight: 10 },
@@ -1094,7 +1094,7 @@ const styles = StyleSheet.create({
 
   // ---- Market card ----
   marketCard: {
-    marginTop: 14,
+    marginTop: 16,
     minHeight: 125,
     borderRadius: 25,
     backgroundColor: BLUE,
@@ -1118,7 +1118,7 @@ const styles = StyleSheet.create({
 
   // ---- Custom lock ----
   customLockButton: {
-    marginTop: 14,
+    marginTop: 16,
     height: 74,
     borderRadius: 37,
     backgroundColor: BLUE,
@@ -1136,7 +1136,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: BORDER,
     padding: 15,
-    marginTop: 14,
+    marginTop: 16,
   },
   featuresHeader: { flexDirection: "row", alignItems: "center", marginBottom: 11 },
   featuresHeaderIcon: {
@@ -1182,7 +1182,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     backgroundColor: CARD,
     borderRadius: 16,
-    marginTop: 14,
+    marginTop: 16,
     borderWidth: 1,
     borderColor: BORDER,
   },
@@ -1190,7 +1190,7 @@ const styles = StyleSheet.create({
 
   // ---- Mountain footer ----
   mountainFooter: {
-    marginTop: 20,
+    marginTop: 16,
     minHeight: 160,
     flexDirection: "row",
     alignItems: "flex-end",
@@ -1201,7 +1201,7 @@ const styles = StyleSheet.create({
   mountainCaption: { color: DARK, fontSize: 22, fontWeight: "800", letterSpacing: -0.3, textAlign: "right" },
 
   // ---- Preview-mode note ----
-  previewNote: { backgroundColor: "#E5F0FD", padding: 16, borderRadius: 14, marginTop: 14 },
+  previewNote: { backgroundColor: "#E5F0FD", padding: 16, borderRadius: 14, marginTop: 16 },
   previewNoteLabel: { color: BLUE, fontSize: 10, fontWeight: "800", letterSpacing: 1.5, marginBottom: 6 },
   previewNoteText: { color: TEXT, fontSize: 12, lineHeight: 18 },
 
