@@ -1057,10 +1057,11 @@ const styles = StyleSheet.create({
   sectionIcon: { marginRight: 10 },
   sectionTitle: { color: DARK, fontSize: 15, fontWeight: "900", letterSpacing: 1.3 },
   sectionSubtitle: { color: MUTED, fontSize: 12, marginTop: 4 },
-  lockGrid: { flexDirection: "row", flexWrap: "wrap", gap: 11 },
+  lockGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" },
   lockOption: {
-    width: "48.3%",
+    width: "48%",
     height: 103,
+    marginBottom: 11,
     borderRadius: 18,
     borderWidth: 1,
     borderColor: "#CFE0F8",
