@@ -233,14 +233,12 @@ export default function Dashboard() {
           </View>
         </View>
         <View style={styles.headerRight}>
-          {premium?.active && (
-            <View style={styles.proPill} testID="premium-badge">
-              <Ionicons name="diamond" size={12} color="#FFFFFF" />
-              <Text style={styles.proPillText}>
-                {premium.tier === "lifetime" ? "LIFETIME" : "PRO"}
-              </Text>
-            </View>
-          )}
+          <View style={styles.proPill} testID="premium-badge">
+            <Ionicons name="diamond" size={12} color="#FFFFFF" />
+            <Text style={styles.proPillText}>
+              {premium?.tier === "lifetime" ? "LIFETIME" : "PRO"}
+            </Text>
+          </View>
           <Pressable
             hitSlop={12}
             onPress={() => router.push("/settings" as any)}
@@ -289,8 +287,10 @@ export default function Dashboard() {
             round tinted circles; big monospace numbers below. */}
         <View style={styles.statsRow}>
           <View style={styles.statCard} testID="total-time-saved-metric">
-            <View style={[styles.statIconWrap, { backgroundColor: "#E8F0FE" }]}>
-              <Ionicons name="time-outline" size={20} color="#227BFE" />
+            <View style={[styles.statIconHalo, { backgroundColor: "#DCE9FF" }]}>
+              <View style={[styles.statIconWrap, { backgroundColor: "#227BFE" }]}>
+                <Ionicons name="time-outline" size={20} color="#FFFFFF" />
+              </View>
             </View>
             <Text style={styles.statLabel}>FOCUS TIME SAVED</Text>
             <Text style={styles.statBig}>
@@ -301,8 +301,10 @@ export default function Dashboard() {
             </Text>
           </View>
           <View style={styles.statCard}>
-            <View style={[styles.statIconWrap, { backgroundColor: "#EFE8FE" }]}>
-              <Ionicons name="calendar-outline" size={20} color="#8B5CF6" />
+            <View style={[styles.statIconHalo, { backgroundColor: "#EADEFF" }]}>
+              <View style={[styles.statIconWrap, { backgroundColor: "#8B5CF6" }]}>
+                <Ionicons name="calendar-outline" size={20} color="#FFFFFF" />
+              </View>
             </View>
             <Text style={styles.statLabel}>LONGEST</Text>
             <Text style={styles.statBig}>
@@ -925,13 +927,20 @@ const styles = StyleSheet.create({
       android: { elevation: 1 },
     }),
   },
+  statIconHalo: {
+    width: 52,
+    height: 52,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
+  },
   statIconWrap: {
     width: 40,
     height: 40,
     borderRadius: 999,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 12,
   },
   statLabel: { color: "#5A6B85", fontSize: 11, fontWeight: "800", letterSpacing: 1.4 },
   statBig: { fontSize: 32, fontWeight: "800", color: "#0F295D", marginTop: 8, letterSpacing: -1 },
