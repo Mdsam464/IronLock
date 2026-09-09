@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import {
   Clock3,
@@ -47,17 +47,17 @@ import { analytics } from "@/src/lib/analytics";
 import { loadOnboarding, type UserIntent } from "@/src/lib/onboarding-store";
 import { buyDayPass, type DayPassTier } from "@/src/lib/day-pass";
 
-// ---- Reference palette (extracted from user-supplied design code) ----
-const BLUE = "#287BEF";
-const DARK = "#0F1D38";
-const TEXT = "#43526A";
+// ---- Reference palette (sampled from user screenshot 'Ironlock Vault 1A') ----
+const BLUE = "#1571F3";
+const DARK = "#0B1B34";
+const TEXT = "#48597B";
 const MUTED = "#8292AA";
-const BG = "#F8FAFD";
+const BG = "#F5F9FD";
 const CARD = "#FFFFFF";
 const BORDER = "#DFE6F0";
-const GREEN = "#16C76A";
+const GREEN = "#1FCE82";
 const RED = "#F0444F";
-const PURPLE = "#7357E8";
+const PURPLE = "#7555FD";
 
 // ---- Preset "Quick Nuclear Lock" tiles ----
 // Each tile carries its icon + tint so the 2x2 grid stays scannable at a
@@ -250,14 +250,14 @@ export default function Dashboard() {
           filled PRO pill + kebab on the right. The status hero card
           below overlaps its rounded bottom edge. */}
       <LinearGradient
-        colors={["#1E5AA8", "#0C2350"]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
+        colors={["#1E4C97", "#0D2757"]}
+        start={{ x: 1, y: 0 }}
+        end={{ x: 0, y: 1 }}
         style={[styles.header, { paddingTop: insets.top + 16 }]}
       >
         <View style={styles.brandContainer}>
           <View style={styles.shieldWrap}>
-            <Ionicons name="shield" size={54} color="#3E82F7" />
+            <Ionicons name="shield" size={54} color="#3B7DF5" />
             <Ionicons name="lock-closed" size={20} color="#FFFFFF" style={styles.shieldLock} />
           </View>
           <View>
@@ -294,7 +294,7 @@ export default function Dashboard() {
         <View style={styles.statusCard} testID="dashboard-status-card">
           <View style={styles.statusGlow} />
           <View style={styles.statusIcon}>
-            <Ionicons name="lock-open" size={48} color="#FFFFFF" />
+            <MaterialCommunityIcons name="lock-open-variant" size={46} color="#FFFFFF" />
           </View>
           <View style={styles.statusContent}>
             <View style={styles.unlockedBadge}>
@@ -828,7 +828,7 @@ const styles = StyleSheet.create({
     height: 34,
     paddingHorizontal: 16,
     borderRadius: 18,
-    backgroundColor: "#2F7DF6",
+    backgroundColor: "#2E77EE",
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -837,10 +837,10 @@ const styles = StyleSheet.create({
 
   // ---- Status hero card ----
   statusCard: {
-    backgroundColor: "#F3FFFA",
+    backgroundColor: "#F1FDFB",
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: "#CDEFE0",
+    borderColor: "#C7EFDC",
     padding: 22,
     flexDirection: "row",
     overflow: "hidden",
@@ -853,7 +853,7 @@ const styles = StyleSheet.create({
     borderRadius: 65,
     right: -40,
     top: -45,
-    backgroundColor: "#D9F7E9",
+    backgroundColor: "#DBFAF5",
   },
   statusIcon: {
     width: 90,
@@ -872,7 +872,7 @@ const styles = StyleSheet.create({
   statusContent: { flex: 1 },
   unlockedBadge: {
     alignSelf: "flex-start",
-    backgroundColor: "#CCF6E0",
+    backgroundColor: "#86E1BB",
     paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 12,
@@ -881,12 +881,12 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   greenDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: GREEN },
-  unlockedText: { color: "#0EAC59", fontSize: 12, fontWeight: "900", letterSpacing: 1 },
+  unlockedText: { color: "#0EA968", fontSize: 12, fontWeight: "900", letterSpacing: 1 },
   statusTitle: { fontSize: 23, fontWeight: "800", color: DARK, marginTop: 12 },
   statusDescription: { color: TEXT, fontSize: 14, lineHeight: 20, marginTop: 5 },
   systemStatus: { flexDirection: "row", alignItems: "center", marginTop: 13, gap: 7 },
   systemDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: GREEN },
-  systemText: { color: "#0EAF5B", fontWeight: "700", fontSize: 13 },
+  systemText: { color: "#12A24A", fontWeight: "700", fontSize: 13 },
 
   // ---- Stats row ----
   statsRow: { flexDirection: "row", gap: 12, marginTop: 14 },
