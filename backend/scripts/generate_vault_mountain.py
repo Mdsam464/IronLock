@@ -18,22 +18,22 @@ from emergentintegrations.llm.chat import LlmChat, UserMessage  # noqa: E402
 OUT = Path("/app/frontend/assets/images/vault-mountain.png")
 
 PROMPT = (
-    "A soft painterly illustration of overlapping layered mountains rendered "
-    "in cool blues, with a SMALL BLUE TRIANGULAR FLAG (not red) planted on "
-    "the tallest peak. The mountains are ROUNDED and gentle, not sharp — "
-    "each peak has a slight snow-cap edge and soft curved silhouettes. "
-    "4 to 5 overlapping peaks arranged with the tallest peak in the "
-    "center-left, using a palette from deep steel blue (#3B82F6) at the "
-    "back to very pale sky blue (#DBEAFE / #E0F2FE) at the front. Each "
-    "layer has a subtle vertical gradient (darker at the bottom, lighter "
-    "at the top) to give an airy watercolor feel. The flag is a small "
-    "triangular pennant in medium blue (#2563EB) on a slender dark navy "
-    "pole atop the tallest peak. Wide panoramic composition, ~3:1 aspect "
-    "ratio. Background is PURE TRANSPARENT (alpha channel) — no sky, no "
-    "clouds, no sun, no ground below the mountains. Only the mountain "
-    "silhouettes and flag are drawn. Soft painterly flat-illustration "
-    "style like Duolingo achievement art or Headspace onboarding — NOT "
-    "sharp geometric triangles. Ultra crisp high resolution."
+    "A soft flat vector illustration of gently overlapping LAYERED MOUNTAINS "
+    "in a pale, airy light-blue palette, with a SMALL BLUE TRIANGULAR PENNANT "
+    "FLAG on a slender dark-navy pole planted on the tallest peak. The tallest "
+    "peak sits in the CENTER-LEFT and is the most saturated (a light steel "
+    "blue around #5EA0FB / #82B8FD) with soft white snow-cap highlights near "
+    "the summit; the peaks BEHIND and to the RIGHT get progressively PALER, "
+    "fading through #C8E0FD to a very pale #E8F1FD at the far right, giving a "
+    "calm hazy depth. 4-5 rounded, smooth, curved peaks — soft and gentle, "
+    "NOT sharp geometric triangles. Each layer has a subtle vertical gradient, "
+    "slightly darker at the base and lighter toward the ridge. The flag "
+    "pennant is medium blue (#2E77EE). Wide panoramic composition, roughly "
+    "3:1 aspect ratio, mountains anchored to the bottom edge. Background is "
+    "PURE TRANSPARENT (alpha channel) — no sky, no clouds, no sun, no ground, "
+    "no text. Only the pale-blue mountain silhouettes and the small flag are "
+    "drawn. Modern minimalist mobile-app illustration style like Headspace / "
+    "Duolingo onboarding art. Ultra crisp high resolution."
 )
 
 
