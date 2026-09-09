@@ -294,7 +294,7 @@ export default function Dashboard() {
         <View style={styles.statusCard} testID="dashboard-status-card">
           <View style={styles.statusGlow} />
           <View style={styles.statusIcon}>
-            <Ionicons name="lock-open" size={40} color="#FFFFFF" />
+            <Ionicons name="lock-open" size={48} color="#FFFFFF" />
           </View>
           <View style={styles.statusContent}>
             <View style={styles.unlockedBadge}>
@@ -314,7 +314,7 @@ export default function Dashboard() {
         <View style={styles.statsRow}>
           <View style={styles.statCard} testID="total-time-saved-metric">
             <View style={[styles.statIcon, { backgroundColor: BLUE }]}>
-              <Clock3 size={22} color="#FFFFFF" />
+              <Ionicons name="time" size={26} color="#FFFFFF" />
             </View>
             <Text style={styles.statTitle}>FOCUS TIME SAVED</Text>
             <Text style={styles.statValue}>{formatFocusTime(stats?.total_focus_seconds || 0)}</Text>
@@ -324,7 +324,7 @@ export default function Dashboard() {
           </View>
           <View style={styles.statCard}>
             <View style={[styles.statIcon, { backgroundColor: PURPLE }]}>
-              <CalendarDays size={22} color="#FFFFFF" />
+              <Ionicons name="calendar" size={24} color="#FFFFFF" />
             </View>
             <Text style={styles.statTitle}>LONGEST</Text>
             <Text style={styles.statValue}>{formatDuration(stats?.longest_session_seconds || 0)}</Text>
