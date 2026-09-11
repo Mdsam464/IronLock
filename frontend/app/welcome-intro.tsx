@@ -3,6 +3,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import Svg, { Path, Defs, LinearGradient as SvgGrad, Stop } from "react-native-svg";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { AUTH, WELCOME_SEEN_KEY } from "@/src/lib/auth-theme";
@@ -30,26 +31,45 @@ export default function WelcomeIntro() {
       <Text style={styles.heading}>A calmer internet{"\n"}for a more focused you.</Text>
       <Text style={styles.sub}>Block distractions, protect your privacy, and take back your time.</Text>
 
-      {/* Hero illustration composed from icons */}
+      {/* Hero — blue gradient shield with a white padlock, ringed by app icons */}
       <View style={styles.hero}>
-        <View style={[styles.bubble, { top: 8, left: 40, backgroundColor: "#FF3B30" }]}>
-          <Ionicons name="logo-youtube" size={22} color="#FFFFFF" />
+        {/* soft cloud + orbit backdrop */}
+        <View style={styles.cloud} />
+        <View style={styles.orbit} />
+
+        {/* Surrounding app icons (spacing kept relative to the shield) */}
+        <View style={[styles.iconCircle, { backgroundColor: "#FC2533", top: 24, left: "24%" }]}>
+          <Ionicons name="logo-youtube" size={20} color="#FFFFFF" />
         </View>
-        <View style={[styles.bubble, styles.bubbleGrad, { top: 4, right: 34 }]}>
-          <Ionicons name="logo-instagram" size={22} color="#FFFFFF" />
-        </View>
-        <View style={[styles.bubble, { bottom: 44, right: 8, backgroundColor: "#111111" }]}>
-          <Ionicons name="logo-tiktok" size={20} color="#FFFFFF" />
-        </View>
-        <View style={[styles.bubble, { bottom: 30, left: 12, backgroundColor: AUTH.brand }]}>
-          <Ionicons name="globe-outline" size={22} color="#FFFFFF" />
-        </View>
-        <View style={[styles.leaf, { bottom: 52, right: 54 }]}>
-          <Ionicons name="leaf" size={18} color="#34D399" />
-        </View>
-        <LinearGradient colors={["#5AA0FF", "#2E7CF6"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.shield}>
-          <Ionicons name="lock-closed" size={46} color="#FFFFFF" />
+        <LinearGradient colors={["#FEDA75", "#D62976", "#962FBF"]} start={{ x: 0, y: 1 }} end={{ x: 1, y: 0 }} style={[styles.iconCircle, { top: 16, right: "22%" }]}>
+          <Ionicons name="logo-instagram" size={20} color="#FFFFFF" />
         </LinearGradient>
+        <View style={[styles.iconCircle, { backgroundColor: "#000000", top: 88, right: "10%" }]}>
+          <Ionicons name="logo-tiktok" size={19} color="#FFFFFF" />
+        </View>
+        <View style={[styles.iconCircle, { backgroundColor: "#007FFB", bottom: 74, left: "18%" }]}>
+          <Ionicons name="globe-outline" size={21} color="#FFFFFF" />
+        </View>
+        <View style={[styles.leaf, { bottom: 58, right: "24%" }]}>
+          <Ionicons name="leaf" size={26} color="#44D5B7" />
+        </View>
+
+        {/* Shield */}
+        <View style={styles.shieldWrap}>
+          <Svg width={118} height={132} viewBox="0 0 100 118">
+            <Defs>
+              <SvgGrad id="shieldGrad" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor="#5AACFF" />
+                <Stop offset="1" stopColor="#3E90FB" />
+              </SvgGrad>
+            </Defs>
+            <Path
+              d="M50 6 L86 18 C86 18 86 58 86 62 C86 88 70 106 50 114 C30 106 14 88 14 62 C14 58 14 18 14 18 Z"
+              fill="url(#shieldGrad)"
+            />
+          </Svg>
+          <Ionicons name="lock-closed" size={44} color="#FFFFFF" style={styles.shieldLock} />
+        </View>
       </View>
 
       <View style={styles.dots}>
@@ -81,13 +101,15 @@ const styles = StyleSheet.create({
   logoBox: { width: 52, height: 52, borderRadius: 14 },
   brand: { fontSize: 22, fontWeight: "800", color: AUTH.navy, letterSpacing: 2 },
   brandTag: { fontSize: 12, color: AUTH.muted, marginTop: 2, letterSpacing: 0.5 },
-  heading: { fontSize: 26, fontWeight: "800", color: AUTH.navy, marginTop: 34, lineHeight: 33 },
-  sub: { fontSize: 15, color: AUTH.text, marginTop: 12, lineHeight: 22 },
-  hero: { flex: 1, marginVertical: 16, alignItems: "center", justifyContent: "center" },
-  shield: { width: 120, height: 132, borderRadius: 34, alignItems: "center", justifyContent: "center" },
-  bubble: { position: "absolute", width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center", elevation: 3, shadowColor: "#1E3A6B", shadowOpacity: 0.18, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
-  bubbleGrad: { backgroundColor: "#E1306C" },
-  leaf: { position: "absolute", width: 34, height: 34, borderRadius: 17, backgroundColor: "#D6FBEA", alignItems: "center", justifyContent: "center" },
+  heading: { fontSize: 26, fontWeight: "800", color: "#131F52", marginTop: 34, lineHeight: 33 },
+  sub: { fontSize: 15, color: "#52627E", marginTop: 12, lineHeight: 22 },
+  hero: { flex: 1, marginVertical: 16, alignItems: "center", justifyContent: "center", position: "relative" },
+  cloud: { position: "absolute", width: 260, height: 200, borderRadius: 130, backgroundColor: "#FFFFFF", opacity: 0.55 },
+  orbit: { position: "absolute", width: 250, height: 150, borderRadius: 125, borderWidth: 2, borderColor: "#CFE6FF", transform: [{ rotate: "-18deg" }], opacity: 0.7 },
+  shieldWrap: { alignItems: "center", justifyContent: "center" },
+  shieldLock: { position: "absolute", marginTop: 6 },
+  iconCircle: { position: "absolute", width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", elevation: 4, shadowColor: "#1E3A6B", shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
+  leaf: { position: "absolute", alignItems: "center", justifyContent: "center" },
   dots: { flexDirection: "row", gap: 7, alignSelf: "center", marginBottom: 20 },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#C6D6EC" },
   dotActive: { width: 20, backgroundColor: AUTH.brand },
