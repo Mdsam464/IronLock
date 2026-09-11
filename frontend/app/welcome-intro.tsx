@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet, Pressable } from "react-native";
+import { View, Text, StyleSheet, Pressable, Image } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -20,14 +20,7 @@ export default function WelcomeIntro() {
     <View style={[styles.root, { paddingTop: insets.top + 8 }]}>
       {/* Brand row */}
       <View style={styles.brandRow}>
-        <LinearGradient colors={["#3E8BFF", "#1C54D6"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.logoBox}>
-          <View style={styles.logoBars}>
-            <View style={[styles.bar, { height: 13, backgroundColor: "#9FC2FF" }]} />
-            <View style={[styles.bar, { height: 23, backgroundColor: "#FFFFFF" }]} />
-            <View style={[styles.bar, { height: 17, backgroundColor: "#C9DEFF" }]} />
-          </View>
-          <View style={styles.logoHead} />
-        </LinearGradient>
+        <Image source={require("@/assets/images/ironlock-logo.png")} style={styles.logoBox} resizeMode="cover" />
         <View>
           <Text style={styles.brand}>IRONLOCK</Text>
           <Text style={styles.brandTag}>Focus • Block • Achieve</Text>
@@ -85,10 +78,7 @@ export default function WelcomeIntro() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: AUTH.bg, paddingHorizontal: 24 },
   brandRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 8 },
-  logoBox: { width: 52, height: 52, borderRadius: 16, alignItems: "center", justifyContent: "flex-end", paddingBottom: 9, overflow: "hidden" },
-  logoBars: { flexDirection: "row", alignItems: "flex-end", gap: 3 },
-  bar: { width: 7, borderRadius: 3 },
-  logoHead: { position: "absolute", top: 9, alignSelf: "center", width: 15, height: 15, borderRadius: 8, backgroundColor: "#FFFFFF" },
+  logoBox: { width: 52, height: 52, borderRadius: 14 },
   brand: { fontSize: 22, fontWeight: "800", color: AUTH.navy, letterSpacing: 2 },
   brandTag: { fontSize: 12, color: AUTH.muted, marginTop: 2, letterSpacing: 0.5 },
   heading: { fontSize: 26, fontWeight: "800", color: AUTH.navy, marginTop: 34, lineHeight: 33 },
