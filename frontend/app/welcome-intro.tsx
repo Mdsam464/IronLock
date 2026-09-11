@@ -36,6 +36,7 @@ export default function WelcomeIntro() {
         {/* soft cloud + orbit backdrop */}
         <View style={styles.cloud} />
         <View style={styles.orbit} />
+        <View style={styles.orbit2} />
 
         {/* Surrounding app icons (spacing kept relative to the shield) */}
         <View style={[styles.iconCircle, { backgroundColor: "#FC2533", top: 24, left: "24%" }]}>
@@ -56,7 +57,14 @@ export default function WelcomeIntro() {
 
         {/* Shield */}
         <View style={styles.shieldWrap}>
-          <Svg width={118} height={132} viewBox="0 0 100 118">
+          <Svg width={170} height={150} viewBox="0 0 120 108" style={styles.shieldGlow}>
+            <Path
+              d="M60 6 L112 20 C112 20 112 56 112 62 C112 86 92 100 60 108 C28 100 8 86 8 62 C8 56 8 20 8 20 Z"
+              fill="#BFDCFF"
+              opacity={0.5}
+            />
+          </Svg>
+          <Svg width={150} height={134} viewBox="0 0 120 108">
             <Defs>
               <SvgGrad id="shieldGrad" x1="0" y1="0" x2="0" y2="1">
                 <Stop offset="0" stopColor="#5AACFF" />
@@ -64,11 +72,11 @@ export default function WelcomeIntro() {
               </SvgGrad>
             </Defs>
             <Path
-              d="M50 6 L86 18 C86 18 86 58 86 62 C86 88 70 106 50 114 C30 106 14 88 14 62 C14 58 14 18 14 18 Z"
+              d="M60 6 L112 20 C112 20 112 56 112 62 C112 86 92 100 60 108 C28 100 8 86 8 62 C8 56 8 20 8 20 Z"
               fill="url(#shieldGrad)"
             />
           </Svg>
-          <Ionicons name="lock-closed" size={44} color="#FFFFFF" style={styles.shieldLock} />
+          <Ionicons name="lock-closed" size={46} color="#FFFFFF" style={styles.shieldLock} />
         </View>
       </View>
 
@@ -105,9 +113,11 @@ const styles = StyleSheet.create({
   sub: { fontSize: 15, color: "#52627E", marginTop: 12, lineHeight: 22 },
   hero: { flex: 1, marginVertical: 16, alignItems: "center", justifyContent: "center", position: "relative" },
   cloud: { position: "absolute", width: 260, height: 200, borderRadius: 130, backgroundColor: "#FFFFFF", opacity: 0.55 },
-  orbit: { position: "absolute", width: 250, height: 150, borderRadius: 125, borderWidth: 2, borderColor: "#CFE6FF", transform: [{ rotate: "-18deg" }], opacity: 0.7 },
-  shieldWrap: { alignItems: "center", justifyContent: "center" },
-  shieldLock: { position: "absolute", marginTop: 6 },
+  orbit: { position: "absolute", width: 260, height: 148, borderRadius: 130, borderWidth: 2, borderColor: "#D6EAFF", transform: [{ rotate: "-16deg" }], opacity: 0.85 },
+  orbit2: { position: "absolute", width: 232, height: 176, borderRadius: 116, borderWidth: 2, borderColor: "#E2F0FF", transform: [{ rotate: "24deg" }], opacity: 0.8 },
+  shieldWrap: { alignItems: "center", justifyContent: "center", shadowColor: "#2E7CF6", shadowOpacity: 0.28, shadowRadius: 20, shadowOffset: { width: 0, height: 12 }, elevation: 8 },
+  shieldGlow: { position: "absolute", top: 14, alignSelf: "center" },
+  shieldLock: { position: "absolute", marginTop: 4 },
   iconCircle: { position: "absolute", width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", elevation: 4, shadowColor: "#1E3A6B", shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 4 } },
   leaf: { position: "absolute", alignItems: "center", justifyContent: "center" },
   dots: { flexDirection: "row", gap: 7, alignSelf: "center", marginBottom: 20 },
