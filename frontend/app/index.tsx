@@ -7,8 +7,6 @@ import { getOrCreateDeviceId } from "@/src/lib/device";
 import { api } from "@/src/lib/api";
 import { loadOnboarding } from "@/src/lib/onboarding-store";
 import { trackTrialLifecycle } from "@/src/lib/trial-analytics";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { WELCOME_SEEN_KEY } from "@/src/lib/auth-theme";
 
 export default function Index() {
   const router = useRouter();
@@ -33,13 +31,8 @@ export default function Index() {
           }
         } catch {}
         const ob = await loadOnboarding();
-        const welcomeSeen = await AsyncStorage.getItem(WELCOME_SEEN_KEY);
-        if (!welcomeSeen && !ob.completed) {
-          router.replace("/welcome-intro");
-          return;
-        }
         if (!ob.completed) {
-          router.replace("/(onboarding)/intent");
+          router.replace("/onboarding-intro");
           return;
         }
         // Onboarding done. Freemium routing:
