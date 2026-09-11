@@ -4,13 +4,14 @@
 //   2. On every cold start when premium is not active (index.tsx routes here).
 //
 // UX contract:
-//   * No back-navigation to /(tabs). Android back closes the app (default).
+//   * No back-navigation to /(tabs). Android back opens the dismiss dialog.
 //   * Three tiers: Monthly, Annual (with 1-month free trial), Lifetime.
 //   * Annual is the recommended default (biggest LTV + trial anchor).
-//   * "RESTORE PURCHASES" is required by Google Play policy so users who
-//     bought on another device can reactivate here.
-//   * Screen is Stack-hosted with gesture disabled + hidden header so
-//     users can't swipe/back-nav out.
+//   * "Restore Purchases" is required by Google Play policy.
+//   * Screen is Stack-hosted with gesture disabled + hidden header.
+//
+// The visual layer follows the production design supplied by the product
+// owner; all pricing/purchase/restore/analytics wiring is preserved.
 
 import { useEffect, useState, useCallback } from "react";
 import {
@@ -21,15 +22,13 @@ import {
   ScrollView,
   ActivityIndicator,
   Alert,
-  Platform,
   BackHandler,
+  StatusBar,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, Stack, useFocusEffect } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
 import * as Localization from "expo-localization";
 
-import { colors, typography, space, radii } from "@/src/lib/theme";
 import { api } from "@/src/lib/api";
 import { analytics } from "@/src/lib/analytics";
 import { mixpanel } from "@/src/lib/mixpanel";
@@ -47,6 +46,16 @@ import {
 } from "@/src/lib/iap";
 import { useInterstitialAd } from "@/src/ads/useInterstitialAd";
 
+// ---- Design palette (from supplied production design) ------------------
+const BLUE = "#347FEA";
+const NAVY = "#101A2E";
+const TEXT = "#4D5C70";
+const MUTED = "#9AA8BB";
+const BG = "#FFFFFF";
+const CARD = "#F7F8FB";
+const BORDER = "#E3E7ED";
+const LIGHT_BLUE = "#F0F6FF";
+
 type Plan = {
   tier: TierKey;
   label: string;
@@ -62,8 +71,7 @@ const TIER_ORDER: TierKey[] = ["annual", "monthly", "lifetime"];
 
 // Auto-detect the user's currency from device locale/region. Indian users
 // see INR, everyone else sees USD. This is a display-only default — the
-// actual charge amount always comes from Play Store's live localized price
-// (see fetchLivePrices in iap.ts).
+// actual charge amount always comes from Play Store's live localized price.
 function detectCurrency(): "inr" | "usd" {
   try {
     const locales = Localization.getLocales?.() ?? [];
@@ -86,8 +94,6 @@ function detectCurrency(): "inr" | "usd" {
 }
 
 // Play Store product IDs must match the backend PRICING dict / iap.ts.
-// Duplicated here (small) so we can look up live prices per tier without an
-// extra import cycle.
 const TIER_TO_PRODUCT_ID: Record<TierKey, string> = {
   monthly: "ironlock_monthly",
   annual: "ironlock_annual",
@@ -98,8 +104,7 @@ const TIER_TO_PRODUCT_ID: Record<TierKey, string> = {
 };
 
 // Day-pass tiers rendered as a low-friction section above the main plan
-// cards. Each is a Google Play CONSUMABLE one-time product so users can
-// re-buy after the timer runs out.
+// cards. Each is a Google Play CONSUMABLE one-time product.
 const DAY_PASS_TIER_ORDER = ["day1", "day3", "day7"] as const;
 type DayPassTier = (typeof DAY_PASS_TIER_ORDER)[number];
 
@@ -113,43 +118,37 @@ type DayPass = {
 };
 
 const PROMISES = [
-  "Block social media, adult content & any distracting app",
+  "Block social media, adult content & distracting apps",
   "Server-synced timer — no clock-cheating, no way out",
-  "Anti-uninstall guard active during hard-lock sessions",
+  "Anti-uninstall guard during hard-lock sessions",
   "Integrated Safe Browser with URL-level filtering",
   "No ads, ever — enjoy IronLock uninterrupted",
 ];
 
+const TRADER_FEATURES = [
+  "Market-hours presets · US, India, UK, EU",
+  "Unlimited multi-day locks",
+  "Web-login bypass sealed",
+  "Blocks TradingView, Investing & Bloomberg",
+];
+
 export default function PaywallScreen() {
   const router = useRouter();
-  // Auto-detected once on mount from device locale. No user toggle — the UI
-  // shows exactly one currency based on where the device is registered.
   const [currency] = useState<"usd" | "inr">(() => detectCurrency());
   const [plans, setPlans] = useState<Plan[]>([]);
   const [dayPasses, setDayPasses] = useState<DayPass[]>([]);
   const [selected, setSelected] = useState<TierKey>("annual");
+  const [showDayPasses, setShowDayPasses] = useState(true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [busyLabel, setBusyLabel] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [iapReason, setIapReason] = useState<string | null>(null);
-  // Live prices fetched straight from Google Play. When present, these
-  // override the backend PRICING display so the paywall always mirrors the
-  // Play checkout sheet (single source of truth = Play Console).
   const [livePrices, setLivePrices] = useState<Record<string, LivePrice>>({});
-  // Interstitial ad — shown when a free user dismisses the paywall to
-  // continue with the Soft Lock tier. Preloaded on mount so it's ready
-  // to display without a network wait when the user hits "Continue free".
-  // Premium & trial users never reach this trigger (paywall auto-bypass
-  // sends them straight to /(tabs)), so the ad naturally only reaches
-  // the free-tier audience.
   const interstitial = useInterstitialAd();
 
   useEffect(() => {
     analytics.logEvent("paywall_shown");
-    // Kick off interstitial preload immediately — most paywall views
-    // resolve either as a purchase (no ad) or as a dismiss (show ad),
-    // so the load has a full session to warm up.
     interstitial.reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -166,8 +165,6 @@ export default function PaywallScreen() {
         const byTier = new Map(p.plans.map((pl: Plan) => [pl.tier, pl]));
         const ordered = TIER_ORDER.map((t) => byTier.get(t)).filter(Boolean) as Plan[];
         setPlans(ordered);
-        // Day-pass section (may be absent on older backend versions —
-        // handle gracefully).
         const rawPasses: any[] = Array.isArray((p as any).day_passes) ? (p as any).day_passes : [];
         setDayPasses(
           rawPasses.filter((d) => DAY_PASS_TIER_ORDER.includes(d.tier)) as DayPass[],
@@ -188,9 +185,7 @@ export default function PaywallScreen() {
     })();
   }, []);
 
-  // Live Play Store prices (best-effort). If Play returns a price, it wins
-  // over the backend PRICING dict. Falls back silently on iOS / preview /
-  // non-Play devices where fetchLivePrices() returns {}.
+  // Live Play Store prices (best-effort). If Play returns a price, it wins.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -203,13 +198,7 @@ export default function PaywallScreen() {
   }, []);
 
   // Freemium exit — dismissing the paywall routes the user into the Soft
-  // Lock (free-tier) experience instead of closing the app. The AdMob
-  // rewarded-ad flow requires free users to exist; the previous
-  // hard-paywall behavior contradicted that. Play Subscriptions policy is
-  // still satisfied because (a) subscription is offered on the same
-  // screen, (b) the dismiss button is clearly labelled, and (c) the free
-  // experience is functional (Soft Lock — not a "trial with countdown"
-  // dark pattern).
+  // Lock (free-tier) experience instead of closing the app.
   const confirmDismiss = useCallback(() => {
     analytics.logEvent("paywall_dismiss_prompted");
     Alert.alert(
@@ -225,23 +214,13 @@ export default function PaywallScreen() {
           text: "Continue free",
           onPress: () => {
             analytics.logEvent("paywall_dismissed_to_free");
-            // Persist the choice so subsequent cold-starts route directly
-            // to /(tabs) instead of bouncing back through /paywall.
             void saveOnboarding({ dismissedPaywall: true });
-            // Also mark the post-trial paywall as acknowledged so the
-            // Vault stops force-redirecting here every focus. The
-            // trial-consumed status stays on the server — this flag is
-            // purely a "don't nag" marker.
             void (async () => {
               try {
                 const AsyncStorage = (await import("@react-native-async-storage/async-storage")).default;
                 await AsyncStorage.setItem("ironlock.trial_paywall_acknowledged", "1");
               } catch { /* non-fatal */ }
             })();
-            // Fire interstitial BEFORE routing so the transition feels
-            // like a natural ad break instead of an unexpected pop-up
-            // on the Vault. Best-effort — cooldown/not-ready both fall
-            // through silently to the /(tabs) route.
             void (async () => {
               try { await interstitial.show("paywall_dismiss"); }
               catch { /* ad failure never blocks routing */ }
@@ -254,25 +233,19 @@ export default function PaywallScreen() {
     );
   }, [router, interstitial]);
 
-  // Android hardware back — surface the same dismiss dialog rather than
-  // silently trapping the user (Play policy compliance).
+  // Android hardware back — surface the dismiss dialog.
   useFocusEffect(
     useCallback(() => {
       const sub = BackHandler.addEventListener("hardwareBackPress", () => {
         analytics.logEvent("paywall_back_pressed");
         confirmDismiss();
-        return true; // we handled it — the dialog is now on screen
+        return true;
       });
       return () => sub.remove();
     }, [confirmDismiss]),
   );
 
-  // Silent premium status check on mount — if user has an active PAID
-  // subscription (e.g. RTDN webhook fired while they were away), skip the
-  // paywall. Trial users have `active: true` too, but we WANT them to reach
-  // the paywall so they can upgrade before the trial expires. Without this
-  // guard, tapping "UPGRADE" on the trial chip in the Vault bounces the
-  // user right back to the Vault (auto-bypass fires on a trial-active user).
+  // Silent premium status check on mount — bypass paywall for active PAID.
   useEffect(() => {
     (async () => {
       try {
@@ -282,21 +255,16 @@ export default function PaywallScreen() {
           analytics.logEvent("paywall_auto_bypassed_active_premium");
           router.replace("/(tabs)");
         }
-      } catch { /* silent — if we can't check, user must purchase */ }
+      } catch { /* silent */ }
     })();
   }, [router]);
 
-  // Shared purchase pipeline — the main "CONTINUE" button uses the
-  // currently-selected tier, but day-pass rows call this directly with
-  // their own tier so users can one-tap a day pass without touching the
-  // subscription selector.
+  // Shared purchase pipeline.
   const doPurchase = useCallback(async (tier: TierKey) => {
     if (busy) return;
     setBusy(true);
     setBusyLabel("Opening Play Store…");
     setErrorMsg(null);
-    // Capture locale/region once at the top so both success and failure
-    // events tag the transaction with the same locale context.
     const purchaseContext = (() => {
       try {
         const locales = Localization.getLocales?.() ?? [];
@@ -341,8 +309,6 @@ export default function PaywallScreen() {
         original_json: result.originalJson,
         signature: result.signature,
       });
-      // finishPurchase auto-consumes CONSUMABLE tiers (day passes) and
-      // acks the rest as non-consumable — see iap.ts.
       await finishPurchase(result.raw, { productId: result.productId });
       analytics.logEvent("paywall_purchase_verified", { tier, verified: !!verify.verified });
 
@@ -374,7 +340,6 @@ export default function PaywallScreen() {
           ...purchaseContext,
         });
         try { mixpanel.flush(); } catch { /* noop */ }
-        // Only fire Revenue trackCharge on non-restore, fresh purchases.
         if (amountMajor > 0) {
           try { mixpanel.charge(amountMajor, { tier, currency: currencyCode }); } catch { /* noop */ }
         }
@@ -386,9 +351,6 @@ export default function PaywallScreen() {
         });
       } catch { /* analytics best-effort */ }
 
-      // Re-poll premium status so `trackTrialLifecycle` can detect the
-      // trial → active_paid transition and fire `trial_converted` NOW
-      // instead of waiting for the next cold-start. Fire-and-forget.
       try {
         const idForLifecycle = await getOrCreateDeviceId();
         const freshStatus = await api.premiumStatus(idForLifecycle);
@@ -413,8 +375,6 @@ export default function PaywallScreen() {
     setBusyLabel("Restoring…");
     setErrorMsg(null);
     analytics.logEvent("paywall_restore_started");
-    // Capture locale context so restore events are cohortable by country
-    // (parity with the buy() flow).
     const restoreContext = (() => {
       try {
         const locales = Localization.getLocales?.() ?? [];
@@ -432,12 +392,6 @@ export default function PaywallScreen() {
       const deviceId = await getOrCreateDeviceId();
       const results = await restorePurchases();
       let restoredOne = false;
-      // Track each successfully-verified restored purchase as a
-      // `paywall_purchase_completed` event so Mixpanel counts match
-      // Play Console. Reinstalls / device-switches previously showed as
-      // a purchase in Play but a missing event in Mixpanel — this fixes
-      // the gap. `is_restore: true` lets you filter these out of your
-      // "new subscribers" funnel if needed.
       for (const r of results) {
         if (!r.ok || !r.productId || !r.purchaseToken) continue;
         try {
@@ -452,8 +406,6 @@ export default function PaywallScreen() {
           });
           if (v.verified || v.signature_verified) {
             restoredOne = true;
-            // Reverse-lookup tier from productId (buy() has `selected` in
-            // scope; restore doesn't — the user picked nothing).
             let restoredTier: TierKey = "monthly";
             if (r.productId === TIER_TO_PRODUCT_ID.annual) restoredTier = "annual";
             else if (r.productId === TIER_TO_PRODUCT_ID.lifetime) restoredTier = "lifetime";
@@ -474,11 +426,6 @@ export default function PaywallScreen() {
               amountMajor = plan.amount_minor / 100;
               priceMicros = plan.amount_minor * 10_000;
             }
-            // NOTE: we do NOT fire mixpanel.charge() on restore — that
-            // would double-count revenue in Mixpanel Revenue Reports.
-            // Original charge was already recorded when the user first
-            // subscribed. We only fire the regular event so funnel counts
-            // stay accurate.
             mixpanel.track("paywall_purchase_completed", {
               tier: restoredTier,
               product_id: r.productId,
@@ -486,7 +433,7 @@ export default function PaywallScreen() {
               price_micros: priceMicros,
               currency: currencyCode,
               verified: !!v.verified,
-              is_restore: true,   // ← key distinguisher
+              is_restore: true,
               ...restoreContext,
             });
             try { mixpanel.flush(); } catch { /* noop */ }
@@ -501,7 +448,6 @@ export default function PaywallScreen() {
       }
       if (restoredOne) {
         analytics.logEvent("paywall_restore_success", restoreContext);
-        // Also re-poll premium so trial→paid transition is captured.
         try {
           const idForLifecycle = await getOrCreateDeviceId();
           const freshStatus = await api.premiumStatus(idForLifecycle);
@@ -530,198 +476,203 @@ export default function PaywallScreen() {
     }
   };
 
+  const ctaLabel =
+    selected === "annual"
+      ? "START 1-MONTH FREE TRIAL"
+      : selected === "lifetime"
+      ? "GET LIFETIME ACCESS"
+      : "CONTINUE";
+
   return (
     <>
       <Stack.Screen
         options={{
           headerShown: false,
-          gestureEnabled: false,   // block iOS swipe-back
+          gestureEnabled: false,
           animation: "fade",
         }}
       />
-      <SafeAreaView style={styles.root} edges={["top", "bottom"]}>
-        {/* Close button — Play Store Subscriptions policy requires a
-            clearly visible dismiss control. Tapping it opens a confirmation
-            dialog that lets the user either stay on the paywall or exit the
-            app. Positioned in the top-right corner with a generous hitSlop
-            so it's easy to tap on any screen size. */}
-        <Pressable
-          onPress={confirmDismiss}
-          hitSlop={20}
-          style={styles.closeBtn}
-          accessibilityLabel="Close paywall"
-          accessibilityRole="button"
-          testID="paywall-close-button"
-        >
-          <Ionicons name="close" size={26} color={colors.textPrimary} />
-        </Pressable>
+      <StatusBar barStyle="dark-content" backgroundColor={BG} />
+      <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+        {/* HEADER */}
+        <View style={styles.header}>
+          <View />
+          <Pressable
+            onPress={confirmDismiss}
+            hitSlop={20}
+            style={styles.closeButton}
+            accessibilityLabel="Close paywall"
+            accessibilityRole="button"
+            testID="paywall-close-button"
+          >
+            <Text style={styles.closeText}>×</Text>
+          </Pressable>
+        </View>
 
         <ScrollView
-          contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
         >
-          {/* Freemium banner — the app is fully usable on the free tier
-              (Soft Lock + rewarded ads). Premium removes ads and unlocks
-              Hard Lock. This copy is intentionally non-pressuring; Play
-              Subscriptions policy penalizes "required to use" language on
-              apps that DO offer a functional free tier. */}
-          <View style={styles.reqBanner} testID="paywall-freemium-banner">
-            <Ionicons name="star" size={16} color={colors.brand} />
-            <Text style={styles.reqBannerText}>
+          {/* FREE PLAN MESSAGE */}
+          <View style={styles.freePlanBanner} testID="paywall-freemium-banner">
+            <View style={styles.starCircle}>
+              <Text style={styles.star}>★</Text>
+            </View>
+            <Text style={styles.freePlanText}>
               Free plan available · Premium unlocks the full experience
             </Text>
           </View>
 
-          {/* Hero */}
+          {/* HERO */}
           <View style={styles.hero}>
-            <View style={styles.iconWrap}>
-              <Ionicons name="lock-closed" size={32} color={colors.brand} />
+            <View style={styles.heroIcon}>
+              <Text style={styles.lockEmoji}>🔒</Text>
             </View>
-            <Text style={styles.title}>Unbreakable Discipline</Text>
-            <Text style={styles.subtitle}>
-              IronLock is a one-way commitment. Pick your plan.
+            <Text style={styles.heroTitle}>Unbreakable Discipline</Text>
+            <Text style={styles.heroSubtitle}>
+              IronLock is a one-way commitment.{"\n"}
+              Pick your plan.
             </Text>
           </View>
 
-          {/* Value promises */}
-          <View style={styles.promiseList}>
-            {PROMISES.map((p) => (
-              <View key={p} style={styles.promiseRow}>
-                <Ionicons name="checkmark-circle" size={18} color={colors.brand} />
-                <Text style={styles.promiseText}>{p}</Text>
+          {/* BENEFITS */}
+          <View style={styles.benefitsContainer}>
+            {PROMISES.map((benefit, index) => (
+              <View key={index} style={styles.benefitRow}>
+                <View style={styles.checkCircle}>
+                  <Text style={styles.checkText}>✓</Text>
+                </View>
+                <Text style={styles.benefitText}>{benefit}</Text>
               </View>
             ))}
           </View>
 
-          {/* For traders — dedicated persona pitch for stock/crypto/forex
-              users. Placed above the cross-platform banner because it's
-              a specific value-prop hook. Free tier includes trading in
-              the blocklist, but Premium unlocks unlimited multi-day locks
-              AND the Market-Hours preset (schedule "no touch till close"). */}
-          <View style={styles.tradersCard}>
-            <View style={styles.tradersHeader}>
-              <Ionicons name="trending-up" size={18} color={colors.brand} />
-              <Text style={styles.tradersHeaderText}>FOR TRADERS</Text>
-              <View style={styles.tradersNewBadge}>
-                <Text style={styles.tradersNewBadgeText}>NEW</Text>
+          {/* TRADER SECTION */}
+          <View style={styles.traderCard}>
+            <View style={styles.traderHeader}>
+              <Text style={styles.traderArrow}>↗</Text>
+              <Text style={styles.traderLabel}>FOR TRADERS</Text>
+              <View style={styles.newBadge}>
+                <Text style={styles.newBadgeText}>NEW</Text>
               </View>
             </View>
-            <Text style={styles.tradersTitle}>Beat FOMO. Every session.</Text>
-            <Text style={styles.tradersCopy}>
-              78% of day traders lose money. Discipline is the edge. Seal Robinhood, Coinbase, Zerodha, TradingView & 70+ more with one tap — for the full 9:30–4 window.
+            <Text style={styles.traderTitle}>Beat FOMO. Every session.</Text>
+            <Text style={styles.traderDescription}>
+              Discipline is the edge. Seal your trading apps during market
+              hours and prevent revenge trading, FOMO entries and
+              over-trading.
             </Text>
-            <View style={styles.tradersBullets}>
-              <TraderBullet icon="calendar-outline" text="Market-Hours preset · US, India, UK, EU" />
-              <TraderBullet icon="infinite-outline" text="Unlimited multi-day locks" premiumOnly />
-              <TraderBullet icon="shield-checkmark-outline" text="Web-login bypass sealed (browsers + stores)" />
-              <TraderBullet icon="analytics-outline" text="Also blocks TradingView, Investing, Bloomberg" />
+            <View style={styles.traderFeatures}>
+              {TRADER_FEATURES.map((feature, index) => (
+                <View key={index} style={styles.traderFeatureRow}>
+                  <Text style={styles.traderBullet}>
+                    {index === 0 ? "▦" : index === 1 ? "∞" : index === 2 ? "◇" : "⌁"}
+                  </Text>
+                  <Text style={styles.traderFeatureText}>{feature}</Text>
+                </View>
+              ))}
+            </View>
+            <View style={styles.premiumBadge}>
+              <Text style={styles.premiumBadgeText}>PREMIUM</Text>
             </View>
           </View>
 
-          {/* Cross-platform expansion promise — reassures buyers that today's
-              subscription covers tomorrow's iOS / Windows / Mac clients at no
-              extra cost. Placed above tier cards for maximum influence on
-              the buy decision. */}
-          <View style={styles.crossPlatformBanner}>
-            <View style={styles.crossPlatformIcons}>
-              <Ionicons name="logo-apple" size={18} color={colors.brand} />
-              <Ionicons name="logo-windows" size={16} color={colors.brand} />
-              <Ionicons name="desktop-outline" size={18} color={colors.brand} />
+          {/* CROSS PLATFORM */}
+          <View style={styles.platformCard}>
+            <View style={styles.platformIcons}>
+              <Text style={styles.platformIcon}>●</Text>
+              <Text style={styles.platformIcon}>▦</Text>
+              <Text style={styles.platformIcon}>▰</Text>
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.crossPlatformTitle}>
+            <View style={styles.platformTextContainer}>
+              <Text style={styles.platformTitle}>
                 Coming soon for iOS, Windows & Mac
               </Text>
-              <Text style={styles.crossPlatformSubtitle}>
+              <Text style={styles.platformSubtitle}>
                 Included in your Premium — no extra charge, ever.
               </Text>
             </View>
           </View>
 
-          {/* Currency toggle removed — auto-detected from device locale.
-              Indian users see INR, everyone else sees USD. On real devices
-              the live Play Store price (already in local currency) further
-              overrides the display, so this is a fallback-only default. */}
-
-          {/* Tier cards */}
           {loading ? (
-            <ActivityIndicator color={colors.brand} style={{ marginVertical: space.xl }} />
+            <ActivityIndicator color={BLUE} style={{ marginVertical: 30 }} />
           ) : (
             <>
-              {/* Day passes — low-friction "just try it" section. Each row
-                  is its own one-tap buy button (no shared selector), so
-                  a trader who wants a single session can commit in one
-                  tap. Hidden until pricing loads to avoid a layout flash. */}
+              {/* DAY PASSES */}
               {dayPasses.length > 0 && (
-                <View style={styles.dayPassSection} testID="paywall-day-passes">
-                  <View style={styles.dayPassHeader}>
-                    <Ionicons name="flash-outline" size={16} color={colors.brand} />
-                    <Text style={styles.dayPassHeaderText}>TRY A DAY PASS</Text>
-                    <View style={styles.dayPassNoCommitBadge}>
-                      <Text style={styles.dayPassNoCommitText}>NO SUBSCRIPTION</Text>
+                <>
+                  <Pressable
+                    onPress={() => setShowDayPasses(!showDayPasses)}
+                    style={styles.dayPassHeader}
+                    testID="paywall-day-passes"
+                  >
+                    <View style={styles.dayPassHeaderLeft}>
+                      <Text style={styles.lightning}>ϟ</Text>
+                      <Text style={styles.dayPassTitle}>TRY A DAY PASS</Text>
+                      <View style={styles.noSubscriptionBadge}>
+                        <Text style={styles.noSubscriptionText}>NO SUBSCRIPTION</Text>
+                      </View>
                     </View>
-                  </View>
-                  <Text style={styles.dayPassHelp}>
+                    <Text style={styles.chevron}>{showDayPasses ? "⌃" : "⌄"}</Text>
+                  </Pressable>
+                  <Text style={styles.dayPassSubtitle}>
                     One-time purchase · full premium · re-buy any time.
                   </Text>
-                  <View style={styles.dayPassRows}>
-                    {dayPasses.map((dp) => {
-                      const live = livePrices[TIER_TO_PRODUCT_ID[dp.tier as TierKey]];
-                      const display = live?.display || dp.amount_display;
-                      const isBusyThisTier = busy && busyLabel !== "Restoring…";
-                      return (
-                        <Pressable
-                          key={dp.tier}
-                          onPress={() => doPurchase(dp.tier as TierKey)}
-                          disabled={busy}
-                          style={({ pressed }) => [
-                            styles.dayPassRow,
-                            pressed && !busy && styles.dayPassRowPressed,
-                            busy && { opacity: 0.6 },
-                          ]}
-                          testID={`paywall-day-pass-${dp.tier}`}
-                        >
-                          <View style={styles.dayPassLeft}>
-                            <Text style={styles.dayPassDuration}>
-                              {dp.duration_days}{" "}
-                              <Text style={styles.dayPassDurationUnit}>
-                                {dp.duration_days === 1 ? "DAY" : "DAYS"}
+
+                  {showDayPasses && (
+                    <View style={styles.dayPassContainer}>
+                      {dayPasses.map((dp) => {
+                        const live = livePrices[TIER_TO_PRODUCT_ID[dp.tier as TierKey]];
+                        const display = live?.display || dp.amount_display;
+                        const isBusyThisTier = busy && busyLabel !== "Restoring…";
+                        return (
+                          <View key={dp.tier} style={styles.dayPassCard}>
+                            <View>
+                              <View style={styles.dayPassTitleRow}>
+                                <Text style={styles.dayPassNumber}>{dp.duration_days}</Text>
+                                <Text style={styles.dayPassUnit}>
+                                  {dp.duration_days === 1 ? "DAY" : "DAYS"}
+                                </Text>
+                              </View>
+                              <Text style={styles.dayPassDescription}>
+                                Full premium access
                               </Text>
-                            </Text>
-                            <Text style={styles.dayPassSub}>Full premium access</Text>
-                          </View>
-                          <View style={styles.dayPassRight}>
-                            <Text style={styles.dayPassPrice}>{display}</Text>
-                            <View style={styles.dayPassBuyChip}>
-                              {isBusyThisTier ? (
-                                <ActivityIndicator color="#FFFFFF" size="small" />
-                              ) : (
-                                <Text style={styles.dayPassBuyText}>BUY</Text>
-                              )}
+                            </View>
+                            <View style={styles.dayPassPurchase}>
+                              <Text style={styles.dayPassPrice}>{display}</Text>
+                              <Pressable
+                                disabled={busy}
+                                style={styles.buyButton}
+                                onPress={() => doPurchase(dp.tier as TierKey)}
+                                testID={`paywall-day-pass-${dp.tier}`}
+                              >
+                                {isBusyThisTier ? (
+                                  <ActivityIndicator color="#FFFFFF" size="small" />
+                                ) : (
+                                  <Text style={styles.buyButtonText}>BUY</Text>
+                                )}
+                              </Pressable>
                             </View>
                           </View>
-                        </Pressable>
-                      );
-                    })}
+                        );
+                      })}
+                    </View>
+                  )}
+
+                  {/* DIVIDER */}
+                  <View style={styles.dividerContainer}>
+                    <View style={styles.divider} />
+                    <Text style={styles.dividerText}>OR SAVE WITH A PLAN</Text>
+                    <View style={styles.divider} />
                   </View>
-                  <View style={styles.dayPassDivider}>
-                    <View style={styles.dayPassDividerLine} />
-                    <Text style={styles.dayPassDividerText}>OR SAVE WITH A PLAN</Text>
-                    <View style={styles.dayPassDividerLine} />
-                  </View>
-                </View>
+                </>
               )}
-              <View style={styles.tiers}>
+
+              {/* PLAN CARDS */}
               {plans.map((pl) => {
                 const active = selected === pl.tier;
-                // Prefer Google Play's live formatted price when we have it —
-                // that's the number the user will actually see on the Play
-                // checkout sheet. Falls back to the backend-provided display
-                // (used in Expo Go / iOS / when Play SKU cache is cold).
                 const live = livePrices[TIER_TO_PRODUCT_ID[pl.tier]];
                 const priceDisplay = live?.display || pl.amount_display;
-                // Rebuild trial copy from live price when possible so the "1
-                // month free, then ₹999/year" string never drifts from Play.
                 const trialCopy =
                   pl.tier === "annual" && live?.display
                     ? `1 month free, then ${live.display}/year`
@@ -729,481 +680,639 @@ export default function PaywallScreen() {
                 return (
                   <Pressable
                     key={pl.tier}
-                    style={[styles.tierCard, active && styles.tierCardActive]}
                     onPress={() => {
                       setSelected(pl.tier);
-                      // Drop-off signal: track WHICH plan the user last
-                      // considered before quitting the paywall.
                       mixpanel.track("paywall_plan_selected", {
                         tier: pl.tier,
                         price_display: priceDisplay,
-                        currency: currency,
+                        currency,
                       });
                     }}
+                    style={[styles.planCard, active && styles.selectedPlanCard]}
                     testID={`paywall-tier-${pl.tier}`}
                   >
-                    <View style={styles.tierHeader}>
-                      <Text style={[styles.tierLabel, active && styles.tierLabelActive]}>{pl.label}</Text>
+                    <View style={styles.planTopRow}>
+                      <Text style={[styles.planTitle, active && styles.selectedPlanTitle]}>
+                        {pl.label}
+                      </Text>
                       {!!pl.badge && (
-                        <View style={styles.badge}>
-                          <Text style={styles.badgeText}>{pl.badge}</Text>
+                        <View style={styles.planBadge}>
+                          <Text style={styles.planBadgeText}>{pl.badge}</Text>
                         </View>
                       )}
                     </View>
-                    <View style={styles.tierPriceRow}>
-                      <Text style={styles.tierPrice}>{priceDisplay}</Text>
-                      <Text style={styles.tierBilling}>{" " + pl.billing}</Text>
+                    <View style={styles.priceRow}>
+                      <Text style={styles.planPrice}>{priceDisplay}</Text>
+                      <Text style={styles.planSuffix}>{pl.billing}</Text>
                     </View>
                     {!!trialCopy && (
-                      <Text style={styles.trialCopy}>{trialCopy}</Text>
+                      <Text style={styles.planDescription}>{trialCopy}</Text>
                     )}
-                    <View
-                      style={[styles.radio, active && styles.radioActive]}
-                      pointerEvents="none"
-                    >
-                      {active && <View style={styles.radioDot} />}
+                    <View style={[styles.radio, active && styles.radioSelected]} pointerEvents="none">
+                      {active && <View style={styles.radioInner} />}
                     </View>
                   </Pressable>
                 );
               })}
-            </View>
             </>
           )}
 
-          {!!errorMsg && (
-            <Text style={styles.error}>{errorMsg}</Text>
-          )}
-          {!!iapReason && (
-            <Text style={styles.notice}>{iapReason}</Text>
-          )}
-        </ScrollView>
+          {!!errorMsg && <Text style={styles.error}>{errorMsg}</Text>}
+          {!!iapReason && <Text style={styles.notice}>{iapReason}</Text>}
 
-        {/* Sticky CTA */}
-        <View style={styles.cta}>
-          <Pressable
-            style={[styles.primaryBtn, busy && styles.primaryBtnDisabled]}
-            onPress={buy}
-            disabled={busy || loading}
-            testID="paywall-buy-button"
-          >
-            {busy ? (
-              <>
-                <ActivityIndicator color="#fff" />
-                <Text style={styles.primaryBtnText}>{busyLabel || "Working…"}</Text>
-              </>
-            ) : (
-              <Text style={styles.primaryBtnText}>
-                {selected === "annual" ? "START 1-MONTH FREE TRIAL" : "CONTINUE"}
+          {/* CTA AREA */}
+          <View style={styles.bottomArea}>
+            <Pressable
+              style={[styles.mainCTA, busy && styles.ctaDisabled]}
+              onPress={buy}
+              disabled={busy || loading}
+              testID="paywall-buy-button"
+            >
+              {busy ? (
+                <>
+                  <ActivityIndicator color="#FFFFFF" />
+                  <Text style={styles.mainCTAText}>{busyLabel || "Working…"}</Text>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.mainCTAText}>{ctaLabel}</Text>
+                  <Text style={styles.ctaArrow}>→</Text>
+                </>
+              )}
+            </Pressable>
+
+            <Pressable onPress={restore} disabled={busy} testID="paywall-restore-button">
+              <Text style={styles.restoreText}>Restore Purchases</Text>
+            </Pressable>
+
+            <Pressable onPress={confirmDismiss} disabled={busy} testID="paywall-continue-free-button">
+              <Text style={styles.freeVersionText}>
+                Continue with free version (Soft Lock + ads)
               </Text>
-            )}
-          </Pressable>
-          <Pressable onPress={restore} disabled={busy} style={styles.restoreBtn} testID="paywall-restore-button">
-            <Text style={styles.restoreText}>Restore Purchases</Text>
-          </Pressable>
-          {/* Explicit "continue free" escape hatch — the AdMob rewarded-ads
-              monetization model requires free users to reach the Dashboard.
-              This is the visible secondary path (X button + hardware back
-              also route here via confirmDismiss). Deliberately subdued so
-              the Premium CTA remains dominant. */}
-          <Pressable
-            onPress={confirmDismiss}
-            disabled={busy}
-            style={styles.freeLinkBtn}
-            testID="paywall-continue-free-button"
-          >
-            <Text style={styles.freeLinkText}>
-              Continue with free version (Soft Lock + ads)
+            </Pressable>
+
+            <Text style={styles.legalText}>
+              Cancel anytime in Google Play. By continuing you accept our{" "}
+              <Text style={styles.linkText} onPress={() => router.push("/data-deletion")}>
+                Terms & Privacy Policy
+              </Text>
+              .
             </Text>
-          </Pressable>
-          <Text style={styles.legalCopy}>
-            Cancel anytime in Google Play. By continuing you accept our{" "}
-            <Text style={styles.legalLink} onPress={() => router.push("/data-deletion")}>Terms &amp; Privacy Policy</Text>.
-          </Text>
-        </View>
+          </View>
+
+          <View style={styles.bottomSpacing} />
+        </ScrollView>
       </SafeAreaView>
     </>
   );
 }
 
-// Small render helper — kept out of the main component so we don't
-// pollute its closure. Icon-first bullet with an optional "Premium"
-// suffix chip for perks that gate behind the subscription.
-function TraderBullet({ icon, text, premiumOnly }: {
-  icon: React.ComponentProps<typeof Ionicons>["name"];
-  text: string;
-  premiumOnly?: boolean;
-}) {
-  return (
-    <View style={styles.traderBulletRow}>
-      <Ionicons name={icon} size={16} color={colors.textSecondary} />
-      <Text style={styles.traderBulletText}>{text}</Text>
-      {premiumOnly && (
-        <View style={styles.premiumChip}>
-          <Text style={styles.premiumChipText}>PREMIUM</Text>
-        </View>
-      )}
-    </View>
-  );
-}
-
-
+/* =====================================================
+   STYLES
+===================================================== */
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
-  // Dismiss (X) button — absolute so it floats above the ScrollView but stays
-  // inside the SafeAreaView. 44px hit target satisfies iOS/Android a11y.
-  closeBtn: {
-    position: "absolute",
-    top: Platform.select({ ios: 8, android: 12, default: 12 }),
-    right: 12,
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.surface,
+  safeArea: {
+    flex: 1,
+    backgroundColor: BG,
+  },
+  header: {
+    height: 58,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingHorizontal: 18,
+  },
+  closeButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: "#F7F8FA",
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: "#E1E5EA",
     alignItems: "center",
     justifyContent: "center",
-    zIndex: 10,
   },
-  // "Subscription required" banner — sits at the very top of the scroll,
-  // uses brand-tinted background so it reads as informational, not error.
-  reqBanner: {
+  closeText: {
+    fontSize: 39,
+    lineHeight: 42,
+    fontWeight: "300",
+    color: NAVY,
+    marginTop: -3,
+  },
+  scrollContent: {
+    paddingHorizontal: 18,
+    paddingBottom: 30,
+  },
+  /* FREE PLAN */
+  freePlanBanner: {
+    minHeight: 56,
+    borderRadius: 30,
+    backgroundColor: LIGHT_BLUE,
+    borderWidth: 1,
+    borderColor: "#C8DCFA",
+    paddingHorizontal: 18,
+    paddingVertical: 10,
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    alignSelf: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: radii.pill,
-    backgroundColor: colors.brand + "14",
-    borderWidth: 1,
-    borderColor: colors.brand + "33",
-    marginTop: space.md,
-    marginBottom: space.sm,
+    marginBottom: 38,
   },
-  reqBannerText: {
-    ...typography.caption,
-    color: colors.brand,
+  starCircle: {
+    width: 30,
+    height: 30,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 8,
+  },
+  star: {
+    fontSize: 25,
+    color: BLUE,
+  },
+  freePlanText: {
+    flex: 1,
+    color: BLUE,
+    fontSize: 15,
     fontWeight: "700",
-    letterSpacing: 0.3,
+    lineHeight: 21,
   },
-  scroll: { paddingHorizontal: space.xl, paddingBottom: space.xxl },
-  hero: { alignItems: "center", paddingTop: space.xl, paddingBottom: space.lg },
-  iconWrap: {
-    width: 64, height: 64, borderRadius: 32,
-    backgroundColor: colors.brand + "1A",
-    alignItems: "center", justifyContent: "center",
-    marginBottom: space.md,
-  },
-  title: { ...typography.h1, color: colors.textPrimary, textAlign: "center" },
-  subtitle: { ...typography.body, color: colors.textSecondary, textAlign: "center", marginTop: space.xs, paddingHorizontal: space.md },
-  promiseList: { gap: space.sm, marginTop: space.md, marginBottom: space.lg },
-  promiseRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  promiseText: { ...typography.body, color: colors.textSecondary, flex: 1 },
-  crossPlatformBanner: {
-    flexDirection: "row",
+  /* HERO */
+  hero: {
     alignItems: "center",
-    gap: 12,
-    padding: space.md,
-    marginBottom: space.md,
-    backgroundColor: colors.brand + "12",
-    borderWidth: 1,
-    borderColor: colors.brand + "44",
-    borderRadius: radii.lg,
+    paddingHorizontal: 15,
   },
-  crossPlatformIcons: {
-    flexDirection: "row",
+  heroIcon: {
+    width: 112,
+    height: 112,
+    borderRadius: 56,
+    backgroundColor: "#EDF4FF",
     alignItems: "center",
-    gap: 8,
-    paddingRight: 4,
-    borderRightWidth: StyleSheet.hairlineWidth,
-    borderRightColor: colors.brand + "44",
-    paddingVertical: 2,
+    justifyContent: "center",
+    marginBottom: 25,
   },
-  crossPlatformTitle: {
-    color: colors.brand,
-    fontSize: 13,
+  lockEmoji: {
+    fontSize: 48,
+  },
+  heroTitle: {
+    fontSize: 39,
+    lineHeight: 46,
+    color: NAVY,
     fontWeight: "800",
-    letterSpacing: 0.2,
+    textAlign: "center",
+    letterSpacing: -1.1,
   },
-  crossPlatformSubtitle: {
-    color: colors.textSecondary,
-    fontSize: 11,
-    lineHeight: 15,
+  heroSubtitle: {
+    marginTop: 13,
+    color: TEXT,
+    fontSize: 20,
+    lineHeight: 29,
+    textAlign: "center",
+    fontWeight: "400",
+  },
+  /* BENEFITS */
+  benefitsContainer: {
+    marginTop: 40,
+    marginBottom: 30,
+  },
+  benefitRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    marginBottom: 20,
+  },
+  checkCircle: {
+    width: 29,
+    height: 29,
+    borderRadius: 15,
+    backgroundColor: BLUE,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 13,
     marginTop: 2,
   },
-  currencyRow: {
+  checkText: {
+    color: "#FFFFFF",
+    fontSize: 18,
+    fontWeight: "800",
+  },
+  benefitText: {
+    flex: 1,
+    color: TEXT,
+    fontSize: 19,
+    lineHeight: 27,
+  },
+  /* TRADER CARD */
+  traderCard: {
+    backgroundColor: "#F5F9FF",
+    borderWidth: 1.5,
+    borderColor: BLUE,
+    borderRadius: 27,
+    padding: 22,
+    marginTop: 10,
+    marginBottom: 18,
+  },
+  traderHeader: {
     flexDirection: "row",
-    alignSelf: "center",
-    gap: 6,
-    padding: 4,
-    backgroundColor: colors.surface,
-    borderRadius: radii.pill,
-    marginBottom: space.md,
+    alignItems: "center",
+    marginBottom: 14,
+  },
+  traderArrow: {
+    color: BLUE,
+    fontSize: 27,
+    marginRight: 9,
+    fontWeight: "700",
+  },
+  traderLabel: {
+    color: BLUE,
+    fontSize: 18,
+    fontWeight: "800",
+    letterSpacing: 1.5,
+  },
+  newBadge: {
+    marginLeft: 10,
+    backgroundColor: BLUE,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 15,
+  },
+  newBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+  },
+  traderTitle: {
+    color: NAVY,
+    fontSize: 25,
+    lineHeight: 31,
+    fontWeight: "800",
+    marginBottom: 10,
+  },
+  traderDescription: {
+    color: TEXT,
+    fontSize: 17,
+    lineHeight: 25,
+  },
+  traderFeatures: {
+    marginTop: 17,
+  },
+  traderFeatureRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    marginBottom: 13,
+  },
+  traderBullet: {
+    width: 28,
+    color: TEXT,
+    fontSize: 21,
+    marginTop: -2,
+  },
+  traderFeatureText: {
+    flex: 1,
+    color: NAVY,
+    fontSize: 16,
+    lineHeight: 23,
+  },
+  premiumBadge: {
+    alignSelf: "flex-end",
+    backgroundColor: BLUE,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    marginTop: -5,
+  },
+  premiumBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 0.6,
+  },
+  /* PLATFORMS */
+  platformCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#F0F6FF",
+    borderRadius: 25,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: "#C6DBF8",
+    padding: 20,
+    marginBottom: 30,
   },
-  currencyPill: { paddingHorizontal: 18, paddingVertical: 6, borderRadius: radii.pill },
-  currencyPillActive: { backgroundColor: colors.brand },
-  currencyText: { color: colors.textSecondary, fontWeight: "700", fontSize: 12, letterSpacing: 1 },
-  currencyTextActive: { color: "#fff" },
-  tiers: { gap: space.sm, marginTop: space.sm },
-  // ---- Day-pass section ------------------------------------------------
-  dayPassSection: {
-    marginTop: space.sm,
-    marginBottom: space.md,
+  platformIcons: {
+    width: 90,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-around",
+    paddingRight: 12,
+    borderRightWidth: 1,
+    borderRightColor: "#C8D9EF",
   },
+  platformIcon: {
+    color: BLUE,
+    fontSize: 24,
+    fontWeight: "700",
+  },
+  platformTextContainer: {
+    flex: 1,
+    paddingLeft: 16,
+  },
+  platformTitle: {
+    color: BLUE,
+    fontSize: 17,
+    lineHeight: 23,
+    fontWeight: "800",
+  },
+  platformSubtitle: {
+    color: TEXT,
+    fontSize: 15,
+    lineHeight: 21,
+    marginTop: 5,
+  },
+  /* DAY PASSES */
   dayPassHeader: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginBottom: 4,
+    justifyContent: "space-between",
   },
-  dayPassHeaderText: {
-    ...typography.label,
-    color: colors.brand,
-    letterSpacing: 1.6,
-    fontSize: 12,
+  dayPassHeaderLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    flex: 1,
   },
-  dayPassNoCommitBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: radii.pill,
-    backgroundColor: colors.brandDim,
+  lightning: {
+    color: BLUE,
+    fontSize: 29,
+    fontWeight: "700",
+    marginRight: 9,
+  },
+  dayPassTitle: {
+    color: BLUE,
+    fontSize: 18,
+    fontWeight: "800",
+    letterSpacing: 1.7,
+  },
+  noSubscriptionBadge: {
+    marginLeft: 9,
+    marginTop: 2,
+    borderRadius: 15,
+    borderWidth: 1.5,
+    borderColor: "#A4C4EE",
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  noSubscriptionText: {
+    color: BLUE,
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 1.1,
+  },
+  chevron: {
+    color: BLUE,
+    fontSize: 25,
+    paddingLeft: 10,
+  },
+  dayPassSubtitle: {
+    color: TEXT,
+    fontSize: 16,
+    lineHeight: 23,
+    marginTop: 6,
+    marginBottom: 15,
+  },
+  dayPassContainer: {
+    gap: 12,
+  },
+  dayPassCard: {
+    minHeight: 130,
+    backgroundColor: CARD,
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: colors.borderActive,
-    marginLeft: 4,
+    borderColor: BORDER,
+    paddingHorizontal: 18,
+    paddingVertical: 18,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
   },
-  dayPassNoCommitText: {
-    color: colors.brand,
-    fontSize: 8,
+  dayPassTitleRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+  },
+  dayPassNumber: {
+    color: NAVY,
+    fontSize: 35,
+    fontWeight: "800",
+  },
+  dayPassUnit: {
+    color: TEXT,
+    fontSize: 16,
+    fontWeight: "800",
+    letterSpacing: 1.3,
+    marginLeft: 8,
+  },
+  dayPassDescription: {
+    color: TEXT,
+    fontSize: 15,
+    marginTop: 3,
+  },
+  dayPassPurchase: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  dayPassPrice: {
+    color: NAVY,
+    fontSize: 23,
+    fontWeight: "800",
+    marginRight: 10,
+  },
+  buyButton: {
+    minWidth: 103,
+    height: 52,
+    paddingHorizontal: 20,
+    borderRadius: 28,
+    backgroundColor: BLUE,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  buyButtonText: {
+    color: "#FFFFFF",
+    fontSize: 17,
     fontWeight: "800",
     letterSpacing: 1,
   },
-  dayPassHelp: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    marginBottom: space.sm,
-  },
-  dayPassRows: { gap: 8 },
-  dayPassRow: {
+  /* DIVIDER */
+  dividerContainer: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.sm,
-    paddingVertical: 14,
-    paddingHorizontal: space.md,
-    minHeight: 64,
+    marginVertical: 32,
   },
-  dayPassRowPressed: {
-    borderColor: colors.brand,
-    backgroundColor: colors.brandDim,
+  divider: {
+    height: 1,
+    flex: 1,
+    backgroundColor: "#E5E8ED",
   },
-  dayPassLeft: { flex: 1 },
-  dayPassDuration: {
-    color: colors.textPrimary,
-    fontSize: 22,
+  dividerText: {
+    color: MUTED,
+    fontSize: 14,
+    fontWeight: "800",
+    letterSpacing: 1.8,
+    marginHorizontal: 14,
+  },
+  /* PLANS */
+  planCard: {
+    minHeight: 132,
+    backgroundColor: CARD,
+    borderRadius: 25,
+    borderWidth: 1.5,
+    borderColor: BORDER,
+    paddingHorizontal: 20,
+    paddingVertical: 18,
+    marginBottom: 14,
+    position: "relative",
+  },
+  selectedPlanCard: {
+    borderWidth: 2.5,
+    borderColor: BLUE,
+    backgroundColor: "#F6FAFF",
+  },
+  planTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingRight: 50,
+  },
+  planTitle: {
+    color: NAVY,
+    fontSize: 20,
+    fontWeight: "500",
+  },
+  selectedPlanTitle: {
+    color: BLUE,
+  },
+  planBadge: {
+    backgroundColor: BLUE,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 17,
+    marginLeft: 10,
+  },
+  planBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  priceRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    marginTop: 13,
+  },
+  planPrice: {
+    color: NAVY,
+    fontSize: 32,
     fontWeight: "800",
     letterSpacing: -0.5,
   },
-  dayPassDurationUnit: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: colors.textSecondary,
-    letterSpacing: 1.2,
+  planSuffix: {
+    color: TEXT,
+    fontSize: 17,
+    fontWeight: "500",
+    marginLeft: 7,
   },
-  dayPassSub: {
-    color: colors.textSecondary,
-    fontSize: 12,
-    marginTop: 2,
-  },
-  dayPassRight: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.sm,
-  },
-  dayPassPrice: {
-    color: colors.textPrimary,
+  planDescription: {
+    color: BLUE,
     fontSize: 16,
     fontWeight: "700",
+    marginTop: 7,
   },
-  dayPassBuyChip: {
-    backgroundColor: colors.brand,
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: radii.pill,
-    minWidth: 60,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  dayPassBuyText: {
-    color: "#FFFFFF",
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 1,
-  },
-  dayPassDivider: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginTop: space.lg,
-    marginBottom: space.sm,
-  },
-  dayPassDividerLine: {
-    flex: 1,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.border,
-  },
-  dayPassDividerText: {
-    ...typography.label,
-    color: colors.textTertiary,
-    letterSpacing: 1.5,
-    fontSize: 10,
-  },
-  tierCard: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.lg,
-    padding: space.md,
-    backgroundColor: colors.surface,
-    position: "relative",
-    paddingRight: space.xl + 8,
-  },
-  tierCardActive: {
-    borderColor: colors.brand,
-    borderWidth: 2,
-    backgroundColor: colors.brand + "0A",
-  },
-  tierHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  tierLabel: { ...typography.h3, color: colors.textPrimary },
-  tierLabelActive: { color: colors.brand },
-  badge: {
-    backgroundColor: colors.brand,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radii.pill,
-  },
-  badgeText: { color: "#fff", fontSize: 10, fontWeight: "800", letterSpacing: 0.5 },
-  tierPriceRow: { flexDirection: "row", alignItems: "baseline", marginTop: 4 },
-  tierPrice: { ...typography.h2, color: colors.textPrimary },
-  tierBilling: { ...typography.caption, color: colors.textSecondary },
-  trialCopy: { ...typography.caption, color: colors.brand, marginTop: 4, fontWeight: "600" },
   radio: {
     position: "absolute",
-    right: space.md,
-    top: "50%",
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 2,
-    borderColor: colors.border,
+    right: 19,
+    top: 27,
+    width: 31,
+    height: 31,
+    borderRadius: 16,
+    borderWidth: 3,
+    borderColor: "#DDE2E8",
     alignItems: "center",
     justifyContent: "center",
-    marginTop: -11,
   },
-  radioActive: { borderColor: colors.brand },
-  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.brand },
-  error: { color: colors.nuclear, textAlign: "center", marginTop: space.md, ...typography.caption },
-  notice: { color: colors.textTertiary, textAlign: "center", marginTop: space.sm, ...typography.caption, fontStyle: "italic" },
-  cta: {
-    paddingHorizontal: space.xl,
-    paddingTop: space.md,
-    paddingBottom: Platform.select({ ios: 0, android: space.md, default: space.md }),
+  radioSelected: {
+    borderColor: BLUE,
+  },
+  radioInner: {
+    width: 15,
+    height: 15,
+    borderRadius: 8,
+    backgroundColor: BLUE,
+  },
+  /* MESSAGES */
+  error: {
+    color: "#E94B4B",
+    textAlign: "center",
+    marginTop: 14,
+    fontSize: 13,
+  },
+  notice: {
+    color: MUTED,
+    textAlign: "center",
+    marginTop: 10,
+    fontSize: 13,
+    fontStyle: "italic",
+  },
+  /* CTA */
+  bottomArea: {
+    marginTop: 22,
+    paddingTop: 20,
     borderTopWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.bg,
-    gap: space.sm,
+    borderTopColor: "#E9EBEF",
   },
-  primaryBtn: {
-    backgroundColor: colors.brand,
-    paddingVertical: 16,
-    borderRadius: radii.pill,
+  mainCTA: {
+    height: 68,
+    borderRadius: 36,
+    backgroundColor: BLUE,
     alignItems: "center",
     justifyContent: "center",
     flexDirection: "row",
+    paddingHorizontal: 20,
     gap: 10,
   },
-  primaryBtnDisabled: { opacity: 0.7 },
-  primaryBtnText: { color: "#fff", fontWeight: "800", letterSpacing: 1.5, fontSize: 14 },
-  restoreBtn: { alignItems: "center", paddingVertical: 8 },
-  restoreText: { color: colors.textSecondary, fontSize: 13, textDecorationLine: "underline" },
-  freeLinkBtn: { alignItems: "center", paddingVertical: 8 },
-  freeLinkText: { color: colors.textTertiary, fontSize: 12, textDecorationLine: "underline" },
-  legalCopy: { color: colors.textTertiary, textAlign: "center", fontSize: 11, marginTop: 4, lineHeight: 16 },
-  legalLink: { color: colors.brand, textDecorationLine: "underline" },
-  // ==== For-Traders section ====
-  tradersCard: {
-    backgroundColor: colors.brandSoft,
-    borderColor: colors.brand,
-    borderWidth: 1,
-    borderRadius: radii.md,
-    padding: space.md,
-    marginBottom: space.md,
+  ctaDisabled: {
+    opacity: 0.7,
   },
-  tradersHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginBottom: 6,
-  },
-  tradersHeaderText: {
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 1.4,
-    color: colors.brand,
-  },
-  tradersNewBadge: {
-    backgroundColor: colors.brand,
-    borderRadius: radii.pill,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  tradersNewBadgeText: {
+  mainCTAText: {
     color: "#FFFFFF",
-    fontSize: 9,
-    fontWeight: "900",
-    letterSpacing: 0.8,
-  },
-  tradersTitle: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: "800",
-    color: colors.textPrimary,
-    letterSpacing: -0.3,
-    marginBottom: 6,
+    letterSpacing: 1.5,
   },
-  tradersCopy: {
+  ctaArrow: {
+    color: "#FFFFFF",
+    fontSize: 24,
+    fontWeight: "500",
+  },
+  restoreText: {
+    textAlign: "center",
+    color: TEXT,
+    fontSize: 17,
+    textDecorationLine: "underline",
+    marginTop: 22,
+  },
+  freeVersionText: {
+    textAlign: "center",
+    color: MUTED,
+    fontSize: 15,
+    textDecorationLine: "underline",
+    marginTop: 28,
+  },
+  legalText: {
+    textAlign: "center",
+    color: MUTED,
     fontSize: 13,
-    color: colors.textSecondary,
     lineHeight: 20,
-    marginBottom: space.sm,
+    marginTop: 23,
+    paddingHorizontal: 10,
   },
-  tradersBullets: {
-    gap: 8,
-    marginTop: 4,
+  linkText: {
+    color: BLUE,
+    textDecorationLine: "underline",
   },
-  traderBulletRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
+  bottomSpacing: {
+    height: 30,
   },
-  traderBulletText: {
-    flex: 1,
-    fontSize: 13,
-    color: colors.textPrimary,
-  },
-  premiumChip: {
-    backgroundColor: colors.brand,
-    borderRadius: radii.pill,
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-  },
-  premiumChipText: {
-    color: "#FFFFFF",
-    fontSize: 9,
-    fontWeight: "900",
-    letterSpacing: 0.6,
-  },
-
 });
