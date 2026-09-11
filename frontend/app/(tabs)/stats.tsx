@@ -11,7 +11,6 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import {
-  Target,
   Clock3,
   CalendarDays,
   ChartNoAxesCombined,
@@ -21,6 +20,15 @@ import {
   LockKeyhole,
   Cloud,
 } from "lucide-react-native";
+import Svg, {
+  Circle,
+  Line,
+  Polygon,
+  Defs,
+  LinearGradient as SvgGrad,
+  Stop,
+  Ellipse,
+} from "react-native-svg";
 
 import { api } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
@@ -39,6 +47,61 @@ const COLORS = {
   green: "#16B98B",
   purple: "#7C6CF6",
 };
+
+/* Bullseye target with an arrow striking the center (top-left logo). */
+function Bullseye() {
+  return (
+    <Svg width={54} height={54} viewBox="0 0 48 48">
+      <Defs>
+        <SvgGrad id="bull" x1="0" y1="0" x2="1" y2="1">
+          <Stop offset="0" stopColor="#4D8CFF" />
+          <Stop offset="1" stopColor="#2878F5" />
+        </SvgGrad>
+      </Defs>
+      <Circle cx="22" cy="26" r="18" stroke="url(#bull)" strokeWidth="4" fill="none" />
+      <Circle cx="22" cy="26" r="10" stroke="url(#bull)" strokeWidth="4" fill="none" />
+      <Circle cx="22" cy="26" r="3.4" fill="url(#bull)" />
+      {/* arrow shaft */}
+      <Line x1="43" y1="7" x2="26" y2="24" stroke="#2878F5" strokeWidth="3.2" strokeLinecap="round" />
+      {/* arrow head */}
+      <Polygon points="24.5,25.5 32.5,22 28,17.5" fill="#1E63D8" />
+      {/* fletching */}
+      <Line x1="43" y1="7" x2="37" y2="6" stroke="#2878F5" strokeWidth="3" strokeLinecap="round" />
+      <Line x1="43" y1="7" x2="44" y2="13" stroke="#2878F5" strokeWidth="3" strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+/* Two mountains with a sun behind and a flag on the taller summit. */
+function MountainScene() {
+  return (
+    <Svg width={96} height={70} viewBox="0 0 128 92">
+      <Defs>
+        <SvgGrad id="mtnR" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#7DA9FF" />
+          <Stop offset="1" stopColor="#2E6FE8" />
+        </SvgGrad>
+        <SvgGrad id="mtnL" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#C3CEFA" />
+          <Stop offset="1" stopColor="#93A8F3" />
+        </SvgGrad>
+      </Defs>
+      {/* sun */}
+      <Circle cx="84" cy="34" r="17" fill="#FCE6A0" />
+      <Circle cx="84" cy="34" r="17" fill="#FBD97A" opacity={0.45} />
+      {/* faint clouds */}
+      <Ellipse cx="16" cy="44" rx="15" ry="5" fill="#E3ECFB" />
+      <Ellipse cx="116" cy="60" rx="14" ry="5" fill="#E3ECFB" />
+      {/* left (shorter) mountain */}
+      <Polygon points="6,86 42,46 78,86" fill="url(#mtnL)" />
+      {/* right (taller) mountain */}
+      <Polygon points="50,86 92,24 128,86" fill="url(#mtnR)" />
+      {/* flag on the taller summit */}
+      <Line x1="92" y1="24" x2="92" y2="6" stroke="#15305E" strokeWidth="2.4" strokeLinecap="round" />
+      <Polygon points="92,7 108,11 92,17" fill="#2E82F8" />
+    </Svg>
+  );
+}
 
 export default function StatsScreen() {
   const [stats, setStats] = useState<{
@@ -82,26 +145,31 @@ export default function StatsScreen() {
         {/* HEADER */}
         <View style={styles.header}>
           <View style={styles.headerLeft}>
-            <View style={styles.targetContainer}>
-              <Target size={48} strokeWidth={2.4} color={COLORS.blue} />
+            <View style={styles.logoContainer}>
+              <Bullseye />
             </View>
             <View style={styles.headerText}>
-              <Text style={styles.title}>Focus Ledger</Text>
-              <Text style={styles.subtitle}>The discipline you&apos;ve earned</Text>
+              <Text
+                style={styles.title}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+              >
+                Focus Ledger
+              </Text>
+              <Text
+                style={styles.subtitle}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+              >
+                The discipline you&apos;ve earned
+              </Text>
             </View>
           </View>
 
           {/* Mountain illustration */}
-          <View style={styles.mountainContainer}>
-            <View style={styles.sun} />
-            <View style={styles.mountainBack} />
-            <View style={styles.mountainFront} />
-            <View style={styles.flagPole}>
-              <View style={styles.flag} />
-            </View>
-            <View style={[styles.cloud, styles.cloudOne]} />
-            <View style={[styles.cloud, styles.cloudTwo]} />
-          </View>
+          <MountainScene />
         </View>
 
         {/* HERO CARD */}
@@ -227,109 +295,41 @@ const styles = StyleSheet.create({
   },
   /* ---------------- HEADER ---------------- */
   header: {
-    minHeight: 130,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 18,
+    marginTop: 6,
+    marginBottom: 20,
   },
   headerLeft: {
     flexDirection: "row",
     alignItems: "center",
     flex: 1,
+    marginRight: 6,
   },
-  targetContainer: {
-    width: 62,
-    height: 62,
+  logoContainer: {
+    width: 50,
+    height: 50,
     justifyContent: "center",
     alignItems: "center",
-    marginRight: 11,
+    marginRight: 10,
   },
   headerText: {
     flex: 1,
   },
   title: {
-    fontSize: 27,
-    lineHeight: 34,
+    fontSize: 25,
+    lineHeight: 31,
     fontWeight: "800",
     color: COLORS.navy,
-    letterSpacing: -0.7,
+    letterSpacing: -0.8,
   },
   subtitle: {
     marginTop: 3,
-    fontSize: 17,
-    lineHeight: 23,
+    fontSize: 13.5,
+    lineHeight: 19,
     color: COLORS.muted,
     fontWeight: "500",
-  },
-  /* ---------------- MOUNTAINS ---------------- */
-  mountainContainer: {
-    width: 115,
-    height: 125,
-    position: "relative",
-    marginLeft: 5,
-  },
-  sun: {
-    position: "absolute",
-    width: 45,
-    height: 45,
-    borderRadius: 23,
-    backgroundColor: "#FFD26A",
-    top: 19,
-    right: 21,
-  },
-  mountainBack: {
-    position: "absolute",
-    width: 70,
-    height: 70,
-    backgroundColor: "#9287F4",
-    transform: [{ rotate: "45deg" }],
-    left: 8,
-    top: 52,
-    borderRadius: 4,
-  },
-  mountainFront: {
-    position: "absolute",
-    width: 83,
-    height: 83,
-    backgroundColor: "#367BF1",
-    transform: [{ rotate: "45deg" }],
-    right: 3,
-    top: 43,
-    borderRadius: 4,
-  },
-  flagPole: {
-    position: "absolute",
-    height: 80,
-    width: 2,
-    backgroundColor: "#163B80",
-    right: 34,
-    top: 0,
-  },
-  flag: {
-    position: "absolute",
-    top: 1,
-    left: 2,
-    width: 30,
-    height: 19,
-    backgroundColor: "#377BF2",
-    borderTopRightRadius: 3,
-    borderBottomRightRadius: 3,
-  },
-  cloud: {
-    position: "absolute",
-    height: 12,
-    width: 32,
-    backgroundColor: "#DFE9FA",
-    borderRadius: 10,
-  },
-  cloudOne: {
-    top: 49,
-    left: -4,
-  },
-  cloudTwo: {
-    top: 68,
-    right: -5,
   },
   /* ---------------- HERO CARD ---------------- */
   heroCard: {
