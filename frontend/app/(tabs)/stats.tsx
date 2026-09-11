@@ -16,14 +16,14 @@ import {
   ChartNoAxesCombined,
   Check,
   ChevronRight,
-  Shield,
-  LockKeyhole,
-  Cloud,
 } from "lucide-react-native";
 import Svg, {
   Circle,
   Line,
   Polygon,
+  Path,
+  Rect,
+  G,
   Defs,
   LinearGradient as SvgGrad,
   Stop,
@@ -99,6 +99,58 @@ function MountainScene() {
       {/* flag on the taller summit */}
       <Line x1="92" y1="24" x2="92" y2="6" stroke="#15305E" strokeWidth="2.4" strokeLinecap="round" />
       <Polygon points="92,7 108,11 92,17" fill="#2E82F8" />
+    </Svg>
+  );
+}
+
+/* Shield with the left half filled white (right half outline only). */
+function HalfShield() {
+  return (
+    <Svg width={38} height={38} viewBox="0 0 24 24">
+      <Path
+        d="M12 2.5 L20 5.2 V11 C20 16 16.4 19.6 12 21 C7.6 19.6 4 16 4 11 V5.2 Z"
+        fill="none"
+        stroke="#FFFFFF"
+        strokeWidth={2}
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M12 2.5 L4 5.2 V11 C4 16 7.6 19.6 12 21 Z"
+        fill="#FFFFFF"
+      />
+    </Svg>
+  );
+}
+
+/* Blue cloud carrying a solid white padlock with a keyhole, surrounded by
+   faint near-transparent cloud shapes. */
+function CloudLock() {
+  return (
+    <Svg width={120} height={96} viewBox="0 0 120 96">
+      <Defs>
+        <SvgGrad id="cloudGrad" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#69A6FF" />
+          <Stop offset="1" stopColor="#2E82F8" />
+        </SvgGrad>
+      </Defs>
+      {/* faint background clouds */}
+      <G opacity={0.12}>
+        <Circle cx="28" cy="68" r="20" fill="#2E82F8" />
+        <Circle cx="52" cy="74" r="15" fill="#2E82F8" />
+        <Ellipse cx="98" cy="36" rx="20" ry="13" fill="#2E82F8" />
+      </G>
+      {/* main cloud */}
+      <G>
+        <Circle cx="70" cy="52" r="26" fill="url(#cloudGrad)" />
+        <Circle cx="46" cy="60" r="18" fill="url(#cloudGrad)" />
+        <Circle cx="96" cy="60" r="16" fill="url(#cloudGrad)" />
+        <Rect x="40" y="60" width="60" height="20" rx="10" fill="url(#cloudGrad)" />
+      </G>
+      {/* solid white padlock with keyhole */}
+      <Path d="M60 50 V44 a10 10 0 0 1 20 0 V50" fill="none" stroke="#FFFFFF" strokeWidth="5" />
+      <Rect x="56" y="50" width="28" height="24" rx="6" fill="#FFFFFF" />
+      <Circle cx="70" cy="60" r="4" fill="#2E82F8" />
+      <Rect x="68.4" y="60" width="3.2" height="8" rx="1.6" fill="#2E82F8" />
     </Svg>
   );
 }
@@ -232,28 +284,42 @@ export default function StatsScreen() {
 
         {/* SESSIONS COMPLETED */}
         <View style={styles.sessionsCard}>
-          <View style={styles.checkCircleOuter}>
-            <View style={styles.checkCircle}>
-              <Check size={30} color="#FFFFFF" strokeWidth={3} />
+          <View style={styles.sessionsTopRow}>
+            <View style={styles.checkCircleOuter}>
+              <View style={styles.checkCircle}>
+                <Check size={28} color="#FFFFFF" strokeWidth={3} />
+              </View>
             </View>
+            <View style={styles.sessionsContent}>
+              <Text style={styles.sessionsLabel}>SESSIONS COMPLETED</Text>
+              <Text style={styles.sessionsNumber}>{sessionsCompleted}</Text>
+            </View>
+            <ChevronRight size={24} color="#7B91B5" strokeWidth={2.3} style={styles.chevron} />
           </View>
-          <View style={styles.sessionsContent}>
-            <Text style={styles.sessionsLabel}>SESSIONS COMPLETED</Text>
-            <Text style={styles.sessionsNumber}>{sessionsCompleted}</Text>
-            <Text style={styles.sessionsDescription}>
-              Every session is a vote for who you become.
-            </Text>
-          </View>
-          <ChevronRight size={29} color="#7B91B5" strokeWidth={2.3} style={styles.chevron} />
+          <Text
+            style={styles.sessionsDescription}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.55}
+          >
+            Every session is a vote for who you become.
+          </Text>
         </View>
 
         {/* SECURITY / SERVER SYNC */}
         <View style={styles.securityCard}>
           <View style={styles.securityIcon}>
-            <Shield size={42} color="#FFFFFF" strokeWidth={1.9} />
+            <HalfShield />
           </View>
           <View style={styles.securityContent}>
-            <Text style={styles.securityTitle}>Server-Synced. Tamper-Proof.</Text>
+            <Text
+              style={styles.securityTitle}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.65}
+            >
+              Server-Synced. Tamper-Proof.
+            </Text>
             <Text style={styles.securityText}>
               Your focus time is tracked against authoritative server time.
               Changing your device clock has no effect — IronLock doesn&apos;t
@@ -263,14 +329,7 @@ export default function StatsScreen() {
 
           {/* Cloud / lock decoration */}
           <View style={styles.cloudLockContainer}>
-            <View style={styles.cloudDecorationOne} />
-            <View style={styles.cloudDecorationTwo} />
-            <View style={styles.blueCloud}>
-              <Cloud size={68} color="#2E82F8" fill="#2E82F8" strokeWidth={1} />
-              <View style={styles.cloudLock}>
-                <LockKeyhole size={24} color="#FFFFFF" strokeWidth={2.5} />
-              </View>
-            </View>
+            <CloudLock />
           </View>
         </View>
 
@@ -513,26 +572,29 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: "#D8E6FB",
     backgroundColor: "#F4F8FF",
-    flexDirection: "row",
-    alignItems: "flex-start",
+    flexDirection: "column",
     padding: 25,
     position: "relative",
     marginBottom: 18,
   },
+  sessionsTopRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+  },
   checkCircleOuter: {
-    width: 66,
-    height: 66,
-    borderRadius: 33,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: "#CFE0FC",
     alignItems: "center",
     justifyContent: "center",
     marginTop: 2,
-    marginRight: 21,
+    marginRight: 16,
   },
   checkCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: "#347FEF",
     alignItems: "center",
     justifyContent: "center",
@@ -555,11 +617,11 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   sessionsDescription: {
-    fontSize: 16,
-    lineHeight: 23,
+    fontSize: 13,
+    lineHeight: 20,
     color: "#7185A5",
     fontWeight: "500",
-    paddingRight: 5,
+    marginTop: 12,
   },
   chevron: {
     marginTop: 15,
@@ -577,13 +639,13 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   securityIcon: {
-    width: 65,
-    height: 65,
-    borderRadius: 33,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
     backgroundColor: "#3384F3",
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 20,
+    marginRight: 16,
     marginTop: 2,
   },
   securityContent: {
@@ -591,8 +653,8 @@ const styles = StyleSheet.create({
     paddingRight: 5,
   },
   securityTitle: {
-    fontSize: 19,
-    lineHeight: 25,
+    fontSize: 14,
+    lineHeight: 20,
     color: "#2878ED",
     fontWeight: "800",
     marginTop: 3,
@@ -607,42 +669,11 @@ const styles = StyleSheet.create({
   /* cloud */
   cloudLockContainer: {
     position: "absolute",
-    right: 7,
-    bottom: -3,
-    width: 135,
-    height: 100,
-  },
-  cloudDecorationOne: {
-    position: "absolute",
-    width: 83,
-    height: 83,
-    borderRadius: 42,
-    backgroundColor: "rgba(77,140,255,0.08)",
-    right: 23,
-    bottom: -32,
-  },
-  cloudDecorationTwo: {
-    position: "absolute",
-    width: 62,
-    height: 62,
-    borderRadius: 31,
-    backgroundColor: "rgba(77,140,255,0.08)",
-    right: 65,
-    bottom: -23,
-  },
-  blueCloud: {
-    position: "absolute",
-    right: 0,
-    bottom: 0,
-    width: 86,
-    height: 70,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  cloudLock: {
-    position: "absolute",
-    alignItems: "center",
-    justifyContent: "center",
-    top: 24,
+    right: 4,
+    bottom: 2,
+    width: 120,
+    height: 96,
+    alignItems: "flex-end",
+    justifyContent: "flex-end",
   },
 });
