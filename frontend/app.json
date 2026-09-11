@@ -22,7 +22,7 @@
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#050505"
+        "backgroundColor": "#08184E"
       },
       "edgeToEdgeEnabled": true,
       "permissions": [
@@ -51,7 +51,7 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#050505"
+          "backgroundColor": "#08184E"
         }
       ],
       "expo-font",
