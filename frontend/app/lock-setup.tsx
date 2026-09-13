@@ -302,10 +302,13 @@ export default function LockSetup() {
             <X size={30} color={COLORS.navy} strokeWidth={2.3} />
           </Pressable>
           <View style={styles.headerCenter}>
-            <View style={styles.brandShield}>
-              <Shield size={22} color="#FFFFFF" fill={COLORS.blue} strokeWidth={1.8} />
+            <View style={styles.titleRow}>
+              <View style={styles.brandShield}>
+                <Shield size={26} color={COLORS.blue} fill={COLORS.blue} strokeWidth={0} />
+                <Shield size={12} color="#FFFFFF" fill="#FFFFFF" strokeWidth={0} style={styles.innerShield} />
+              </View>
+              <Text style={styles.headerTitle}>{isJit ? "1-HOUR LOCK" : "NUCLEAR LOCK"}</Text>
             </View>
-            <Text style={styles.headerTitle}>{isJit ? "1-HOUR LOCK" : "NUCLEAR LOCK"}</Text>
             <Text style={styles.headerSubtitle}>Block distractions. Build a better you.</Text>
           </View>
           <View style={styles.headerSpacer} />
@@ -526,9 +529,11 @@ const styles = StyleSheet.create({
   },
   headerButton: { width: 52, height: 52, alignItems: "center", justifyContent: "center" },
   headerCenter: { alignItems: "center", justifyContent: "center" },
-  brandShield: { position: "absolute", left: -38, top: 1 },
-  headerTitle: { fontSize: 20, letterSpacing: 4, fontWeight: "800", color: COLORS.navy },
-  headerSubtitle: { marginTop: 5, fontSize: 12, color: COLORS.muted, fontWeight: "500" },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: 9 },
+  brandShield: { width: 26, height: 26, alignItems: "center", justifyContent: "center", position: "relative" },
+  innerShield: { position: "absolute", top: 5, alignSelf: "center" },
+  headerTitle: { fontSize: 20, letterSpacing: 2, fontWeight: "800", color: COLORS.navy },
+  headerSubtitle: { marginTop: 6, fontSize: 12.5, color: COLORS.muted, fontWeight: "500" },
   headerSpacer: { width: 52 },
   scrollContent: { paddingHorizontal: 20, paddingBottom: 60 },
   /* SECTION */
