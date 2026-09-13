@@ -20,7 +20,7 @@ import {
   CalendarDays,
   Check,
   Shield,
-  Box,
+  Gamepad2,
   Rocket,
   Camera,
   Monitor,
@@ -83,7 +83,7 @@ function CategoryGlyph({ icon }: { icon: CatMeta["icon"] }) {
   switch (icon) {
     case "instagram": return <Camera {...common} />;
     case "adult": return <Monitor {...common} />;
-    case "gambling": return <Box {...common} />;
+    case "gambling": return <Gamepad2 {...common} />;
     case "trading": return <Rocket {...common} />;
     default: return <Target {...common} />;
   }
