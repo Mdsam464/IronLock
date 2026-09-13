@@ -183,6 +183,7 @@ export default function IronLockSplash() {
         {/* ================================================= */}
         {/* CENTER HERO */}
         {/* ================================================= */}
+        <View style={styles.centerStack}>
         <Animated.View
           style={[
             styles.heroArea,
@@ -191,6 +192,7 @@ export default function IronLockSplash() {
             },
           ]}
         >
+          <View style={styles.shieldStack}>
           {/* Orbital system */}
           <Animated.View
             style={[
@@ -389,17 +391,16 @@ export default function IronLockSplash() {
               />
             </Svg>
           </View>
+          </View>
+
           {/* Soft shield shadow */}
           <View style={styles.shieldShadow} />
 
-          {/* Book-like stacked base + its shadow (V / open-book) */}
-          <View style={styles.platform}>
-            <BookBase w={width * 0.82} />
-          </View>
+          {/* Book base (V / open-book) directly below the shield */}
+          <BookBase w={width * 0.82} />
         </Animated.View>
-        {/* ================================================= */}
+
         {/* MESSAGE */}
-        {/* ================================================= */}
         <View style={styles.message}>
           <Text style={styles.messageText}>
             Block distractions.
@@ -407,6 +408,7 @@ export default function IronLockSplash() {
           <Text style={styles.messageText}>
             Build a better you.
           </Text>
+        </View>
         </View>
         {/* ================================================= */}
         {/* LOADING INDICATOR */}
@@ -632,24 +634,34 @@ const styles = StyleSheet.create({
   /* ===================================================== */
   /* HERO */
   /* ===================================================== */
-  heroArea: {
+  centerStack: {
     position: "absolute",
-    top: "39%",
-    width: 500,
-    height: 500,
+    top: "36%",
+    left: 0,
+    right: 0,
+    alignItems: "center",
+  },
+  heroArea: {
+    alignItems: "center",
+    justifyContent: "flex-start",
+  },
+  shieldStack: {
+    width: 300,
+    height: 200,
     alignItems: "center",
     justifyContent: "center",
+    position: "relative",
   },
   orbitSystem: {
     position: "absolute",
-    width: 500,
-    height: 330,
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
     alignItems: "center",
     justifyContent: "center",
   },
   shieldContainer: {
-    position: "absolute",
-    top: 48,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -657,9 +669,9 @@ const styles = StyleSheet.create({
   /* SHIELD SHADOW + BOOK BASE */
   /* ===================================================== */
   shieldShadow: {
-    position: "absolute",
-    top: 208,
     alignSelf: "center",
+    marginTop: -6,
+    marginBottom: 2,
     width: 150,
     height: 26,
     borderRadius: 13,
@@ -715,13 +727,12 @@ const styles = StyleSheet.create({
   /* MESSAGE */
   /* ===================================================== */
   message: {
-    position: "absolute",
-    top: "70.5%",
+    marginTop: 16,
     alignItems: "center",
   },
   messageText: {
-    fontSize: 29,
-    lineHeight: 47,
+    fontSize: 26,
+    lineHeight: 40,
     fontWeight: "400",
     color: "#435977",
     letterSpacing: 0.5,
@@ -731,7 +742,7 @@ const styles = StyleSheet.create({
   /* ===================================================== */
   loader: {
     position: "absolute",
-    bottom: "13%",
+    bottom: "7%",
     width: 70,
     height: 70,
     alignItems: "center",
