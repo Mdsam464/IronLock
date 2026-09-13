@@ -450,10 +450,10 @@ export default function LockSetup() {
             {(categories.includes("adult") || categories.includes("gambling") || categories.includes("social_media") || categories.includes("trading")) && (
               <View style={styles.lockdownCard} testID="strict-mode-notice">
                 <View style={styles.lockdownIcon}>
-                  <Shield size={27} color="#FFFFFF" strokeWidth={2} />
+                  <Shield size={26} color="#FFFFFF" fill="#FFFFFF" strokeWidth={0} />
                 </View>
                 <View style={styles.lockdownContent}>
-                  <Text style={styles.lockdownTitle}>BROWSER + APP-STORE LOCKDOWN</Text>
+                  <Text style={styles.lockdownTitle} numberOfLines={1}>BROWSER + APP-STORE LOCKDOWN</Text>
                   <Text style={styles.lockdownText}>
                     Locking these categories also blocks ALL web browsers (Chrome, Brave, Firefox,
                     Samsung Internet, Edge, etc.) and ALL app stores (Play Store, Galaxy Store) during the lock.
@@ -600,7 +600,7 @@ const styles = StyleSheet.create({
   lockdownCard: { marginTop: 18, borderRadius: 18, borderWidth: 1.5, borderColor: "#8DB9F5", backgroundColor: "#F5F9FF", padding: 18, flexDirection: "row" },
   lockdownIcon: { width: 48, height: 48, borderRadius: 25, backgroundColor: COLORS.blue, alignItems: "center", justifyContent: "center", marginRight: 12 },
   lockdownContent: { flex: 1 },
-  lockdownTitle: { fontSize: 14, letterSpacing: 1.5, fontWeight: "800", color: COLORS.blue, marginTop: 2 },
+  lockdownTitle: { fontSize: 12.5, letterSpacing: 0.4, fontWeight: "800", color: COLORS.blue, marginTop: 2 },
   lockdownText: { fontSize: 13.5, lineHeight: 21, color: COLORS.muted, marginTop: 11, fontWeight: "500" },
   /* COMMIT */
   warningCard: { borderRadius: 18, borderWidth: 1.5, borderColor: "#FFB0B6", backgroundColor: COLORS.redSoft, padding: 18, marginTop: 28 },
