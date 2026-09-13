@@ -36,6 +36,53 @@ function OGlyph({ height }: { height: number }) {
   );
 }
 
+/* Open-book style base: a downward chevron (V) with a blue top tier, a
+   lighter lower tier, and a soft shadow — all with rounded corners. */
+function BookBase({ w }: { w: number }) {
+  return (
+    <Svg width={w} height={w * 0.42} viewBox="0 0 340 140">
+      <Defs>
+        <LinearGradient id="bookBlue" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#5AA6FF" />
+          <Stop offset="1" stopColor="#1E6FEA" />
+        </LinearGradient>
+      </Defs>
+      {/* bottom shadow chevron */}
+      <Path
+        d="M46 92 L170 116 L294 92 L294 100 L170 124 L46 100 Z"
+        fill="#DCEAFF"
+        stroke="#DCEAFF"
+        strokeWidth="16"
+        strokeLinejoin="round"
+        opacity={0.6}
+      />
+      {/* lower light tier */}
+      <Path
+        d="M40 70 L170 98 L300 70 L300 92 L170 120 L40 92 Z"
+        fill="#E9F2FF"
+        stroke="#E9F2FF"
+        strokeWidth="18"
+        strokeLinejoin="round"
+      />
+      {/* upper blue tier */}
+      <Path
+        d="M70 36 L170 62 L270 36 L270 66 L170 92 L70 66 Z"
+        fill="url(#bookBlue)"
+        stroke="#2E86F6"
+        strokeWidth="18"
+        strokeLinejoin="round"
+      />
+      {/* glossy top edge */}
+      <Path
+        d="M70 36 L170 62 L270 36 L270 44 L170 70 L70 44 Z"
+        fill="#93C2FF"
+        strokeLinejoin="round"
+        opacity={0.55}
+      />
+    </Svg>
+  );
+}
+
 export default function IronLockSplash() {
   const { width, height } = useWindowDimensions();
   const spin = useRef(new Animated.Value(0)).current;
@@ -345,12 +392,9 @@ export default function IronLockSplash() {
           {/* Soft shield shadow */}
           <View style={styles.shieldShadow} />
 
-          {/* Book-like stacked base + its shadow */}
+          {/* Book-like stacked base + its shadow (V / open-book) */}
           <View style={styles.platform}>
-            <View style={styles.baseShadow} />
-            <View style={styles.baseLower} />
-            <View style={styles.baseUpper} />
-            <View style={styles.baseTopFace} />
+            <BookBase w={width * 0.82} />
           </View>
         </Animated.View>
         {/* ================================================= */}
