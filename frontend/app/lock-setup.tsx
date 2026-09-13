@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams, Stack } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
 import {
   X,
   ChevronRight,
@@ -21,7 +22,7 @@ import {
   Shield,
   Gamepad2,
   Rocket,
-  Share2 as Instagram,
+  Camera,
   Monitor,
   LockKeyhole,
   TriangleAlert as AlertTriangle,
@@ -57,8 +58,7 @@ type CatMeta = {
   label: string;
   desc: string;
   icon: "instagram" | "adult" | "gambling" | "trading";
-  color: string;
-  soft: string;
+  grad: string[];
 };
 
 const DURATIONS: { label: string; seconds: number; icon: "clock" | "calendar" }[] = [
@@ -72,16 +72,16 @@ const DURATIONS: { label: string; seconds: number; icon: "clock" | "calendar" }[
 ];
 
 const CATEGORIES: CatMeta[] = [
-  { id: "social_media", label: "Social Media", desc: "Instagram, TikTok, Facebook, X, Reddit, YouTube", icon: "instagram", color: "#EC4E95", soft: "#FFE8F2" },
-  { id: "adult", label: "Adult Content", desc: "DNS-level sinkhole, every browser", icon: "adult", color: "#8C56E8", soft: "#F0E9FF" },
-  { id: "gambling", label: "Gambling", desc: "All major gambling and betting domains", icon: "gambling", color: "#32BD91", soft: "#E5FAF3" },
-  { id: "trading", label: "Trading Apps", desc: "Robinhood, Coinbase, Zerodha, TradingView & more", icon: "trading", color: "#FF507F", soft: "#FFE8EF" },
+  { id: "social_media", label: "Social Media", desc: "Instagram, TikTok, Facebook, X, Reddit, YouTube", icon: "instagram", grad: ["#F9CE34", "#EE2A7B", "#6228D7"] },
+  { id: "adult", label: "Adult Content", desc: "DNS-level sinkhole, every browser", icon: "adult", grad: ["#9A6BFF", "#6D3BF5"] },
+  { id: "gambling", label: "Gambling", desc: "All major gambling and betting domains", icon: "gambling", grad: ["#3BE0A0", "#18B87D"] },
+  { id: "trading", label: "Trading Apps", desc: "Robinhood, Coinbase, Zerodha, TradingView & more", icon: "trading", grad: ["#FF6BA0", "#FF3D57"] },
 ];
 
 function CategoryGlyph({ icon }: { icon: CatMeta["icon"] }) {
   const common = { size: 22, color: "#FFFFFF", strokeWidth: 2 } as const;
   switch (icon) {
-    case "instagram": return <Instagram {...common} />;
+    case "instagram": return <Camera {...common} />;
     case "adult": return <Monitor {...common} />;
     case "gambling": return <Gamepad2 {...common} />;
     case "trading": return <Rocket {...common} />;
@@ -424,11 +424,14 @@ export default function LockSetup() {
                     style={[styles.categoryCard, on && styles.categoryCardSelected]}
                     testID={`category-${c.id}`}
                   >
-                    <View style={[styles.categoryIconOuter, { backgroundColor: c.soft }]}>
-                      <View style={[styles.categoryIcon, { backgroundColor: c.color }]}>
-                        <CategoryGlyph icon={c.icon} />
-                      </View>
-                    </View>
+                    <LinearGradient
+                      colors={c.grad}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={styles.categoryIcon}
+                    >
+                      <CategoryGlyph icon={c.icon} />
+                    </LinearGradient>
                     <View style={styles.categoryContent}>
                       <Text style={styles.categoryTitle}>{c.label}</Text>
                       <Text style={styles.categoryDescription}>{c.desc}</Text>
@@ -574,8 +577,7 @@ const styles = StyleSheet.create({
     flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 10,
   },
   categoryCardSelected: { backgroundColor: "#F4F9FF", borderColor: COLORS.blue },
-  categoryIconOuter: { width: 51, height: 51, borderRadius: 27, alignItems: "center", justifyContent: "center", marginRight: 12 },
-  categoryIcon: { width: 39, height: 39, borderRadius: 21, alignItems: "center", justifyContent: "center" },
+  categoryIcon: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", marginRight: 12 },
   categoryContent: { flex: 1, paddingRight: 8 },
   categoryTitle: { fontSize: 15, color: COLORS.navy, fontWeight: "800" },
   categoryDescription: { fontSize: 12.5, lineHeight: 18, color: COLORS.muted, marginTop: 3 },
