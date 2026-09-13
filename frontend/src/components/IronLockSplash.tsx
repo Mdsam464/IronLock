@@ -21,6 +21,20 @@ import Svg, {
 const NAVY = "#0D1832";
 const MUTED = "#52627A";
 
+/* The "O" in IRONLOCK rendered as a ring with a padlock keyhole inside. */
+function OGlyph({ height }: { height: number }) {
+  return (
+    <Svg width={height * 0.82} height={height} viewBox="0 0 82 100">
+      {/* O ring */}
+      <Ellipse cx="41" cy="50" rx="40" ry="49" fill={NAVY} />
+      <Ellipse cx="41" cy="50" rx="20" ry="28" fill="#FFFFFF" />
+      {/* keyhole */}
+      <Circle cx="41" cy="43" r="9" fill={NAVY} />
+      <Path d="M35 46 L47 46 L49.5 70 L32.5 70 Z" fill={NAVY} />
+    </Svg>
+  );
+}
+
 export default function IronLockSplash() {
   const { width, height } = useWindowDimensions();
   const spin = useRef(new Animated.Value(0)).current;
@@ -109,11 +123,11 @@ export default function IronLockSplash() {
             <View style={styles.logoBarTop} />
             <View style={styles.logoBarBottom} />
           </View>
-          <Text style={styles.brandName}>
-            IRONL
-            <Text style={styles.brandO}>O</Text>
-            CK
-          </Text>
+          <View style={styles.brandRow}>
+            <Text style={styles.brandName}>IRONL</Text>
+            <OGlyph height={66} />
+            <Text style={styles.brandName}>CK</Text>
+          </View>
           <Text style={styles.tagline}>
             THE NUCLEAR DISCIPLINE ENGINE
           </Text>
@@ -551,9 +565,13 @@ const styles = StyleSheet.create({
   brandName: {
     color: NAVY,
     fontSize: 76,
-    lineHeight: 88,
+    lineHeight: 80,
     fontWeight: "900",
     letterSpacing: 5,
+  },
+  brandRow: {
+    flexDirection: "row",
+    alignItems: "center",
   },
   brandO: {
     color: NAVY,
