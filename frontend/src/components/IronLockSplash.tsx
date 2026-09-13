@@ -14,6 +14,7 @@ import Svg, {
   Ellipse,
   LinearGradient,
   Path,
+  RadialGradient,
   Rect,
   Stop,
 } from "react-native-svg";
@@ -153,8 +154,8 @@ export default function IronLockSplash() {
             ]}
           >
             <Svg
-              width={width * 0.64}
-              height={width * 0.42}
+              width={width * 0.72}
+              height={width * 0.48}
               viewBox="0 0 600 390"
             >
               <Defs>
@@ -181,6 +182,11 @@ export default function IronLockSplash() {
                     stopOpacity="0.15"
                   />
                 </LinearGradient>
+                <RadialGradient id="sphere" cx="35%" cy="30%" r="75%">
+                  <Stop offset="0" stopColor="#9CC6FF" />
+                  <Stop offset="0.5" stopColor="#3A8BF7" />
+                  <Stop offset="1" stopColor="#1E62E0" />
+                </RadialGradient>
               </Defs>
               <Ellipse
                 cx="300"
@@ -201,31 +207,23 @@ export default function IronLockSplash() {
                 strokeOpacity="0.32"
                 strokeWidth="3"
               />
-              <Circle
-                cx="74"
-                cy="195"
-                r="12"
-                fill="#247DF4"
-              />
-              <Circle
-                cx="527"
-                cy="195"
-                r="12"
-                fill="#247DF4"
-              />
-              <Circle
-                cx="462"
-                cy="105"
-                r="11"
-                fill="#247DF4"
-              />
+              {/* planet-like spheres */}
+              <Circle cx="74" cy="195" r="24" fill="#8AB9FF" opacity="0.22" />
+              <Circle cx="74" cy="195" r="15" fill="url(#sphere)" />
+              <Circle cx="68" cy="188" r="5" fill="#FFFFFF" opacity="0.55" />
+              <Circle cx="527" cy="195" r="24" fill="#8AB9FF" opacity="0.22" />
+              <Circle cx="527" cy="195" r="15" fill="url(#sphere)" />
+              <Circle cx="521" cy="188" r="5" fill="#FFFFFF" opacity="0.55" />
+              <Circle cx="462" cy="105" r="22" fill="#8AB9FF" opacity="0.22" />
+              <Circle cx="462" cy="105" r="14" fill="url(#sphere)" />
+              <Circle cx="457" cy="99" r="4.5" fill="#FFFFFF" opacity="0.55" />
             </Svg>
           </Animated.View>
           {/* Shield */}
           <View style={styles.shieldContainer}>
             <Svg
-              width={width * 0.36}
-              height={width * 0.40}
+              width={width * 0.46}
+              height={width * 0.48}
               viewBox="0 0 300 330"
             >
               <Defs>
@@ -269,13 +267,13 @@ export default function IronLockSplash() {
               {/* Outer shield */}
               <Path
                 d="
-                  M150 10
-                  C115 34 78 48 43 57
-                  L43 166
-                  C43 235 82 282 150 318
-                  C218 282 257 235 257 166
-                  L257 57
-                  C222 48 185 34 150 10
+                  M150 8
+                  C112 33 72 48 33 57
+                  L33 168
+                  C33 238 78 286 150 322
+                  C222 286 267 238 267 168
+                  L267 57
+                  C228 48 188 33 150 8
                   Z
                 "
                 fill="url(#shieldEdge)"
@@ -283,13 +281,13 @@ export default function IronLockSplash() {
               {/* Inner shield */}
               <Path
                 d="
-                  M150 30
-                  C116 52 87 63 62 69
-                  L62 164
-                  C62 220 92 258 150 291
-                  C208 258 238 220 238 164
-                  L238 69
-                  C213 63 184 52 150 30
+                  M150 28
+                  C112 51 79 63 52 69
+                  L52 166
+                  C52 222 86 260 150 293
+                  C214 260 248 222 248 166
+                  L248 69
+                  C221 63 188 51 150 28
                   Z
                 "
                 fill="url(#shieldGradient)"
@@ -297,13 +295,13 @@ export default function IronLockSplash() {
               {/* Shield highlight */}
               <Path
                 d="
-                  M150 30
-                  C116 52 87 63 62 69
-                  L62 110
-                  C101 99 128 87 150 72
-                  C172 87 199 99 238 110
-                  L238 69
-                  C213 63 184 52 150 30
+                  M150 28
+                  C112 51 79 63 52 69
+                  L52 112
+                  C92 100 122 88 150 72
+                  C178 88 208 100 248 112
+                  L248 69
+                  C221 63 188 51 150 28
                   Z
                 "
                 fill="#5DB2FF"
@@ -344,12 +342,15 @@ export default function IronLockSplash() {
               />
             </Svg>
           </View>
-          {/* Floating glass layers */}
+          {/* Soft shield shadow */}
+          <View style={styles.shieldShadow} />
+
+          {/* Book-like stacked base + its shadow */}
           <View style={styles.platform}>
-            <View style={styles.platformTop} />
-            <View style={styles.platformBlue} />
-            <View style={styles.platformMiddle} />
-            <View style={styles.platformBottom} />
+            <View style={styles.baseShadow} />
+            <View style={styles.baseLower} />
+            <View style={styles.baseUpper} />
+            <View style={styles.baseTopFace} />
           </View>
         </Animated.View>
         {/* ================================================= */}
@@ -609,64 +610,62 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   /* ===================================================== */
-  /* PLATFORM */
+  /* SHIELD SHADOW + BOOK BASE */
   /* ===================================================== */
+  shieldShadow: {
+    position: "absolute",
+    top: 208,
+    alignSelf: "center",
+    width: 150,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: "#C6DBFF",
+    opacity: 0.5,
+  },
   platform: {
     position: "absolute",
-    bottom: 18,
-    width: 320,
-    height: 95,
+    bottom: 10,
+    width: 340,
+    height: 130,
     alignItems: "center",
   },
-  platformTop: {
+  baseTopFace: {
     position: "absolute",
-    top: 0,
-    width: 290,
-    height: 46,
+    top: 6,
+    width: 208,
+    height: 22,
     borderRadius: 12,
-    backgroundColor: "rgba(255,255,255,0.90)",
-    transform: [{ perspective: 400 }, { rotateX: "45deg" }],
+    backgroundColor: "#CFE3FF",
+  },
+  baseUpper: {
+    position: "absolute",
+    top: 14,
+    width: 208,
+    height: 50,
+    borderRadius: 16,
+    backgroundColor: "#2E86F6",
     shadowColor: "#257EF5",
-    shadowOffset: {
-      width: 0,
-      height: 8,
-    },
-    shadowOpacity: 0.25,
-    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.28,
+    shadowRadius: 18,
     elevation: 8,
   },
-  platformBlue: {
+  baseLower: {
     position: "absolute",
-    top: 27,
-    width: 315,
-    height: 37,
-    borderRadius: 9,
-    backgroundColor: "#2392F5",
-    opacity: 0.85,
+    top: 48,
+    width: 300,
+    height: 52,
+    borderRadius: 18,
+    backgroundColor: "#E7F1FF",
   },
-  platformMiddle: {
+  baseShadow: {
     position: "absolute",
-    top: 52,
-    width: 290,
-    height: 35,
-    borderRadius: 9,
-    backgroundColor: "#D9E9FF",
-  },
-  platformBottom: {
-    position: "absolute",
-    top: 72,
-    width: 270,
-    height: 28,
-    borderRadius: 8,
-    backgroundColor: "#F1F7FF",
-    shadowColor: "#7BAEF4",
-    shadowOffset: {
-      width: 0,
-      height: 7,
-    },
-    shadowOpacity: 0.22,
-    shadowRadius: 14,
-    elevation: 5,
+    top: 90,
+    width: 322,
+    height: 34,
+    borderRadius: 18,
+    backgroundColor: "#DCEAFF",
+    opacity: 0.7,
   },
   /* ===================================================== */
   /* MESSAGE */
