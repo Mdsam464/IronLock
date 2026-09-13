@@ -20,7 +20,7 @@ import {
   CalendarDays,
   Check,
   Shield,
-  Gamepad2,
+  Box,
   Rocket,
   Camera,
   Monitor,
@@ -83,7 +83,7 @@ function CategoryGlyph({ icon }: { icon: CatMeta["icon"] }) {
   switch (icon) {
     case "instagram": return <Camera {...common} />;
     case "adult": return <Monitor {...common} />;
-    case "gambling": return <Gamepad2 {...common} />;
+    case "gambling": return <Box {...common} />;
     case "trading": return <Rocket {...common} />;
     default: return <Target {...common} />;
   }
@@ -466,10 +466,11 @@ export default function LockSetup() {
             )}
 
             {/* STEP 3 · COMMIT */}
-            <Text style={styles.commitHeading}>{isJit ? "2 · COMMIT" : "3 · COMMIT"}</Text>
-
             <View style={styles.warningCard}>
-              <AlertTriangle size={26} color={COLORS.red} fill={COLORS.red} strokeWidth={1.5} />
+              <View style={styles.warningHeaderRow}>
+                <AlertTriangle size={24} color={COLORS.red} fill={COLORS.red} strokeWidth={1.5} />
+                <Text style={styles.warningHeaderLabel}>COMMIT</Text>
+              </View>
               <Text style={styles.warningText}>
                 Once committed, you <Text style={styles.warningBold}>CANNOT</Text> exit the lock until the timer expires. Changing your device clock will not help.
               </Text>
@@ -493,14 +494,21 @@ export default function LockSetup() {
             <Pressable
               disabled={!canSubmit}
               onPress={submit}
-              style={[styles.sealButton, !canSubmit && styles.sealButtonDisabled]}
+              style={styles.sealButtonWrap}
               testID={isJit ? "start-jit-lock-button" : "start-nuclear-lock-button"}
             >
-              <LockKeyhole size={24} color={canSubmit ? "#FFFFFF" : "#A97882"} strokeWidth={2.4} />
-              <Text style={[styles.sealText, !canSubmit && styles.sealTextDisabled]}>
-                {isJit ? "WATCH AD & LOCK 1 HOUR" : "SEAL THE VAULT"}
-              </Text>
-              <ChevronRight size={22} color={canSubmit ? "#FFFFFF" : "#A97882"} />
+              <LinearGradient
+                colors={canSubmit ? ["#4C90FF", "#2F6FE0"] : ["#FFB6BA", "#FFB1B5"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={[styles.sealButton, !canSubmit && styles.sealButtonDisabled]}
+              >
+                <LockKeyhole size={24} color={canSubmit ? "#FFFFFF" : "#A97882"} strokeWidth={2.4} />
+                <Text style={[styles.sealText, !canSubmit && styles.sealTextDisabled]}>
+                  {isJit ? "WATCH AD & LOCK 1 HOUR" : "SEAL THE VAULT"}
+                </Text>
+                <ChevronRight size={22} color={canSubmit ? "#FFFFFF" : "#A97882"} />
+              </LinearGradient>
             </Pressable>
 
             <View pointerEvents="none" style={styles.waveContainer}>
@@ -595,9 +603,10 @@ const styles = StyleSheet.create({
   lockdownTitle: { fontSize: 14, letterSpacing: 1.5, fontWeight: "800", color: COLORS.blue, marginTop: 2 },
   lockdownText: { fontSize: 13.5, lineHeight: 21, color: COLORS.muted, marginTop: 11, fontWeight: "500" },
   /* COMMIT */
-  commitHeading: { fontSize: 18, letterSpacing: 2, color: COLORS.blue, fontWeight: "800", marginTop: 28, marginBottom: 16 },
-  warningCard: { borderRadius: 18, borderWidth: 1.5, borderColor: "#FFB0B6", backgroundColor: COLORS.redSoft, padding: 18, flexDirection: "row", alignItems: "flex-start" },
-  warningText: { flex: 1, marginLeft: 13, fontSize: 15, lineHeight: 23, color: COLORS.navy, fontWeight: "500" },
+  warningCard: { borderRadius: 18, borderWidth: 1.5, borderColor: "#FFB0B6", backgroundColor: COLORS.redSoft, padding: 18, marginTop: 28 },
+  warningHeaderRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 11 },
+  warningHeaderLabel: { fontSize: 15, letterSpacing: 2.4, fontWeight: "800", color: COLORS.red },
+  warningText: { fontSize: 15, lineHeight: 23, color: COLORS.navy, fontWeight: "500" },
   warningBold: { fontWeight: "900" },
   agreementCard: { minHeight: 67, borderRadius: 17, borderWidth: 1.5, borderColor: COLORS.border, backgroundColor: "#F7F9FC", marginTop: 17, paddingHorizontal: 15, paddingVertical: 12, flexDirection: "row", alignItems: "center" },
   agreementBox: { width: 30, height: 30, borderRadius: 7, borderWidth: 2, borderColor: "#C1CDDD", backgroundColor: "#FFFFFF", alignItems: "center", justifyContent: "center", marginRight: 13 },
@@ -606,12 +615,15 @@ const styles = StyleSheet.create({
   jitHintBox: { flexDirection: "row", alignItems: "center", backgroundColor: "#EDF6FF", borderRadius: 14, paddingHorizontal: 15, paddingVertical: 12, marginTop: 14 },
   jitHintText: { color: COLORS.muted, fontSize: 13, lineHeight: 18, flex: 1 },
   /* SEAL BUTTON */
-  sealButton: {
-    height: 60, borderRadius: 31, marginTop: 20, backgroundColor: COLORS.blue,
-    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10,
+  sealButtonWrap: {
+    marginTop: 20, borderRadius: 31,
     shadowColor: COLORS.blue, shadowOffset: { width: 0, height: 9 }, shadowOpacity: 0.24, shadowRadius: 15, elevation: 6,
   },
-  sealButtonDisabled: { backgroundColor: "#FFB1B5", shadowOpacity: 0, elevation: 0 },
+  sealButton: {
+    height: 60, borderRadius: 31,
+    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10,
+  },
+  sealButtonDisabled: { shadowOpacity: 0, elevation: 0 },
   sealText: { fontSize: 16, letterSpacing: 2.4, color: "#FFFFFF", fontWeight: "900" },
   sealTextDisabled: { color: "#A97882" },
   /* WAVES */
