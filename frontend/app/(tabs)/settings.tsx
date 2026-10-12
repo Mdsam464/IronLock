@@ -110,7 +110,8 @@ function NotifCard({ size = 26 }: { size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Rect x="2.5" y="5" width="19" height="14" rx="3" fill="#8C5CF6" />
-      <Rect x="2.5" y="8.2" width="19" height="2.7" fill="#6B3FE4" />
+      {/* white line near the top */}
+      <Rect x="2.5" y="8.3" width="19" height="1.7" fill="#FFFFFF" />
       <Circle cx="7" cy="15" r="1.7" fill="#FFFFFF" />
     </Svg>
   );
