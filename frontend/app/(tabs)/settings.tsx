@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   Pressable,
-  TextInput,
   Alert,
   Platform,
   Switch,
@@ -182,8 +181,6 @@ export default function SettingsScreen() {
   const router = useRouter();
   const [deviceId, setDeviceId] = useState<string | null>(null);
   const [premium, setPremium] = useState<{ active: boolean; tier: string | null; status?: string } | null>(null);
-  const [email, setEmail] = useState("");
-  const [linkedEmail, setLinkedEmail] = useState<string | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
 
@@ -287,8 +284,6 @@ export default function SettingsScreen() {
       const p = await api.premiumStatus(id);
       setPremium(p);
     } catch {}
-    const stored = await storage.getItem("ironlock_linked_email", "");
-    if (typeof stored === "string" && stored.includes("@")) setLinkedEmail(stored);
     setSession(await getSession());
     void refreshAdminStatus();
     try {
@@ -332,18 +327,6 @@ export default function SettingsScreen() {
         }},
       ],
     );
-  };
-
-  const linkEmail = async () => {
-    if (!deviceId || !email.includes("@")) return;
-    try {
-      await api.linkAccount(deviceId, email);
-      await storage.setItem("ironlock_linked_email", email);
-      setLinkedEmail(email);
-      setEmail("");
-    } catch (e: any) {
-      Alert.alert("Failed", e.message || "Could not link account");
-    }
   };
 
   const copyDeviceId = async () => {
@@ -553,34 +536,7 @@ export default function SettingsScreen() {
                 Google Sign-In requires a native Android build. Use the Publish button to test it on your device.
               </Text>
             )}
-            {linkedEmail && (
-              <Text style={styles.legacyText}>Legacy email link: {linkedEmail}</Text>
-            )}
           </View>
-        )}
-
-        {/* EMAIL LINK (LEGACY) */}
-        {!session && (
-          <>
-            <SectionTitle>EMAIL LINK (LEGACY)</SectionTitle>
-            <View style={styles.accountCard}>
-              <Text style={styles.accountInfo}>Prefer just an email? Link one for premium restore.</Text>
-              <TextInput
-                value={email}
-                onChangeText={setEmail}
-                placeholder="you@example.com"
-                placeholderTextColor={COLORS.secondary}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="email-address"
-                style={styles.input}
-                testID="email-input"
-              />
-              <Pressable style={[styles.primaryBtn, !email.includes("@") && { opacity: 0.5 }]} onPress={linkEmail} disabled={!email.includes("@")} testID="link-email-button">
-                <Text style={styles.primaryBtnText}>LINK EMAIL</Text>
-              </Pressable>
-            </View>
-          </>
         )}
 
         {/* DEVICE */}
@@ -896,10 +852,6 @@ const styles = StyleSheet.create({
   emailBtn: { marginTop: 10, minHeight: 44, borderRadius: 24, backgroundColor: COLORS.blueLight, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8 },
   emailBtnText: { fontSize: 12, color: COLORS.blue, fontWeight: "800", letterSpacing: 1 },
   captionMono: { color: COLORS.secondary, fontSize: 11, marginTop: 10, lineHeight: 16 },
-  legacyText: { color: COLORS.secondary, fontSize: 11, marginTop: 10 },
-  input: { marginTop: 12, backgroundColor: COLORS.background, borderWidth: 1, borderColor: COLORS.border, color: COLORS.navy, padding: 12, borderRadius: 14, fontSize: 14 },
-  primaryBtn: { marginTop: 12, minHeight: 44, borderRadius: 24, backgroundColor: COLORS.blue, alignItems: "center", justifyContent: "center" },
-  primaryBtnText: { color: COLORS.white, fontWeight: "800", letterSpacing: 1.2, fontSize: 12 },
   deviceCard: { flexDirection: "row", alignItems: "center", gap: 11, backgroundColor: COLORS.white, borderRadius: 19, padding: 13, borderWidth: 1, borderColor: COLORS.border },
   deviceId: { fontSize: 10.5, color: COLORS.blue, marginTop: 5 },
   copyButton: { padding: 6 },
