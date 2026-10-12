@@ -389,8 +389,10 @@ export default function SettingsScreen() {
           </View>
           <View style={styles.headerIcon}>
             <View style={styles.headerGlow} />
-            <SettingsIcon size={46} color={COLORS.blue} fill={COLORS.blue} strokeWidth={1.5} />
-            <View style={styles.gearHole} />
+            <View style={styles.gearShadow}>
+              <SettingsIcon size={46} color={COLORS.blue} fill={COLORS.blue} strokeWidth={1.5} />
+              <View style={styles.gearHole} />
+            </View>
           </View>
         </View>
 
@@ -827,7 +829,11 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 30, fontWeight: "800", color: COLORS.navy, letterSpacing: -0.7 },
   headerSubtitle: { fontSize: 15, color: COLORS.text, marginTop: 3 },
   headerIcon: { width: 64, height: 64, alignItems: "center", justifyContent: "center" },
-  headerGlow: { position: "absolute", width: 74, height: 74, borderRadius: 37, backgroundColor: "#D7E6FF", opacity: 0.55 },
+  headerGlow: { position: "absolute", width: 78, height: 78, borderRadius: 39, backgroundColor: "#CFE0FB", opacity: 0.6 },
+  gearShadow: {
+    alignItems: "center", justifyContent: "center",
+    shadowColor: "#2E73F0", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.4, shadowRadius: 9, elevation: 6,
+  },
   gearHole: { position: "absolute", width: 12, height: 12, borderRadius: 6, backgroundColor: COLORS.white },
   sectionTitleRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 20, marginBottom: 10 },
   sectionTitle: { fontSize: 13, fontWeight: "800", color: "#43536D", letterSpacing: 1.5 },
