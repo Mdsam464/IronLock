@@ -61,13 +61,13 @@ function Bullseye() {
       <Circle cx="22" cy="26" r="18" stroke="url(#bull)" strokeWidth="4" fill="none" />
       <Circle cx="22" cy="26" r="10" stroke="url(#bull)" strokeWidth="4" fill="none" />
       <Circle cx="22" cy="26" r="3.4" fill="url(#bull)" />
-      {/* arrow shaft */}
-      <Line x1="43" y1="7" x2="26" y2="24" stroke="#2878F5" strokeWidth="3.2" strokeLinecap="round" />
-      {/* arrow head */}
-      <Polygon points="24.5,25.5 32.5,22 28,17.5" fill="#1E63D8" />
-      {/* fletching */}
-      <Line x1="43" y1="7" x2="37" y2="6" stroke="#2878F5" strokeWidth="3" strokeLinecap="round" />
-      <Line x1="43" y1="7" x2="44" y2="13" stroke="#2878F5" strokeWidth="3" strokeLinecap="round" />
+      {/* arrow shaft — tail at top-right, running down into the center */}
+      <Line x1="42" y1="6" x2="29" y2="19" stroke="#2878F5" strokeWidth="3.2" strokeLinecap="round" />
+      {/* arrow head — tip at the bullseye center, pointing inward */}
+      <Polygon points="23,25.5 31.6,22.2 25.8,16.4" fill="#1E63D8" />
+      {/* fletching at the tail (top-right) */}
+      <Line x1="42" y1="6" x2="36" y2="4.5" stroke="#2878F5" strokeWidth="3" strokeLinecap="round" />
+      <Line x1="42" y1="6" x2="43.5" y2="12" stroke="#2878F5" strokeWidth="3" strokeLinecap="round" />
     </Svg>
   );
 }
