@@ -101,6 +101,15 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 
+## Settings screenshot 1D refinement — 2026-10-12
+- Files: `frontend/app/(tabs)/settings.tsx`, `frontend/src/components/SettingsDetailRows.tsx`.
+- Scope: visual-only Push Debug, Mixpanel Debug, Support icons/cards/typography/chevrons/footer; existing notification and privacy switches unchanged (not shown in attached crop).
+- PASS: JavaScript/TypeScript lint on both modified files.
+- PASS: external Expo preview screenshots at 390x844 and 320x740; no horizontal overflow on updated rows; six action touch targets >=44px.
+- PASS: Check FCM registration expands diagnostics; Suggestions & feedback navigates to `/feedback`.
+- Native FCM registration, mail clients and store review require a device; no changes to these integrations. Live Mixpanel delivery not re-tested in this visual-only pass.
+- No issues found in the targeted visual/interaction smoke tests. Exact visual acceptance remains with the user.
+
 ## Bug Report — Admin Dashboard row not showing on Settings (2026-08-10)
 
 **User complaint:** "There is no option of Support or admin dashboard on settings page of the app even after logging in with md.salman.fb73@gmail.com"

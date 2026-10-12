@@ -1,5 +1,14 @@
 # IronLock — Product Requirements Document
 
+## Current Settings visual refinement (2026-10-12)
+- Request: match the attached Settings 1D screenshot's icons, colors, typography and controls without changing working actions.
+- Implemented: Push Debug, Mixpanel Debug and Support now use untiled custom SVG bug, ascending bars, filled star, orange bulb with white filament, and outline envelope icons. Slim navy chevrons, regular-weight labels, muted subtitles, compact rounded cards and inset separators match the reference treatment.
+- Architecture: existing Expo Router Settings logic remains in `frontend/app/(tabs)/settings.tsx`; reusable display-only components are in `frontend/src/components/SettingsDetailRows.tsx`. No backend/auth/integration changes.
+- Palette: retains supplied Settings tokens (#287AF5, #15223D, #7E8DA7, #E6ECF5, #FF9F1C, #FFFFFF). Screenshot gradients have explicit stops; original source font and single exact colors cannot be recovered reliably from raster antialiasing.
+- This screenshot has navigation chevrons, not switches. Existing notification/privacy liquid-glass toggles are unchanged.
+- Verified: both edited files lint clean; screenshots at 390px and 320px widths; all six action rows fit and have >=44px touch height; FCM diagnostics expands; feedback row navigates to `/feedback`.
+- P0: none found for this refinement. P1: user visual acceptance and native-device verification of OS-dependent actions. P2: historical opt-out/consent hardening and lock recovery ideas require separate product authorization.
+
 ## Vision
 The most uncompromising digital discipline app on Android. A tamper-proof "Nuclear" hard-lock
 that, once committed, cannot be bypassed until the timer expires.

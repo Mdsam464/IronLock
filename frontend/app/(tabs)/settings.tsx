@@ -23,13 +23,9 @@ import {
   Copy,
   CreditCard,
   Megaphone,
-  ChartNoAxesColumn,
   SlidersHorizontal,
   FileText,
   Trash2,
-  Bug,
-  Star,
-  Lightbulb,
   Mail,
   ChevronRight,
   Shield,
@@ -51,6 +47,7 @@ import { loadOnboarding, saveOnboarding, type UserIntent } from "@/src/lib/onboa
 import { openManageSubscription } from "@/src/lib/manage-subscription";
 import * as Clipboard from "expo-clipboard";
 import type { PushSettings } from "@/src/lib/api";
+import { SettingsDetailSection, SettingsDetailRow, SettingsDetailDivider, SettingsDetailFooter } from "@/src/components/SettingsDetailRows";
 
 const COLORS = {
   background: "#F3F7FE",
@@ -755,13 +752,13 @@ export default function SettingsScreen() {
         </View>
 
         {/* PUSH DEBUG */}
-        <SectionTitle>PUSH DEBUG</SectionTitle>
-        <View style={styles.card}>
-          <SettingsRow
-            icon={Bug}
+        <SettingsDetailSection title="PUSH DEBUG" testID="settings-push-debug">
+          <SettingsDetailRow
+            icon="bug"
             title={diagBusy ? "Checking…" : "Check FCM registration"}
             subtitle="Verify push notification setup"
-            color={COLORS.text}
+            busy={diagBusy}
+            debug
             onPress={runDiagnostics}
             testID="push-diag-run"
           />
@@ -792,15 +789,16 @@ export default function SettingsScreen() {
               )}
             </>
           )}
-        </View>
+        </SettingsDetailSection>
 
         {/* MIXPANEL DEBUG */}
-        <SectionTitle>MIXPANEL DEBUG</SectionTitle>
-        <View style={styles.card}>
-          <SettingsRow
-            icon={ChartNoAxesColumn}
+        <SettingsDetailSection title="MIXPANEL DEBUG" testID="settings-mixpanel-debug">
+          <SettingsDetailRow
+            icon="analytics"
             title={mpBusy ? "Sending test event…" : "Send Mixpanel test event"}
             subtitle="Test event for analytics"
+            busy={mpBusy}
+            debug
             onPress={runMixpanelTest}
             testID="mp-diag-run"
           />
@@ -832,21 +830,19 @@ export default function SettingsScreen() {
               />
             </>
           )}
-        </View>
+        </SettingsDetailSection>
 
         {/* SUPPORT */}
-        <SectionTitle>SUPPORT</SectionTitle>
-        <View style={styles.card}>
-          <SettingsRow icon={Star} title="Rate IronLock" subtitle="Enjoying the app? Leave us a review." onPress={() => { void rateFromSettings(); }} testID="rate-app-button" />
-          <View style={styles.separator} />
-          <SettingsRow icon={Lightbulb} title="Suggestions & feedback" subtitle="Ideas, bugs, or just say hi." color={COLORS.orange} onPress={() => { mixpanel.track("feedback_row_tapped"); router.push("/feedback" as any); }} testID="feedback-row" />
-          <View style={styles.separator} />
-          <SettingsRow icon={Mail} title="Contact Support" subtitle={SUPPORT_EMAIL} onPress={() => openSupportEmail({ subject: "IronLock Support Request", deviceId })} testID="contact-support-button" />
-          <View style={styles.separator} />
-          <SettingsRow
-            icon={Bug}
+        <SettingsDetailSection title="SUPPORT" testID="settings-support">
+          <SettingsDetailRow icon="star" title="Rate IronLock" subtitle="Enjoying the app? Leave us a review." onPress={() => { void rateFromSettings(); }} testID="rate-app-button" />
+          <SettingsDetailDivider />
+          <SettingsDetailRow icon="bulb" title="Suggestions & feedback" subtitle="Ideas, bugs, or just say hi." onPress={() => { mixpanel.track("feedback_row_tapped"); router.push("/feedback" as any); }} testID="feedback-row" />
+          <SettingsDetailDivider />
+          <SettingsDetailRow icon="mail" title="Contact Support" subtitle={SUPPORT_EMAIL} onPress={() => openSupportEmail({ subject: "IronLock Support Request", deviceId })} testID="contact-support-button" />
+          <SettingsDetailDivider />
+          <SettingsDetailRow
+            icon="bug"
             title="Report a bug"
-            color={COLORS.text}
             onPress={() => openSupportEmail({
               subject: "IronLock — Report a Bug",
               body: "Describe the bug:\n\nSteps to reproduce:\n1.\n2.\n3.\n\nWhat you expected:\n\nWhat happened instead:\n",
@@ -854,9 +850,9 @@ export default function SettingsScreen() {
             })}
             testID="report-bug-button"
           />
-        </View>
+        </SettingsDetailSection>
 
-        <Text style={styles.footer}>IronLock · v1.0 · Stay the course.</Text>
+        <SettingsDetailFooter />
       </ScrollView>
     </SafeAreaView>
   );
@@ -944,5 +940,4 @@ const styles = StyleSheet.create({
   debugText: { color: COLORS.text, fontSize: 12, lineHeight: 17 },
   debugBold: { fontWeight: "700", color: COLORS.navy },
   mono: { fontFamily: Platform.OS === "ios" ? "Courier" : "monospace", fontSize: 11 },
-  footer: { textAlign: "center", color: COLORS.secondary, fontSize: 12, marginTop: 24, marginBottom: 8 },
 });
