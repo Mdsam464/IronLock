@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import {
   Animated,
   Easing,
@@ -87,11 +87,20 @@ export default function IronLockSplash() {
   const { width, height } = useWindowDimensions();
   const spin = useRef(new Animated.Value(0)).current;
   const pulse = useRef(new Animated.Value(0)).current;
+  const orbit = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const rotation = Animated.loop(
       Animated.timing(spin, {
         toValue: 1,
         duration: 1400,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    );
+    const orbitAnimation = Animated.loop(
+      Animated.timing(orbit, {
+        toValue: 1,
+        duration: 3600,
         easing: Easing.linear,
         useNativeDriver: true,
       })
@@ -113,12 +122,14 @@ export default function IronLockSplash() {
       ])
     );
     rotation.start();
+    orbitAnimation.start();
     pulseAnimation.start();
     return () => {
       rotation.stop();
+      orbitAnimation.stop();
       pulseAnimation.stop();
     };
-  }, [spin, pulse]);
+  }, [spin, pulse, orbit]);
   const spinValue = spin.interpolate({
     inputRange: [0, 1],
     outputRange: ["0deg", "360deg"],
@@ -127,6 +138,40 @@ export default function IronLockSplash() {
     inputRange: [0, 1],
     outputRange: [1, 1.025],
   });
+  /*
+   * Horizontal-plane orbit for the spheres. The ring stays fixed; each
+   * sphere travels along a flat (wide, short) ellipse — sweeping across
+   * the FRONT (bottom, larger + brighter) and the BACK (top, smaller +
+   * fainter) so it reads as orbiting in a horizontal plane, not tumbling
+   * vertically.
+   */
+  const ORBIT_STEPS = 24;
+  const orbitInput = useMemo(
+    () => Array.from({ length: ORBIT_STEPS + 1 }, (_, i) => i / ORBIT_STEPS),
+    []
+  );
+  const orbitRX = width * 0.315;
+  const orbitRY = width * 0.11;
+  const sphereSize = Math.round(width * 0.06);
+  const spheres = useMemo(() => {
+    const make = (phase: number) => {
+      const tx: number[] = [];
+      const ty: number[] = [];
+      const sc: number[] = [];
+      const op: number[] = [];
+      for (let i = 0; i <= ORBIT_STEPS; i++) {
+        const th = 2 * Math.PI * (i / ORBIT_STEPS + phase);
+        tx.push(Math.round(orbitRX * Math.cos(th) * 100) / 100);
+        ty.push(Math.round(orbitRY * Math.sin(th) * 100) / 100);
+        const front = (Math.sin(th) + 1) / 2; // 1 at bottom/front, 0 at top/back
+        sc.push(0.58 + 0.42 * front);
+        op.push(0.4 + 0.6 * front);
+      }
+      return { tx, ty, sc, op };
+    };
+    return [0, 1 / 3, 2 / 3].map(make);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [width]);
   /*
    * The original artwork is approximately 832 x 1800.
    * Everything below scales from the device width.
@@ -193,15 +238,8 @@ export default function IronLockSplash() {
           ]}
         >
           <View style={styles.shieldStack}>
-          {/* Orbital system */}
-          <Animated.View
-            style={[
-              styles.orbitSystem,
-              {
-                transform: [{ rotate: spinValue }],
-              },
-            ]}
-          >
+          {/* Orbital rings (static — the horizontal plane the spheres travel in) */}
+          <View style={styles.orbitSystem}>
             <Svg
               width={width * 0.72}
               height={width * 0.48}
@@ -256,18 +294,8 @@ export default function IronLockSplash() {
                 strokeOpacity="0.32"
                 strokeWidth="3"
               />
-              {/* planet-like spheres */}
-              <Circle cx="74" cy="195" r="24" fill="#8AB9FF" opacity="0.22" />
-              <Circle cx="74" cy="195" r="15" fill="url(#sphere)" />
-              <Circle cx="68" cy="188" r="5" fill="#FFFFFF" opacity="0.55" />
-              <Circle cx="527" cy="195" r="24" fill="#8AB9FF" opacity="0.22" />
-              <Circle cx="527" cy="195" r="15" fill="url(#sphere)" />
-              <Circle cx="521" cy="188" r="5" fill="#FFFFFF" opacity="0.55" />
-              <Circle cx="462" cy="105" r="22" fill="#8AB9FF" opacity="0.22" />
-              <Circle cx="462" cy="105" r="14" fill="url(#sphere)" />
-              <Circle cx="457" cy="99" r="4.5" fill="#FFFFFF" opacity="0.55" />
             </Svg>
-          </Animated.View>
+          </View>
           {/* Shield */}
           <View style={styles.shieldContainer}>
             <Svg
@@ -390,6 +418,44 @@ export default function IronLockSplash() {
                 fill="#1767E8"
               />
             </Svg>
+          </View>
+
+          {/* Orbiting spheres — horizontal plane, drawn in front of the shield */}
+          <View pointerEvents="none" style={styles.orbitSpheres}>
+            {spheres.map((s, idx) => {
+              const translateX = orbit.interpolate({ inputRange: orbitInput, outputRange: s.tx });
+              const translateY = orbit.interpolate({ inputRange: orbitInput, outputRange: s.ty });
+              const scaleS = orbit.interpolate({ inputRange: orbitInput, outputRange: s.sc });
+              const op = orbit.interpolate({ inputRange: orbitInput, outputRange: s.op });
+              return (
+                <Animated.View
+                  key={idx}
+                  style={[
+                    styles.sphere,
+                    {
+                      width: sphereSize,
+                      height: sphereSize,
+                      borderRadius: sphereSize / 2,
+                      opacity: op,
+                      transform: [{ translateX }, { translateY }, { scale: scaleS }],
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.sphereHighlight,
+                      {
+                        width: sphereSize * 0.34,
+                        height: sphereSize * 0.34,
+                        borderRadius: sphereSize * 0.17,
+                        top: sphereSize * 0.18,
+                        left: sphereSize * 0.2,
+                      },
+                    ]}
+                  />
+                </Animated.View>
+              );
+            })}
           </View>
           </View>
 
@@ -660,6 +726,29 @@ const styles = StyleSheet.create({
     bottom: 0,
     alignItems: "center",
     justifyContent: "center",
+  },
+  orbitSpheres: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sphere: {
+    position: "absolute",
+    backgroundColor: "#3A8BF7",
+    shadowColor: "#1E62E0",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.4,
+    shadowRadius: 5,
+    elevation: 4,
+  },
+  sphereHighlight: {
+    position: "absolute",
+    backgroundColor: "#D4E6FF",
+    opacity: 0.9,
   },
   shieldContainer: {
     alignItems: "center",
