@@ -273,6 +273,17 @@ export default function SettingsScreen() {
     } catch { /* no server settings yet */ }
   }, []);
   useEffect(() => { refreshPushState(); }, [refreshPushState]);
+  const updatePush = useCallback(async (patch: Partial<PushSettings>, enabling: boolean) => {
+    setPushSettings((s) => ({ ...(s ?? {} as PushSettings), ...patch }));
+    try {
+      if (enabling && pushPerm !== "granted") {
+        await registerPush();
+        await refreshPushState();
+      }
+      const did = await getOrCreateDeviceId();
+      await api.pushSettingsUpdate(did, patch);
+    } catch { refreshPushState(); }
+  }, [pushPerm, refreshPushState]);
   const [busy, setBusy] = useState(false);
   const [intent, setIntent] = useState<UserIntent | null>(null);
 
@@ -552,72 +563,41 @@ export default function SettingsScreen() {
         {/* NOTIFICATIONS */}
         <SectionTitle>NOTIFICATIONS</SectionTitle>
         <View style={styles.card}>
-          {pushPerm !== "granted" ? (
-            <SettingsRow
-              icon={Bell}
-              title="Enable notifications"
-              subtitle="Get lock reminders, streak milestones, and trial alerts."
-              color={COLORS.orange}
-              onPress={async () => {
-                const r = await registerPush();
-                await refreshPushState();
-                if (!r.ok && r.reason === "unavailable_in_preview") {
-                  Alert.alert("Not available in preview", "Push notifications only work on a real Android device after publishing.");
-                }
-              }}
-              testID="enable-notifications-button"
-            />
-          ) : (
-            <>
-              <ToggleRow
-                icon={Bell}
-                title="Lock reminders"
-                subtitle="Nudges before / after a scheduled lock"
-                color={COLORS.orange}
-                value={pushSettings?.lock_reminders ?? true}
-                onValueChange={async (v) => {
-                  setPushSettings((s) => ({ ...(s ?? {} as PushSettings), lock_reminders: v }));
-                  try { const did = await getOrCreateDeviceId(); await api.pushSettingsUpdate(did, { lock_reminders: v }); } catch { refreshPushState(); }
-                }}
-              />
-              <View style={styles.separator} />
-              <ToggleRow
-                icon={Flame}
-                title="Streak & habit nudges"
-                subtitle="Milestones like 7-day streaks"
-                color={COLORS.red}
-                value={pushSettings?.streak_nudges ?? true}
-                onValueChange={async (v) => {
-                  setPushSettings((s) => ({ ...(s ?? {} as PushSettings), streak_nudges: v }));
-                  try { const did = await getOrCreateDeviceId(); await api.pushSettingsUpdate(did, { streak_nudges: v }); } catch { refreshPushState(); }
-                }}
-              />
-              <View style={styles.separator} />
-              <ToggleRow
-                icon={CreditCard}
-                title="Trial & billing"
-                subtitle="Trial ending soon, renewal reminders"
-                color={COLORS.purple}
-                value={pushSettings?.trial_reminders ?? true}
-                onValueChange={async (v) => {
-                  setPushSettings((s) => ({ ...(s ?? {} as PushSettings), trial_reminders: v }));
-                  try { const did = await getOrCreateDeviceId(); await api.pushSettingsUpdate(did, { trial_reminders: v }); } catch { refreshPushState(); }
-                }}
-              />
-              <View style={styles.separator} />
-              <ToggleRow
-                icon={Megaphone}
-                title="News & updates"
-                subtitle="Feature drops, tips, occasional offers"
-                color="#355A91"
-                value={pushSettings?.promotional ?? true}
-                onValueChange={async (v) => {
-                  setPushSettings((s) => ({ ...(s ?? {} as PushSettings), promotional: v }));
-                  try { const did = await getOrCreateDeviceId(); await api.pushSettingsUpdate(did, { promotional: v }); } catch { refreshPushState(); }
-                }}
-              />
-            </>
-          )}
+          <ToggleRow
+            icon={Bell}
+            title="Lock reminders"
+            subtitle="Nudges before / after a scheduled lock"
+            color={COLORS.orange}
+            value={pushSettings?.lock_reminders ?? true}
+            onValueChange={(v) => updatePush({ lock_reminders: v }, v)}
+          />
+          <View style={styles.separator} />
+          <ToggleRow
+            icon={Flame}
+            title="Streak & habit nudges"
+            subtitle="Milestones like 7-day streaks"
+            color={COLORS.red}
+            value={pushSettings?.streak_nudges ?? true}
+            onValueChange={(v) => updatePush({ streak_nudges: v }, v)}
+          />
+          <View style={styles.separator} />
+          <ToggleRow
+            icon={CreditCard}
+            title="Trial & billing"
+            subtitle="Trial ending soon, renewal reminders"
+            color={COLORS.purple}
+            value={pushSettings?.trial_reminders ?? true}
+            onValueChange={(v) => updatePush({ trial_reminders: v }, v)}
+          />
+          <View style={styles.separator} />
+          <ToggleRow
+            icon={Megaphone}
+            title="News & updates"
+            subtitle="Feature drops, tips, occasional offers"
+            color="#355A91"
+            value={pushSettings?.promotional ?? true}
+            onValueChange={(v) => updatePush({ promotional: v }, v)}
+          />
         </View>
 
         {/* PRIVACY */}
