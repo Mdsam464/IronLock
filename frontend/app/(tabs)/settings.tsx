@@ -12,9 +12,9 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
+import Svg, { Defs, LinearGradient as SvgLinearGradient, Stop, Rect, Circle } from "react-native-svg";
 import { useFocusEffect, useRouter } from "expo-router";
 import {
-  Settings as SettingsIcon,
   Crown,
   TrendingUp,
   BriefcaseBusiness,
@@ -75,6 +75,25 @@ const COLORS = {
 };
 
 type IconType = ComponentType<{ size?: number; color?: string; strokeWidth?: number; fill?: string }>;
+
+function SettingsGear() {
+  return (
+    <Svg width={52} height={52} viewBox="0 0 100 100">
+      <Defs>
+        <SvgLinearGradient id="gearGrad" x1="18" y1="12" x2="84" y2="90" gradientUnits="userSpaceOnUse">
+          <Stop offset="0" stopColor="#8CB4FA" />
+          <Stop offset="1" stopColor="#3E82F4" />
+        </SvgLinearGradient>
+      </Defs>
+      {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+        <Rect key={a} x="42" y="11" width="16" height="20" rx="6" fill="url(#gearGrad)" transform={`rotate(${a} 50 50)`} />
+      ))}
+      <Circle cx="50" cy="50" r="27" fill="url(#gearGrad)" />
+      <Circle cx="50" cy="50" r="11.5" fill="#FFFFFF" />
+      <Circle cx="50" cy="50" r="5.5" fill="url(#gearGrad)" />
+    </Svg>
+  );
+}
 
 function SectionTitle({ children, info }: { children: string; info?: boolean }) {
   return (
@@ -388,10 +407,8 @@ export default function SettingsScreen() {
             <Text style={styles.headerSubtitle}>Configure IronLock</Text>
           </View>
           <View style={styles.headerIcon}>
-            <View style={styles.headerGlow} />
             <View style={styles.gearShadow}>
-              <SettingsIcon size={46} color={COLORS.blue} fill={COLORS.blue} strokeWidth={1.5} />
-              <View style={styles.gearHole} />
+              <SettingsGear />
             </View>
           </View>
         </View>
@@ -829,12 +846,10 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 30, fontWeight: "800", color: COLORS.navy, letterSpacing: -0.7 },
   headerSubtitle: { fontSize: 15, color: COLORS.text, marginTop: 3 },
   headerIcon: { width: 64, height: 64, alignItems: "center", justifyContent: "center" },
-  headerGlow: { position: "absolute", width: 78, height: 78, borderRadius: 39, backgroundColor: "#CFE0FB", opacity: 0.6 },
   gearShadow: {
     alignItems: "center", justifyContent: "center",
-    shadowColor: "#2E73F0", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.4, shadowRadius: 9, elevation: 6,
+    shadowColor: "#2E73F0", shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.28, shadowRadius: 10, elevation: 5,
   },
-  gearHole: { position: "absolute", width: 12, height: 12, borderRadius: 6, backgroundColor: COLORS.white },
   sectionTitleRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 20, marginBottom: 10 },
   sectionTitle: { fontSize: 13, fontWeight: "800", color: "#43536D", letterSpacing: 1.5 },
   premiumCard: {
