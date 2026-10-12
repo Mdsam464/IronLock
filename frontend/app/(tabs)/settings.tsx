@@ -839,8 +839,8 @@ const styles = StyleSheet.create({
   premiumContent: { flex: 1, paddingRight: 6 },
   premiumTitle: { fontSize: 18, fontWeight: "800", color: COLORS.white },
   premiumSubtitle: { fontSize: 12, lineHeight: 17, color: "#FFFFFF", marginTop: 3 },
-  upgradeButton: { backgroundColor: COLORS.white, borderRadius: 24, paddingVertical: 12, paddingHorizontal: 13 },
-  upgradeText: { color: COLORS.blue, fontSize: 13, fontWeight: "800" },
+  upgradeButton: { backgroundColor: "#1C5FD6", borderRadius: 24, paddingVertical: 12, paddingHorizontal: 15, borderWidth: 1, borderColor: "#FFFFFF55" },
+  upgradeText: { color: COLORS.white, fontSize: 13, fontWeight: "800" },
   modeOptions: { flexDirection: "row", gap: 7 },
   modeButton: {
     flex: 1, minHeight: 45, borderRadius: 15, borderWidth: 1, borderColor: COLORS.border,
