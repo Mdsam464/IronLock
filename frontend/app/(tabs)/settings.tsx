@@ -131,6 +131,16 @@ function NotifMegaphone({ size = 26 }: { size?: number }) {
   );
 }
 
+function AnalyticsBars({ size = 24 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Rect x="3" y="13" width="4.4" height="8" rx="2.2" fill="#287AF5" />
+      <Rect x="9.8" y="8" width="4.4" height="13" rx="2.2" fill="#287AF5" />
+      <Rect x="16.6" y="3.5" width="4.4" height="17.5" rx="2.2" fill="#287AF5" />
+    </Svg>
+  );
+}
+
 function SettingsGear() {
   return (
     <Svg width={52} height={52} viewBox="0 0 100 100">
@@ -165,6 +175,7 @@ function SettingsRow({
   subtitle,
   color = COLORS.blue,
   danger = false,
+  plain = false,
   onPress,
   right,
   testID,
@@ -174,6 +185,7 @@ function SettingsRow({
   subtitle?: string;
   color?: string;
   danger?: boolean;
+  plain?: boolean;
   onPress?: () => void;
   right?: React.ReactNode;
   testID?: string;
@@ -182,17 +194,23 @@ function SettingsRow({
     <Pressable
       onPress={onPress}
       disabled={!onPress}
-      style={styles.settingsRow}
+      style={[styles.settingsRow, danger && styles.settingsRowDanger]}
       testID={testID}
     >
-      <View style={[styles.rowIcon, { backgroundColor: danger ? COLORS.redLight : COLORS.blueLight }]}>
-        <Icon size={21} color={danger ? COLORS.red : color} strokeWidth={2} />
-      </View>
+      {plain ? (
+        <View style={styles.plainIcon}>
+          <Icon size={23} color={danger ? COLORS.red : color} strokeWidth={2} />
+        </View>
+      ) : (
+        <View style={[styles.rowIcon, { backgroundColor: danger ? COLORS.redLight : COLORS.blueLight }]}>
+          <Icon size={21} color={danger ? COLORS.red : color} strokeWidth={2} />
+        </View>
+      )}
       <View style={styles.rowContent}>
         <Text style={[styles.rowTitle, danger && { color: COLORS.red, fontWeight: "700" }]}>{title}</Text>
         {subtitle ? <Text style={styles.rowSubtitle}>{subtitle}</Text> : null}
       </View>
-      {right ?? (onPress ? <ChevronRight size={20} color={COLORS.secondary} /> : null)}
+      {right ?? (onPress ? <ChevronRight size={20} color={danger ? COLORS.red : COLORS.secondary} /> : null)}
     </Pressable>
   );
 }
@@ -683,7 +701,7 @@ export default function SettingsScreen() {
         <SectionTitle>PRIVACY</SectionTitle>
         <View style={styles.card}>
           <ToggleRow
-            icon={<ChartNoAxesColumn size={22} color={COLORS.blue} fill={COLORS.blue} strokeWidth={1.8} />}
+            icon={<AnalyticsBars />}
             title="Anonymous analytics"
             subtitle="IronLock collects anonymous usage data to improve the app — screen views, feature usage, and lock session outcomes. Identified only by a random device ID. No content, no location, no PII."
             value={analyticsOn}
@@ -694,6 +712,7 @@ export default function SettingsScreen() {
             icon={SlidersHorizontal}
             title="Ad privacy choices"
             subtitle="Manage or withdraw consent for personalized rewarded ads."
+            plain
             onPress={async () => {
               try {
                 mixpanel.track("ad_privacy_choices_tapped", { has_form: showAdPrivacy });
@@ -719,6 +738,7 @@ export default function SettingsScreen() {
             icon={FileText}
             title="Privacy policy"
             subtitle="What we collect, who we share it with, and how to opt out."
+            plain
             onPress={() => { mixpanel.track("privacy_policy_row_tapped"); router.push("/privacy-policy" as any); }}
             testID="privacy-policy-row"
           />
@@ -728,6 +748,7 @@ export default function SettingsScreen() {
             title="Delete my data"
             subtitle="Permanently erase all data tied to this device from our servers."
             danger
+            plain
             onPress={requestDelete}
             testID="delete-my-data-button"
           />
@@ -882,6 +903,8 @@ const styles = StyleSheet.create({
   modeDescription: { color: COLORS.secondary, fontSize: 13, lineHeight: 19, marginTop: 11 },
   card: { backgroundColor: COLORS.white, borderRadius: 19, borderWidth: 1, borderColor: COLORS.border, overflow: "hidden" },
   settingsRow: { minHeight: 68, paddingVertical: 12, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 11 },
+  settingsRowDanger: { backgroundColor: COLORS.redLight },
+  plainIcon: { width: 28, alignItems: "center", justifyContent: "center" },
   rowIcon: { width: 38, height: 38, borderRadius: 13, backgroundColor: COLORS.blueLight, alignItems: "center", justifyContent: "center" },
   rowContent: { flex: 1, minWidth: 0 },
   rowTitle: { color: COLORS.navy, fontSize: 14, fontWeight: "600" },
