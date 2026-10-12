@@ -11,6 +11,7 @@ import {
   Switch,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useRouter } from "expo-router";
 import {
   Settings as SettingsIcon,
@@ -387,16 +388,21 @@ export default function SettingsScreen() {
             <Text style={styles.headerSubtitle}>Configure IronLock</Text>
           </View>
           <View style={styles.headerIcon}>
-            <SettingsIcon size={33} color={COLORS.blue} strokeWidth={2} />
+            <View style={styles.headerGlow} />
+            <SettingsIcon size={46} color={COLORS.blue} fill={COLORS.blue} strokeWidth={1.5} />
+            <View style={styles.gearHole} />
           </View>
         </View>
 
         {/* PREMIUM */}
         <SectionTitle>PREMIUM</SectionTitle>
-        <View style={styles.premiumCard}>
-          <View style={styles.crownCircle}>
-            <Crown size={28} color="#FFC83D" fill="#FFC83D" />
-          </View>
+        <LinearGradient
+          colors={["#5B93F7", "#2E73F0"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0.5 }}
+          style={styles.premiumCard}
+        >
+          <Crown size={34} color="#FFC83D" fill="#FFC83D" style={styles.premiumCrown} />
           <View style={styles.premiumContent}>
             <Text style={styles.premiumTitle}>{premiumTitle}</Text>
             <Text style={styles.premiumSubtitle}>
@@ -408,7 +414,7 @@ export default function SettingsScreen() {
               <Text style={styles.upgradeText}>Upgrade</Text>
             </Pressable>
           )}
-        </View>
+        </LinearGradient>
         {premium?.active && premium.tier !== "lifetime" && (
           <View style={[styles.card, { marginTop: 10 }]}>
             <SettingsRow
@@ -820,11 +826,16 @@ const styles = StyleSheet.create({
   },
   headerTitle: { fontSize: 30, fontWeight: "800", color: COLORS.navy, letterSpacing: -0.7 },
   headerSubtitle: { fontSize: 15, color: COLORS.text, marginTop: 3 },
-  headerIcon: { width: 58, height: 58, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: COLORS.blueLight },
+  headerIcon: { width: 64, height: 64, alignItems: "center", justifyContent: "center" },
+  headerGlow: { position: "absolute", width: 74, height: 74, borderRadius: 37, backgroundColor: "#D7E6FF", opacity: 0.55 },
+  gearHole: { position: "absolute", width: 12, height: 12, borderRadius: 6, backgroundColor: COLORS.white },
   sectionTitleRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 20, marginBottom: 10 },
   sectionTitle: { fontSize: 13, fontWeight: "800", color: "#43536D", letterSpacing: 1.5 },
-  premiumCard: { flexDirection: "row", alignItems: "center", backgroundColor: COLORS.blue, borderRadius: 20, padding: 15, minHeight: 100 },
-  crownCircle: { width: 44, height: 44, borderRadius: 15, backgroundColor: "#FFFFFF24", alignItems: "center", justifyContent: "center", marginRight: 11 },
+  premiumCard: {
+    flexDirection: "row", alignItems: "center", borderRadius: 20, padding: 15, minHeight: 100,
+    shadowColor: COLORS.blue, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.28, shadowRadius: 14, elevation: 6,
+  },
+  premiumCrown: { marginRight: 13 },
   premiumContent: { flex: 1, paddingRight: 6 },
   premiumTitle: { fontSize: 18, fontWeight: "800", color: COLORS.white },
   premiumSubtitle: { fontSize: 12, lineHeight: 17, color: "#FFFFFF", marginTop: 3 },
