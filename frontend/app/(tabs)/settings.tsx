@@ -86,9 +86,9 @@ function SettingsGear() {
         </SvgLinearGradient>
       </Defs>
       {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
-        <Rect key={a} x="42" y="11" width="16" height="20" rx="6" fill="url(#gearGrad)" transform={`rotate(${a} 50 50)`} />
+        <Rect key={a} x="43" y="18" width="14" height="15" rx="5.5" fill="url(#gearGrad)" transform={`rotate(${a} 50 50)`} />
       ))}
-      <Circle cx="50" cy="50" r="27" fill="url(#gearGrad)" />
+      <Circle cx="50" cy="50" r="28" fill="url(#gearGrad)" />
       <Circle cx="50" cy="50" r="11.5" fill="#FFFFFF" />
       <Circle cx="50" cy="50" r="5.5" fill="url(#gearGrad)" />
     </Svg>
