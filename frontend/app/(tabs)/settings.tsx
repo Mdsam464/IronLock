@@ -89,8 +89,8 @@ function SettingsGear() {
         <Rect key={a} x="43" y="18" width="14" height="15" rx="5.5" fill="url(#gearGrad)" transform={`rotate(${a} 50 50)`} />
       ))}
       <Circle cx="50" cy="50" r="28" fill="url(#gearGrad)" />
-      <Circle cx="50" cy="50" r="11.5" fill="#FFFFFF" />
-      <Circle cx="50" cy="50" r="5.5" fill="url(#gearGrad)" />
+      <Circle cx="50" cy="50" r="12.5" fill="#FFFFFF" />
+      <Circle cx="50" cy="50" r="8" fill="url(#gearGrad)" />
     </Svg>
   );
 }
