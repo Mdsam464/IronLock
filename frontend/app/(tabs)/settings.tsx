@@ -124,8 +124,8 @@ function NotifMegaphone({ size = 26 }: { size?: number }) {
       <Path fill="#28367C" d="M4 14.2V9.8c0-.9.7-1.6 1.6-1.6h2.1l8.7-3.9c.8-.4 1.8.2 1.8 1.1v12.9c0 .9-1 1.5-1.8 1.1l-8.7-3.9H5.6c-.9 0-1.6-.7-1.6-1.6z" />
       {/* stand / handle */}
       <Path fill="#28367C" d="M7.7 16.6l.6 3.1c.1.6.6 1 1.2 1h.9c.8 0 1.4-.7 1.2-1.5l-.6-2.9z" />
-      {/* white line separating the loudspeaker from its stand */}
-      <Rect x="4.7" y="15.3" width="7.2" height="1.25" rx="0.6" fill="#FFFFFF" />
+      {/* white line above where the stand attaches */}
+      <Rect x="4.7" y="14.2" width="7.2" height="1.25" rx="0.6" fill="#FFFFFF" />
     </Svg>
   );
 }
