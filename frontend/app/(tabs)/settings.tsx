@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import {
   View,
   Text,
@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
-import Svg, { Defs, LinearGradient as SvgLinearGradient, Stop, Rect, Circle, Path } from "react-native-svg";
+import Svg, { Defs, LinearGradient as SvgLinearGradient, Stop, Rect, Circle, Path, G } from "react-native-svg";
 import { useFocusEffect, useRouter } from "expo-router";
 import {
   Crown,
@@ -20,8 +20,6 @@ import {
   Layers,
   Smartphone,
   Copy,
-  Bell,
-  Flame,
   CreditCard,
   Megaphone,
   ChartNoAxesColumn,
@@ -81,6 +79,45 @@ function GoogleG({ size = 16 }: { size?: number }) {
 }
 
 type IconType = ComponentType<{ size?: number; color?: string; strokeWidth?: number; fill?: string }>;
+
+function NotifBell({ size = 26 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path fill="#FFAC1C" d="M12 2.2c-.86 0-1.56.7-1.56 1.56v.42C7.72 4.86 6 7.17 6 9.9v3.1l-1.27 1.86c-.52.76.03 1.79.94 1.79h12.66c.91 0 1.46-1.03.94-1.79L18 13V9.9c0-2.73-1.72-5.04-4.44-5.72v-.42c0-.86-.7-1.56-1.56-1.56z" />
+      <Path fill="#F59300" d="M9.3 18.3a2.7 2.7 0 0 0 5.4 0z" />
+    </Svg>
+  );
+}
+
+function NotifFlame({ size = 26 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path fill="#F24A2E" d="M13 2c.4 2.2-.5 3.6-1.7 4.8C9.9 8.1 8.3 9.3 8.3 11.6c0 .3 0 .5.1.8-.6-.3-1.1-.9-1.4-1.7C6 11.7 5.4 13.2 5.4 14.8 5.4 18.2 8.3 21 12 21s6.6-2.8 6.6-6.2c0-2-.8-3.4-1.8-4.8-1-1.4-2.1-2.7-2.4-5-.1-1-.2-2-.4-3z" />
+      <Path fill="#FF8A3D" d="M12 12.6c-.2 1.3-1.1 1.9-1.1 3.2 0 1.1.9 2 2 2s2-.9 2-2c0-1.1-.6-1.8-1.1-2.7-.3.6-.8.9-1.2.6-.4-.3-.5-.7-.6-1.1z" />
+    </Svg>
+  );
+}
+
+function NotifCard({ size = 26 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Rect x="2.5" y="5" width="19" height="14" rx="3" fill="#8C5CF6" />
+      <Rect x="2.5" y="8.2" width="19" height="2.7" fill="#6B3FE4" />
+      <Circle cx="7" cy="15" r="1.7" fill="#FFFFFF" />
+    </Svg>
+  );
+}
+
+function NotifMegaphone({ size = 26 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <G rotation={-16} origin="12, 12">
+        <Path fill="#28367C" d="M4 14.2V9.8c0-.9.7-1.6 1.6-1.6h2.1l8.7-3.9c.8-.4 1.8.2 1.8 1.1v12.9c0 .9-1 1.5-1.8 1.1l-8.7-3.9H5.6c-.9 0-1.6-.7-1.6-1.6z" />
+        <Path fill="#28367C" d="M8 16.2l.6 3.3c.1.6.6 1 1.2 1h.9c.8 0 1.4-.7 1.2-1.5l-.7-3.2z" />
+      </G>
+    </Svg>
+  );
+}
 
 function SettingsGear() {
   return (
@@ -149,25 +186,21 @@ function SettingsRow({
 }
 
 function ToggleRow({
-  icon: Icon,
+  icon,
   title,
   subtitle,
-  color,
   value,
   onValueChange,
 }: {
-  icon: IconType;
+  icon: ReactNode;
   title: string;
   subtitle: string;
-  color: string;
   value: boolean;
   onValueChange: (v: boolean) => void;
 }) {
   return (
     <View style={styles.toggleRow}>
-      <View style={styles.toggleIcon}>
-        <Icon size={22} color={color} fill={color} strokeWidth={1.8} />
-      </View>
+      <View style={styles.toggleIcon}>{icon}</View>
       <View style={styles.rowContent}>
         <Text style={styles.rowTitle}>{title}</Text>
         <Text style={styles.rowSubtitle}>{subtitle}</Text>
@@ -564,37 +597,33 @@ export default function SettingsScreen() {
         <SectionTitle>NOTIFICATIONS</SectionTitle>
         <View style={styles.card}>
           <ToggleRow
-            icon={Bell}
+            icon={<NotifBell />}
             title="Lock reminders"
             subtitle="Nudges before / after a scheduled lock"
-            color={COLORS.orange}
             value={pushSettings?.lock_reminders ?? true}
             onValueChange={(v) => updatePush({ lock_reminders: v }, v)}
           />
           <View style={styles.separator} />
           <ToggleRow
-            icon={Flame}
+            icon={<NotifFlame />}
             title="Streak & habit nudges"
             subtitle="Milestones like 7-day streaks"
-            color={COLORS.red}
             value={pushSettings?.streak_nudges ?? true}
             onValueChange={(v) => updatePush({ streak_nudges: v }, v)}
           />
           <View style={styles.separator} />
           <ToggleRow
-            icon={CreditCard}
+            icon={<NotifCard />}
             title="Trial & billing"
             subtitle="Trial ending soon, renewal reminders"
-            color={COLORS.purple}
             value={pushSettings?.trial_reminders ?? true}
             onValueChange={(v) => updatePush({ trial_reminders: v }, v)}
           />
           <View style={styles.separator} />
           <ToggleRow
-            icon={Megaphone}
+            icon={<NotifMegaphone />}
             title="News & updates"
             subtitle="Feature drops, tips, occasional offers"
-            color="#355A91"
             value={pushSettings?.promotional ?? true}
             onValueChange={(v) => updatePush({ promotional: v }, v)}
           />
@@ -604,10 +633,9 @@ export default function SettingsScreen() {
         <SectionTitle>PRIVACY</SectionTitle>
         <View style={styles.card}>
           <ToggleRow
-            icon={ChartNoAxesColumn}
+            icon={<ChartNoAxesColumn size={22} color={COLORS.blue} fill={COLORS.blue} strokeWidth={1.8} />}
             title="Anonymous analytics"
             subtitle="IronLock collects anonymous usage data to improve the app — screen views, feature usage, and lock session outcomes. Identified only by a random device ID. No content, no location, no PII."
-            color={COLORS.blue}
             value={analyticsOn}
             onValueChange={toggleAnalytics}
           />
