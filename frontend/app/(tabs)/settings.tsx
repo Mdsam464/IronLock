@@ -83,24 +83,15 @@ type IconType = ComponentType<{ size?: number; color?: string; strokeWidth?: num
 function NotifBell({ size = 26 }: { size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Defs>
-        <SvgLinearGradient id="bellGrad" x1="6" y1="3" x2="18" y2="18" gradientUnits="userSpaceOnUse">
-          <Stop offset="0" stopColor="#FFE27A" />
-          <Stop offset="0.5" stopColor="#FFD23F" />
-          <Stop offset="1" stopColor="#FDBB2D" />
-        </SvgLinearGradient>
-      </Defs>
       {/* top knob */}
-      <Circle cx="12" cy="3" r="1.25" fill="#FFD23F" />
+      <Circle cx="12" cy="3" r="1.25" fill="#FF9F1C" />
       {/* bell body */}
       <Path
-        fill="url(#bellGrad)"
+        fill="#FF9F1C"
         d="M12 3.6c-3.2 0-5.4 2.45-5.4 5.55v2.9l-1.2 1.76a.95.95 0 0 0 .78 1.49h11.64a.95.95 0 0 0 .78-1.49L17.4 12.05V9.15C17.4 6.05 15.2 3.6 12 3.6z"
       />
-      {/* glossy highlight */}
-      <Path fill="#FFF3C4" opacity="0.85" d="M9.4 6.2c.9-.9 2-1.25 2.9-1.05.3.07.35.47.07.6-1.0.46-1.74 1.05-2.3 1.9-.2.3-.68.07-.67-.28.0-.44.3-.86.7-1.17z" />
       {/* clapper */}
-      <Path fill="#FDBB2D" d="M9.5 17.6a2.5 2.5 0 0 0 5 0z" />
+      <Path fill="#FF9F1C" d="M9.5 17.6a2.5 2.5 0 0 0 5 0z" />
     </Svg>
   );
 }
