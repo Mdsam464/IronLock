@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
   View,
   Text,
@@ -7,7 +7,8 @@ import {
   Pressable,
   Alert,
   Platform,
-  Switch,
+  Animated,
+  Easing,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
@@ -196,6 +197,51 @@ function SettingsRow({
   );
 }
 
+function GlassToggle({ value, onValueChange }: { value: boolean; onValueChange: (v: boolean) => void }) {
+  const anim = useRef(new Animated.Value(value ? 1 : 0)).current;
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: value ? 1 : 0,
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [value, anim]);
+
+  const translateX = anim.interpolate({ inputRange: [0, 1], outputRange: [3, 25] });
+  const trackColor = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["rgba(146,162,188,0.32)", "rgba(40,122,245,0.9)"],
+  });
+  const borderColor = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["rgba(255,255,255,0.55)", "rgba(255,255,255,0.75)"],
+  });
+
+  return (
+    <Pressable onPress={() => onValueChange(!value)} hitSlop={10}>
+      <Animated.View style={[styles.glassTrack, { backgroundColor: trackColor, borderColor }]}>
+        <LinearGradient
+          colors={["rgba(255,255,255,0.5)", "rgba(255,255,255,0.05)"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0, y: 1 }}
+          style={styles.glassSheen}
+          pointerEvents="none"
+        />
+        <Animated.View style={[styles.glassThumb, { transform: [{ translateX }] }]}>
+          <LinearGradient
+            colors={["#FFFFFF", "#E7EEF9"]}
+            start={{ x: 0.1, y: 0 }}
+            end={{ x: 0.9, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={styles.glassThumbHighlight} />
+        </Animated.View>
+      </Animated.View>
+    </Pressable>
+  );
+}
+
 function ToggleRow({
   icon,
   title,
@@ -216,14 +262,7 @@ function ToggleRow({
         <Text style={styles.rowTitle}>{title}</Text>
         <Text style={styles.rowSubtitle}>{subtitle}</Text>
       </View>
-      <Switch
-        value={value}
-        onValueChange={onValueChange}
-        trackColor={{ false: "#D7DEEA", true: COLORS.blue }}
-        thumbColor={COLORS.white}
-        ios_backgroundColor="#D7DEEA"
-        style={styles.switch}
-      />
+      <GlassToggle value={value} onValueChange={onValueChange} />
     </View>
   );
 }
@@ -870,7 +909,14 @@ const styles = StyleSheet.create({
   copyButton: { padding: 6 },
   toggleRow: { flexDirection: "row", alignItems: "center", minHeight: 63, paddingVertical: 10, paddingHorizontal: 12, gap: 10 },
   toggleIcon: { width: 28, alignItems: "center", justifyContent: "center" },
-  switch: { transform: [{ scaleX: 0.85 }, { scaleY: 0.85 }] },
+  glassTrack: { width: 52, height: 30, borderRadius: 15, borderWidth: 1, justifyContent: "center", overflow: "hidden" },
+  glassSheen: { position: "absolute", top: 0, left: 0, right: 0, height: 16 },
+  glassThumb: {
+    width: 24, height: 24, borderRadius: 12, overflow: "hidden",
+    borderWidth: 0.5, borderColor: "rgba(255,255,255,0.9)",
+    shadowColor: "#17408F", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.32, shadowRadius: 3, elevation: 3,
+  },
+  glassThumbHighlight: { position: "absolute", top: 3.5, left: 4.5, width: 9, height: 6, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.9)" },
   debugBox: { paddingHorizontal: 14, paddingVertical: 12, gap: 4 },
   debugText: { color: COLORS.text, fontSize: 12, lineHeight: 17 },
   debugBold: { fontWeight: "700", color: COLORS.navy },
