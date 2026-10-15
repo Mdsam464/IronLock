@@ -1,5 +1,5 @@
 import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Rect, Stop } from "react-native-svg";
-import { StyleSheet, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient as Gradient } from "expo-linear-gradient";
 import { C } from "./ui";
@@ -17,7 +17,10 @@ export function LockEmblem({ size = 210, simple = false }: { size?: number; simp
 }
 export function WelcomeArt() {
   return <View style={styles.hero} testID="welcome-illustration">
-    <View style={styles.glow} /><LockEmblem />
+    <View style={styles.glow} />
+    <View style={styles.suppliedIconFrame}>
+      <Image testID="welcome-supplied-icon" accessibilityLabel="IronLock logo" source={require("@/src/assets/ironlock-logo.png")} style={styles.suppliedIcon} resizeMode="contain" />
+    </View>
     <Gradient colors={["#7133D8", "#E13482", "#FFC466"]} style={[styles.app, styles.instagram]}><Ionicons name="logo-instagram" color={C.white} size={36} /></Gradient>
     <Gradient colors={["#35ACFF", "#1153E0"]} style={[styles.app, styles.facebook]}><Ionicons name="logo-facebook" color={C.white} size={40} /></Gradient>
     <View style={[styles.app, styles.leaf]}><Ionicons name="leaf" color="#25DF91" size={34} /></View>
@@ -29,4 +32,9 @@ export function Confetti() {
   const colors = [C.blue, "#FFC842", "#23AFED", C.orange, C.red, C.purple];
   return <Svg width="100%" height={220} viewBox="0 0 300 220" style={StyleSheet.absoluteFill} pointerEvents="none">{pieces.map(([x, y], i) => <G key={i} transform={`rotate(${i % 2 ? 35 : -35} ${x} ${y})`}><Rect x={x} y={y} width={5} height={10} rx={1} fill={colors[i % colors.length]} /></G>)}</Svg>;
 }
-const styles = StyleSheet.create({ hero: { alignItems: "center", justifyContent: "center", height: 286, width: "100%", maxWidth: 350, alignSelf: "center" }, glow: { position: "absolute", width: 244, height: 244, borderRadius: 122, backgroundColor: "#073A8B", opacity: 0.45 }, app: { width: 56, height: 56, borderRadius: 16, position: "absolute", alignItems: "center", justifyContent: "center", shadowColor: "#208AFF", shadowRadius: 12, shadowOpacity: 0.5, shadowOffset: { width: 0, height: 2 } }, instagram: { left: 15, top: 18, transform: [{ rotate: "-15deg" }] }, facebook: { right: 15, top: 16, transform: [{ rotate: "15deg" }] }, leaf: { left: 0, top: 108, backgroundColor: "#062D30", borderWidth: 1, borderColor: "#1DAA87", transform: [{ rotate: "10deg" }] }, broker: { right: 0, bottom: 30, backgroundColor: C.white, transform: [{ rotate: "15deg" }] } });
+const styles = StyleSheet.create({
+  // The bundled PNG is byte-identical to the user's managed-storage attachment.
+  // Trim only its white outer margin; do not redraw, recolor or stretch the icon.
+  suppliedIconFrame: { width: 210, height: 210, borderRadius: 46, overflow: "hidden" },
+  suppliedIcon: { position: "absolute", width: 242, height: 242, left: -16, top: -16 },
+  hero: { alignItems: "center", justifyContent: "center", height: 286, width: "100%", maxWidth: 350, alignSelf: "center" }, glow: { position: "absolute", width: 244, height: 244, borderRadius: 122, backgroundColor: "#073A8B", opacity: 0.45 }, app: { width: 56, height: 56, borderRadius: 16, position: "absolute", alignItems: "center", justifyContent: "center", shadowColor: "#208AFF", shadowRadius: 12, shadowOpacity: 0.5, shadowOffset: { width: 0, height: 2 } }, instagram: { left: 15, top: 18, transform: [{ rotate: "-15deg" }] }, facebook: { right: 15, top: 16, transform: [{ rotate: "15deg" }] }, leaf: { left: 0, top: 108, backgroundColor: "#062D30", borderWidth: 1, borderColor: "#1DAA87", transform: [{ rotate: "10deg" }] }, broker: { right: 0, bottom: 30, backgroundColor: C.white, transform: [{ rotate: "15deg" }] } });

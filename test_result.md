@@ -101,6 +101,11 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 
+## Welcome supplied-image correction — 2026-10-15
+- `src/screens/onboarding/OnboardingArt.tsx`: replaced welcome-only custom SVG lock with the user's exact bundled PNG (hash verified against latest attachment). Cropped blank exterior margin only.
+- PASS: lint; original image fully decoded at 1254×1254; phone screenshots at 390×844 and 320×740; Get started reaches goals; Sign in reaches `/signin-method`.
+- No backend/authentication logic or other onboarding screens changed.
+
 ## Iterations 25–26 — New ten-screen onboarding (2026-10-15)
 
 ```yaml

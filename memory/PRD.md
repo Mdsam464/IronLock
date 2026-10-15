@@ -1,5 +1,11 @@
 # IronLock — Product Requirements Document
 
+## Welcome icon correction (2026-10-15)
+- User explicitly requested replacing the custom-drawn welcome lock with the attached `Ironlock Icon GPT.png`.
+- Verified the new attachment is byte-identical (SHA-256) to bundled `frontend/src/assets/ironlock-logo.png`. `WelcomeArt` now renders that original image, not a recreation. Only the white outer screenshot margin is clipped; central artwork, colors and proportions are preserved.
+- No changes to floating surrounding icons, welcome typography, layout, Get started/Sign in handlers, or other onboarding screens. Completion's existing emblem is unchanged (not requested).
+- Verified actual image decoding (1254×1254), screenshots at 390×844 and 320×740, Get started → goal selection and Sign in → existing authentication route. Source file lint clean.
+
 ## Current: ten-screen onboarding replacement (2026-10-15)
 
 ### Request and decisions
