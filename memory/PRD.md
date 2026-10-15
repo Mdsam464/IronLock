@@ -1,5 +1,13 @@
 # IronLock — Product Requirements Document
 
+## Welcome glossy scene correction (2026-10-15)
+- Latest request: match the screenshot's blue sparkling coil, two cubes on the left/one right, 3D glossy Instagram/Robinhood left and Facebook/Zerodha right, and glossy background.
+- User explicitly approved extracting the original screenshot scene, removing status-bar/Skip screenshot text, and blending it into the welcome screen while retaining real buttons/navigation.
+- Replaced the separately approximated floating icons and framed central logo in `WelcomeArt` with `src/assets/welcome-reference-art.png` (299×240). Source is the original full screenshot matching the user's upper crop; artwork pixels are not AI-redrawn. Only screenshot chrome was cropped, the Skip-label rectangle interpolated, and edge alpha feathered.
+- Added a restrained dark-blue background sheen matched to sampled reference-edge colors. Title, text, buttons, navigation, and other onboarding stages are unchanged.
+- Reproducible image preparation: `scripts/prepare_welcome_art.py`. Managed object storage archive: `ironlock/uploads/design-assets/9098126d-9026-40ae-9ce7-a48cb2987bc8.png`; SHA-256 `3e6cecd80818f4eb4901415cf240fba79b91de90936a26fdb4a59e36c1829419`. Bundled identical bytes for offline startup; no storage credentials in client.
+- Verification completed in `/app/test_reports/iteration_27.json`: exact asset pixel integrity passed; screenshots at 390×844 and 320×740, no horizontal overflow; Get started, Back, Sign in and Skip navigation passed. No functional or visual defects reported. Removed new backdrop prop-deprecation warning and selected the JS animation driver on web only; native animations unchanged. P0: none for this visual correction. P1: user visual acceptance.
+
 ## Welcome icon correction (2026-10-15)
 - User explicitly requested replacing the custom-drawn welcome lock with the attached `Ironlock Icon GPT.png`.
 - Verified the new attachment is byte-identical (SHA-256) to bundled `frontend/src/assets/ironlock-logo.png`. `WelcomeArt` now renders that original image, not a recreation. Only the white outer screenshot margin is clipped; central artwork, colors and proportions are preserved.

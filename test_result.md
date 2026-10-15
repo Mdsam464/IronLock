@@ -101,6 +101,13 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 
+## Welcome glossy reference scene — 2026-10-15
+- User approved exact-artwork extraction to replace approximate floating app icons/coil/cubes/background. Sources: latest cropped `8e3294309ad76768` PNG and matching original full `67070025c06b363a` PNG from managed customer asset storage.
+- Modified: `OnboardingArt.tsx`, `WelcomeComplete.tsx`, bundled `welcome-reference-art.png`; preparation script `scripts/prepare_welcome_art.py`. No backend/auth logic changed.
+- Main smoke PASS: 390×844 and 320×740 actual image load (299×240), artwork fits, Get started → goals, Sign in → existing auth route. JS and Python lints passed.
+- Needs focused verification: original scene retained (coil, 3 cubes, 4 correct glossy branded icons), no embedded UI/status text, only one functional Skip, foreground buttons unaffected by backdrop. No real lock activation required.
+- Iteration 27 completed: exact expected image extraction pixel match; frontend 100% for targeted checks at both sizes; one real Skip; all navigation passed. No application defects. Two nonblocking warnings addressed locally (backdrop pointerEvents style and web-specific JS animation driver).
+
 ## Welcome supplied-image correction — 2026-10-15
 - `src/screens/onboarding/OnboardingArt.tsx`: replaced welcome-only custom SVG lock with the user's exact bundled PNG (hash verified against latest attachment). Cropped blank exterior margin only.
 - PASS: lint; original image fully decoded at 1254×1254; phone screenshots at 390×844 and 320×740; Get started reaches goals; Sign in reaches `/signin-method`.

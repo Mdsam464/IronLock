@@ -2,12 +2,13 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { BarChart3, BriefcaseBusiness, Check, GraduationCap, Minus, ShieldCheck } from "lucide-react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { C, PrimaryButton, Surface, s } from "./ui";
-import { Confetti, LockEmblem, WelcomeArt } from "./OnboardingArt";
+import { Confetti, LockEmblem, WelcomeArt, WelcomeBackdrop } from "./OnboardingArt";
 import { requiredProtectionReady, type ProtectionPermissions } from "@/src/lib/setup-permissions";
 
 export function WelcomeScreen({ next, signIn }: { next: () => void; signIn: () => void }) {
   const benefits = [{ Icon: BarChart3, label: "Trade by\nplan" }, { Icon: GraduationCap, label: "Focus on\nstudies" }, { Icon: BriefcaseBusiness, label: "Get more\ndone" }, { Icon: ShieldCheck, label: "Stay in\ncontrol" }];
   return <View style={styles.welcome}>
+    <WelcomeBackdrop />
     <View style={styles.skipRow}><Pressable testID="welcome-skip" onPress={next} accessibilityRole="button" style={styles.skip}><Text style={styles.skipText}>Skip</Text></Pressable></View>
     <WelcomeArt />
     <Text testID="welcome-brand" style={styles.brand}>IronLock</Text><Text testID="welcome-tagline" style={styles.tagline}>Block distractions. Build discipline.</Text>

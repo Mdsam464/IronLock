@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Animated, BackHandler, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Animated, BackHandler, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { useFocusEffect } from "expo-router";
@@ -65,7 +65,7 @@ export default function IronLockOnboarding({ onComplete, onSignIn, onPremium, ed
     if (!ready) return;
     setTransitionReady(false);
     entrance.setValue(0);
-    const animation = Animated.timing(entrance, { toValue: 1, duration: 220, useNativeDriver: true });
+    const animation = Animated.timing(entrance, { toValue: 1, duration: 220, useNativeDriver: Platform.OS !== "web" });
     animation.start(({ finished }) => { if (finished) setTransitionReady(true); });
     mixpanel.track("Onboarding Screen Viewed", { step_number: step, total_steps_in_flow: 10, flow: "goals_v1", editing: editOnly });
     return () => animation.stop();
