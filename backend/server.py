@@ -25,6 +25,7 @@ from emergentintegrations.llm.chat import LlmChat, UserMessage
 # the hood — see services/push.py. Import is safe even without credentials;
 # the module sets `is_available()=False` and every send silently no-ops.
 from services import push as push_service
+from services.onboarding_setup import create_setup_router
 
 # Email OTP (Emergent-managed Resend). Only used by /auth/email/*.
 from services.email_otp import send_login_otp as _send_login_otp
@@ -380,6 +381,7 @@ class LockStart(BaseModel):
     duration_seconds: int = Field(gt=0, le=60 * 60 * 24 * 365)
     categories: List[str] = []  # social_media, adult, gambling, trading
     custom_block_packages: List[str] = []
+    custom_block_domains: List[str] = Field(default_factory=list, max_length=300)
     whitelist_packages: List[str] = []  # max 3
     confirmation: str  # must be "I AGREE"
 
@@ -2586,6 +2588,7 @@ async def lock_start(
         "duration_seconds": payload.duration_seconds,
         "categories": payload.categories,
         "custom_block_packages": payload.custom_block_packages,
+        "custom_block_domains": payload.custom_block_domains,
         "whitelist_packages": payload.whitelist_packages[:3],
         "status": "active",
         "created_at": now,
@@ -2712,6 +2715,7 @@ async def lock_status(
         "started_at": iso(session["started_at"]) if isinstance(session["started_at"], datetime) else session["started_at"],
         "categories": session.get("categories", []),
         "custom_block_packages": session.get("custom_block_packages", []),
+        "custom_block_domains": session.get("custom_block_domains", []),
         "whitelist_packages": session.get("whitelist_packages", []),
         "server_time": iso(now),
     }
@@ -4709,7 +4713,6 @@ async def icon_gallery():
 #     transaction_id.
 # =============================================================================
 from services import admob_ssv as _admob_ssv  # noqa: E402
-import secrets as _secrets  # noqa: E402
 
 ADMOB_REWARDED_UNIT_ID = os.environ.get(
     "ADMOB_REWARDED_UNIT_ID",
@@ -4875,6 +4878,7 @@ async def admob_ssv_callback(request: Request):
 
 
 # -------- App wiring --------
+api_router.include_router(create_setup_router(db, require_device_owner))
 app.include_router(api_router)
 
 # Static icon downloads (serves /api/assets/icons/*.png from /app/backend/static/icons)

@@ -640,6 +640,10 @@ export default function Dashboard() {
         </Pressable>
 
         {/* ================== FEATURES CARD ================== */}
+        <Pressable onPress={() => router.push("/my-plan")} testID="open-saved-plan" style={({ pressed }) => [styles.featureRow, pressed && styles.pressed]}>
+          <View style={styles.featureText}><Text style={styles.featureTitle}>MY GOALS & RULES</Text><Text style={styles.featureSubtitle}>Start a saved focus session or track your daily trade goal.</Text></View>
+          <ChevronRight size={23} color="#2A7CF4" />
+        </Pressable>
         <View style={styles.featuresCard}>
           <View style={styles.featuresHeader}>
             <View style={styles.featuresHeaderIcon}>

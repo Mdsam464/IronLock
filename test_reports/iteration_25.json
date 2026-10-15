@@ -1,0 +1,73 @@
+{
+  "summary": "Backend onboarding setup APIs passed with new pytest coverage (8/8). Frontend onboarding mobile-web flow hit a critical blocker: permission disclosure modal action button renders far off-screen, preventing required permission-path validation and blocking downstream completion checks.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Onboarding permission disclosure Sheet",
+        "issue": "After tapping step-6 permission row, `permission-open-settings` is rendered outside viewport and not tappable on web preview/mobile viewport. Measured bbox y=1558 on 844px viewport; modal rect top=1378, bottom=1688.",
+        "testID": "permission-open-settings",
+        "priority": "CRITICAL"
+      },
+      {
+        "component": "Onboarding animated screen capture stability",
+        "issue": "Multiple onboarding stage screenshots appear visually faded/washed during transitions despite step selector visibility; animation readiness check by computed opacity is unreliable with current DOM/Animated structure.",
+        "testID": "onboarding-step-*",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Permissions setup -> Open system settings (web unavailable guard)",
+        "issue": "Cannot complete intended user action because modal CTA is off-screen; web guard behavior cannot be fully validated through UI path.",
+        "affected_testIDs": [
+          "permission-usage",
+          "permission-disclosure",
+          "permission-open-settings"
+        ]
+      }
+    ],
+    "design_issues": [
+      {
+        "screen": "Onboarding step 6 permission sheet",
+        "issues": [
+          "Primary action can render outside visible area at mobile viewport",
+          "Modal vertical positioning appears detached from viewport"
+        ]
+      }
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_onboarding_setup_api.py",
+    "/app/test_reports/pytest/iteration25_onboarding_setup.xml",
+    "/app/test_reports/artifacts/iter25_smoke/home_smoke.jpg",
+    "/app/test_reports/artifacts/iter25_modal_probe/permission_sheet.jpg"
+  ],
+  "action_items": [
+    "Fix onboarding permission sheet positioning so `permission-open-settings` is visible and tappable at 390x844 and 320x740.",
+    "Re-run full onboarding E2E after modal fix: steps 1-10 screenshots, permission web-unavailable guard, commitment gating, first-lock web guard, completion + root non-restart.",
+    "Validate branch logic after blocker fix: trading-only skips focus stage; focus-only skips trading stage; review-edit state retention.",
+    "(Code hygiene) Remove default backend URL fallback from backend pytest fixtures to enforce env-only URL usage."
+  ],
+  "critical_code_review_comments": [
+    "`/app/backend/tests/conftest.py` hardcodes fallback preview URL for BASE_URL, conflicting with env-only URL policy.",
+    "Expo error logs repeatedly show `window is not defined` from AsyncStorage wrappers during boot on web preview; may be SSR/import-time execution path in `_layout.tsx` side effects."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_onboarding_setup_api.py",
+    "/app/test_reports/iteration_25.json"
+  ],
+  "success_rate": {
+    "backend": "100% (8/8 passed)",
+    "frontend": "partial (critical blocker on step-6 sheet; full flow not completed)"
+  },
+  "seed_data_creation": "Created isolated backend test devices with prefix `onboarding-test-` via /api/devices/register during pytest run.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Do not keep retrying selectors for permission modal CTA until layout bug is fixed. Repro is stable: onboarding step 6 -> tap permission row -> sheet appears but CTA is off-screen. Use artifact /app/test_reports/artifacts/iter25_modal_probe/permission_sheet.jpg and logged bbox metrics.",
+  "rca_of_issue": "RCA (UI): Permission disclosure modal appears mounted with incorrect vertical offset in web preview/mobile viewport (sheet rect top=1378 on viewport height 844). Because CTA is outside viewport and modal scroll metrics show no extra scrollable height, user cannot reach `permission-open-settings`. This blocks required permissions flow validation and downstream onboarding completion assertions."
+}

@@ -6,6 +6,8 @@ import { api } from "@/src/lib/api";
 import { loadOnboarding } from "@/src/lib/onboarding-store";
 import { trackTrialLifecycle } from "@/src/lib/trial-analytics";
 import IronLockSplash from "@/src/components/IronLockSplash";
+import { restoreNativeLock } from "@/src/lib/setup-service";
+import { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 
 export default function Index() {
   const router = useRouter();
@@ -24,7 +26,8 @@ export default function Index() {
         }
         try {
           const status = await api.lockStatus(id);
-          if ((status as any).active) {
+          if (status.active) {
+            if (NATIVE_AVAILABLE) await restoreNativeLock(status).catch(error => console.warn("Native lock refresh failed", error));
             router.replace("/lock-active");
             return;
           }
@@ -65,7 +68,7 @@ export default function Index() {
         router.replace("/paywall");
       } catch (e) {
         console.warn("Init error", e);
-        router.replace("/(onboarding)/intent");
+        router.replace("/onboarding-intro");
       }
     })();
   }, [router]);

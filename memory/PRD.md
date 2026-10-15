@@ -1,5 +1,33 @@
 # IronLock — Product Requirements Document
 
+## Current: ten-screen onboarding replacement (2026-10-15)
+
+### Request and decisions
+- Replace the old welcome/auth and onboarding with the user's ten supplied screens/TSX: welcome, primary goal, optional goals, trading rules, focus rules, permissions, review, commitment, first lock, completion.
+- User selected **self-tracked daily trade goal** (not completed-trade detection) and approved **fixed first-lock durations only: 30/60/120/240 minutes**, removing “Until reset”.
+- Preserve existing auth, Expo Router, premium/credit gates, trial eligibility, native protection, whitelists and account state.
+
+### Implemented and architecture
+- `/onboarding-intro` renders `src/screens/IronLockOnboarding.tsx`; display modules in `src/screens/onboarding/` use the supplied palette, vector welcome illustration, large headings, progress, rounded cards and fixed CTA. `/welcome-intro` redirects to this flow; root resumes incomplete drafts, honors existing completion and active locks.
+- Draft and completion persist in serialized AsyncStorage writes (`onboarding-store.ts`). Setup persists locally and to authenticated `GET/PUT /api/onboarding/setup`, stored on the Mongo device document with Pydantic validation and active-lock mutation guard (`backend/services/onboarding_setup.py`).
+- `setup-model.ts`, `setup-service.ts`, `setup-permissions.ts` isolate data, rule application/native activation, and real OS checks. Focus tabs have independent profiles and never overwrite the primary goal. Review edits retain choices. Irrelevant trading/focus stages are skipped.
+- Trading apps (common choices plus installed Android apps), self-tracked daily goal, manual cooldown duration and validated custom market hours. Schedule saves to the existing Market Hours preset (device local time, weekdays/weekends); it does **not** auto-start locks.
+- Focus apps, curated supported website categories, session length, and recommended post-session break length. A saved single-focus session supplies a persisted post-expiry break reminder/countdown; breaks never pause a Nuclear Lock.
+- Permissions open explanatory disclosure then existing real OS flows. Usage, accessibility, overlay and device administrator are required for activation; notifications optional, battery exemption recommended. AppState refresh rechecks grants. Preview/iOS unavailable states never become granted through a UI toggle. Native Kotlin accessibility check now fails closed if actual grant cannot be confirmed (requires a newly built Android binary to take effect).
+- Activation requires agreement + explicit scope/duration confirmation, required permissions, current entitlements and server confirmation, then configures native packages/whitelist/timer. Dropped lock-start responses reconcile with server status before retrying. No simulated activation on web/Expo Go; “Maybe later” completion explicitly states no active lock and missing permissions.
+- New session `custom_block_domains` survives backend lock status and augments Safe Browser's existing strict filter. Browser gates initial/resumed page display until live rules load; unreachable checks show retry, known restrictions are retained. Browser/store lockdown is included with nonempty scopes; Settings restrictions disclosed.
+- Existing Sign in goes to `/signin-method`; provider/auth implementations unchanged. Go to Vault persists completion once and navigates tabs using existing Expo Router (no duplicate navigation container).
+- Settings → Goals & rules (`/setup-rules`) edits without resetting completed state. Vault → My Goals & Rules (`/my-plan`) uses saved session/cooldown choices and supports daily manual log/undo. Counts are device-local and reset by local date; no broker detection claim.
+
+### Verification and remaining work
+- Tests `/app/test_reports/iteration_26.json`: backend 8/8 passing; mobile-web flow verified at 390×844 and 320×740 (branching, rule/schedule edits, state retention, reload resume, completion/root non-repeat, settings edit, manual trade tracking, permission/lock unavailable guards).
+- Fixed critical shared-sheet viewport positioning and disabled-parent Review edit bug found during testing; fixed screenshot transition readiness using an actual animation completion marker. Modified files lint clean.
+- P0 before native release: rebuild Android to include Kotlin permission-check change and verify real OEM permission return flows, lock enforcement, whitelist, reboot/background behavior, native trial/billing/sign-in. These cannot be physically tested in browser preview. Existing iOS blocking remains unsupported; never simulated.
+- P1: user visual acceptance; wider curated domain coverage if requested. First-lock durations are intentionally short/fixed and no pause/remote override was added.
+- P2: per-goal progress summaries; refactor historical monolithic Vault/Settings/backend files and legacy TypeScript diagnostics (36 pre-existing project-wide errors outside new modules). Full broker automation and automatic scheduling remain out of scope.
+
+The historical sections below describe previous iterations; this section supersedes the old onboarding descriptions.
+
 ## Current Settings visual refinement (2026-10-12)
 - Request: match the attached Settings 1D screenshot's icons, colors, typography and controls without changing working actions.
 - Implemented: Push Debug, Mixpanel Debug and Support now use untiled custom SVG bug, ascending bars, filled star, orange bulb with white filament, and outline envelope icons. Slim navy chevrons, regular-weight labels, muted subtitles, compact rounded cards and inset separators match the reference treatment.

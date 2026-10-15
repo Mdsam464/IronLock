@@ -12,7 +12,7 @@
 //   - Force HTTPS-only by rejecting http:// schemes.
 //   - Inject SafeSearch params on Google / Bing / DuckDuckGo / YouTube.
 
-export type BlockCategory = "adult" | "gambling" | "social_media" | "trading" | "insecure";
+export type BlockCategory = "adult" | "gambling" | "social_media" | "trading" | "insecure" | "focus";
 
 export interface FilterDecision {
   allowed: boolean;
@@ -284,7 +284,7 @@ function matchesDomain(host: string, parent: string): boolean {
  *   4. Hostname matched against blocklist → reject with category
  *   5. Otherwise allow
  */
-export function checkUrl(rawUrl: string): FilterDecision {
+export function checkUrl(rawUrl: string, sessionDomains: string[] = []): FilterDecision {
   if (!rawUrl || rawUrl === "about:blank") {
     return { allowed: true };
   }
@@ -342,6 +342,9 @@ export function checkUrl(rawUrl: string): FilterDecision {
   }
 
   // Block check.
+  for (const domain of sessionDomains) {
+    if (matchesDomain(host, domain)) return { allowed: false, category: "focus", matchedDomain: domain, reason: "Blocked by your focus rules" };
+  }
   for (const group of BLOCKLIST) {
     for (const domain of group.domains) {
       if (matchesDomain(host, domain)) {
@@ -360,6 +363,8 @@ export function checkUrl(rawUrl: string): FilterDecision {
 
 export function categoryLabel(cat: BlockCategory): string {
   switch (cat) {
+    case "focus":
+      return "Your focus rules";
     case "adult":
       return "Adult content";
     case "gambling":

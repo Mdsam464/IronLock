@@ -547,6 +547,10 @@ export default function SettingsScreen() {
         )}
 
         {/* WHICH MODE? */}
+        <SectionTitle>MY GOALS & RULES</SectionTitle>
+        <View style={styles.card}>
+          <SettingsRow icon={SlidersHorizontal} title="Goals & rules" subtitle="Edit goals, apps, focus sessions and trading preferences" onPress={() => router.push("/setup-rules")} testID="settings-goals-rules" />
+        </View>
         <SectionTitle info>WHICH MODE?</SectionTitle>
         <View style={styles.modeOptions}>
           {([

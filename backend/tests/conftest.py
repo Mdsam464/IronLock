@@ -2,12 +2,17 @@ import os
 import uuid
 import pytest
 import requests
+from pathlib import Path
+from dotenv import load_dotenv
 
-BASE_URL = os.environ.get("EXPO_PUBLIC_BACKEND_URL", "https://focus-vault-15.preview.emergentagent.com").rstrip("/")
+load_dotenv(Path(__file__).resolve().parents[2] / "frontend" / ".env")
+BASE_URL = os.environ.get("EXPO_PUBLIC_BACKEND_URL", "").rstrip("/")
 
 
 @pytest.fixture(scope="session")
 def base_url():
+    if not BASE_URL:
+        pytest.skip("EXPO_PUBLIC_BACKEND_URL is not configured")
     return BASE_URL
 
 

@@ -1,6 +1,7 @@
 import { storage } from "@/src/utils/storage";
 import { addBreadcrumb } from "@/src/lib/crash-reporter";
 import { authFetch } from "@/src/lib/auth";
+import type { Setup } from "@/src/lib/setup-model";
 
 const BASE = process.env.EXPO_PUBLIC_BACKEND_URL ?? "";
 const DEVICE_TOKEN_KEY = "ironlock_device_token";
@@ -155,12 +156,15 @@ export type LockStatus =
       started_at: string;
       categories: string[];
       custom_block_packages: string[];
+      custom_block_domains?: string[];
       whitelist_packages: string[];
       server_time: string;
     };
 
 // ---------- Public API ----------
 export const api = {
+  getOnboardingSetup: (device_id: string) => req<{ setup: Setup | null; updated_at: string | null }>(`/onboarding/setup?device_id=${encodeURIComponent(device_id)}`),
+  saveOnboardingSetup: (device_id: string, setup: Setup) => req<{ setup: Setup; updated_at: string }>("/onboarding/setup", { method: "PUT", body: JSON.stringify({ device_id, setup }) }),
   serverTime: () =>
     req<{ server_time: string; epoch_ms: number }>("/server-time", { auth: false }),
 
@@ -307,6 +311,7 @@ export const api = {
     duration_seconds: number;
     categories: string[];
     custom_block_packages: string[];
+    custom_block_domains?: string[];
     whitelist_packages: string[];
     confirmation: string;
   }) => req<any>("/lock/start", { method: "POST", body: JSON.stringify(body) }),

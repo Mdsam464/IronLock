@@ -57,17 +57,13 @@ class IronLockNativeModule(reactContext: ReactApplicationContext) :
                 e.contains("IronLockAccessibilityService", ignoreCase = true)
             }
 
-            // Permission is considered granted when either signal says so.
-            // Some Samsung/Xiaomi devices set ACCESSIBILITY_ENABLED=1 but return
-            // an empty service list to non-system apps — we treat that as granted
-            // (fail open) so the user isn't stuck in a permission loop.
-            val granted = listed || (master == 1 && enabledServices.isEmpty())
+            // Both the master switch and our actual service must be confirmed.
+            // An OEM returning an empty list is unknown, never an enabled grant.
+            val granted = master == 1 && listed
             promise.resolve(granted)
         } catch (e: Throwable) {
-            // Fail OPEN — if we can't read Secure settings, assume granted
-            // rather than blocking the user. The real Accessibility callbacks
-            // will simply no-op if the service isn't actually enabled.
-            promise.resolve(true)
+            // An unreadable grant must never appear enabled in onboarding.
+            promise.resolve(false)
         }
     }
 

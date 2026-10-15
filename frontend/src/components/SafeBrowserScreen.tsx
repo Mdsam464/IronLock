@@ -1,4 +1,7 @@
 import React, { useState, useRef, useCallback, useMemo } from "react";
+import { useFocusEffect } from "expo-router";
+import { api } from "@/src/lib/api";
+import { getOrCreateDeviceId } from "@/src/lib/device";
 import {
   View,
   Text,
@@ -63,21 +66,46 @@ export default function SafeBrowserScreen({
   const [canGoForward, setCanGoForward] = useState<boolean>(false);
   const [blocked, setBlocked] = useState<BlockedState | null>(null);
   const [editing, setEditing] = useState<boolean>(false);
+  const [sessionDomains, setSessionDomains] = useState<string[]>([]);
+  const [rulesReady, setRulesReady] = useState(false);
+  const [rulesError, setRulesError] = useState(false);
+  const retryRules = useRef<() => Promise<void>>(async () => {});
+  useFocusEffect(useCallback(() => {
+    let alive = true;
+    setRulesReady(false);
+    const refreshRules = async () => {
+      try {
+        const id = await getOrCreateDeviceId();
+        const status = await api.lockStatus(id);
+        if (!alive) return;
+        setSessionDomains(status.active ? status.custom_block_domains ?? [] : []);
+        setRulesReady(true);
+        setRulesError(false);
+      } catch { if (alive) setRulesError(true); /* Retain restrictions until verified. */ }
+    };
+    retryRules.current = refreshRules;
+    void refreshRules();
+    const timer = setInterval(refreshRules, 15000);
+    return () => { alive = false; clearInterval(timer); retryRules.current = async () => {}; };
+  }, []));
 
   const displayHost = useMemo(() => {
     if (!currentUrl) return "";
     return extractHostname(currentUrl);
   }, [currentUrl]);
+  const currentDecision = checkUrl(currentUrl, sessionDomains);
+  const visibleBlocked = blocked ?? (currentDecision.allowed ? null : { url: currentUrl, decision: currentDecision });
 
   // ---------- URL bar submit ----------
   const handleSubmit = useCallback(() => {
+    if (!rulesReady) return;
     const text = urlBarText.trim();
     if (!text) return;
     let target = inputToUrl(text);
     if (!target) return;
     target = forceSafeSearch(target);
 
-    const decision = checkUrl(target);
+    const decision = checkUrl(target, sessionDomains);
     Keyboard.dismiss();
     setEditing(false);
 
@@ -88,11 +116,12 @@ export default function SafeBrowserScreen({
     }
     setBlocked(null);
     setCurrentUrl(target);
-  }, [urlBarText]);
+  }, [urlBarText, sessionDomains, rulesReady]);
 
   // ---------- WebView interceptor ----------
   const shouldStartLoad = useCallback((req: { url: string }) => {
-    const decision = checkUrl(req.url);
+    if (!rulesReady) return req.url === "about:blank";
+    const decision = checkUrl(req.url, sessionDomains);
     if (!decision.allowed) {
       setBlocked({ url: req.url, decision });
       setCurrentUrl(req.url);
@@ -100,7 +129,7 @@ export default function SafeBrowserScreen({
       return false;
     }
     return true;
-  }, []);
+  }, [sessionDomains, rulesReady]);
 
   // ---------- WebView callbacks ----------
   const onNavStateChange = useCallback((nav: WebViewNavigation) => {
@@ -241,9 +270,15 @@ export default function SafeBrowserScreen({
 
         {/* ----- Web view / Blocked page ----- */}
         <View style={styles.webWrap}>
-          {blocked ? (
+          {!rulesReady ? (
+            <View testID="safe-browser-rules-loading" style={styles.webLoading}>
+              <ActivityIndicator color={colors.brand} />
+              <Text testID="safe-browser-rules-status" style={styles.urlDisplayText}>{rulesError ? "Could not verify your active lock rules." : "Checking your lock rules…"}</Text>
+              {rulesError && <Pressable testID="safe-browser-rules-retry" onPress={() => void retryRules.current()} style={styles.iconBtn}><Text style={styles.urlDisplayText}>Retry</Text></Pressable>}
+            </View>
+          ) : visibleBlocked ? (
             <BlockedPage
-              blocked={blocked}
+              blocked={visibleBlocked}
               onGoHome={goHome}
               onGoBack={canGoBack ? goBack : null}
             />

@@ -48,13 +48,14 @@ crashlyticsEnable();
 
 // SEC-005: apply persisted analytics consent (default off if not yet chosen).
 // Users opt in via Settings → Contribute anonymous usage data.
-void analytics.initFromConsent();
+if (Platform.OS !== "web" || typeof window !== "undefined") void analytics.initFromConsent();
 
 // Boot Mixpanel with the anonymous device_id as distinct_id. Idempotent —
 // runs once per cold-start. Consent is applied inside (opts out if not
 // granted). We do this at module scope so events fired during app boot
 // (e.g., first screen_view) still find an initialized SDK.
 (async () => {
+  if (Platform.OS === "web" && typeof window === "undefined") return;
   try {
     const deviceId = await getOrCreateDeviceId();
     // Tag every subsequent crash with the anonymous device UUID.

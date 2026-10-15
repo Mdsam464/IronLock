@@ -101,6 +101,52 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 
+## Iterations 25–26 — New ten-screen onboarding (2026-10-15)
+
+```yaml
+user_problem_statement: "Replace welcome and nine onboarding screens using provided designs/code; connect persistent rules/goals, native permissions, real lock activation and Vault. Trade limit is self-tracked; fixed first-lock durations only."
+backend:
+  - task: "Validated device-owner onboarding setup persistence and lock custom domains"
+    implemented: true
+    working: true
+    file: "backend/services/onboarding_setup.py"
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - agent: "testing"
+        working: true
+        comment: "8/8 API tests passed in both iterations: exact persistence, cross-device 403, validation 422, active lock 409, custom domains in status."
+frontend:
+  - task: "Ten-screen onboarding, editors, draft/completion persistence, settings and saved plan integration"
+    implemented: true
+    working: true
+    file: "frontend/src/screens/IronLockOnboarding.tsx"
+    priority: "high"
+    needs_retesting: false
+    status_history:
+      - agent: "testing"
+        working: false
+        comment: "Iteration25: permission Sheet offscreen; downstream test blocked."
+      - agent: "main"
+        working: true
+        comment: "Fixed Sheet with explicit viewport + absoluteFill/fade, added animation readiness marker, replaced disabled parent rows that prevented Review Edit. Main self-test traversed all 10 screens to Vault; no fake native grants or lock activation."
+      - agent: "testing"
+        working: true
+        comment: "Iteration26: 390x844/320x740, edit round trips, HH:MM validation/weekends, trading/focus branches, draft reload, completion/root, settings save, manual log/undo persistence, unsupported web guards all passed."
+  - task: "Android OS permission/enforcement verification"
+    implemented: true
+    working: "NA"
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - agent: "main"
+        working: "NA"
+        comment: "Requires rebuilt Android binary and physical/OEM testing. No native success simulated in web. Kotlin accessibility fallback now fail-closed."
+metadata:
+  test_sequence: 26
+  reports: ["/app/test_reports/iteration_25.json", "/app/test_reports/iteration_26.json"]
+```
+
 ## Settings screenshot 1D refinement — 2026-10-12
 - Files: `frontend/app/(tabs)/settings.tsx`, `frontend/src/components/SettingsDetailRows.tsx`.
 - Scope: visual-only Push Debug, Mixpanel Debug, Support icons/cards/typography/chevrons/footer; existing notification and privacy switches unchanged (not shown in attached crop).

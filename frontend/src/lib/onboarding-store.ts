@@ -1,6 +1,7 @@
 // Onboarding state persisted to AsyncStorage so users don't re-onboard on relaunch.
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCallback, useEffect, useState } from "react";
+import type { Setup } from "@/src/lib/setup-model";
 
 const KEY = "ironlock.onboarding.v2";
 const SIGNUP_SEEN_KEY = "ironlock.signup_seen.v1";
@@ -24,6 +25,11 @@ export interface TopApp {
 
 export interface OnboardingState {
   completed: boolean;
+  setup?: Setup;
+  setupDraft?: Setup;
+  draftStep?: number;
+  firstLockSessionId?: string;
+  focusSession?: { goal: "study" | "productivity" | "adult"; endsAt: number; breakMinutes: number };
   /**
    * True once the user has explicitly chosen the free tier from the
    * paywall (tapped "Continue with free version"). Prevents the boot
@@ -74,10 +80,15 @@ export async function loadOnboarding(): Promise<OnboardingState> {
   }
 }
 
-export async function saveOnboarding(patch: Partial<OnboardingState>): Promise<void> {
-  const cur = await loadOnboarding();
-  const next = { ...cur, ...patch };
-  await AsyncStorage.setItem(KEY, JSON.stringify(next));
+let writeQueue: Promise<void> = Promise.resolve();
+export function saveOnboarding(patch: Partial<OnboardingState>): Promise<void> {
+  // Serialize writes so rapid goal/step changes cannot overwrite one another.
+  const write = writeQueue.catch(() => {}).then(async () => {
+    const cur = await loadOnboarding();
+    await AsyncStorage.setItem(KEY, JSON.stringify({ ...cur, ...patch }));
+  });
+  writeQueue = write;
+  return write;
 }
 
 export async function markCompleted(): Promise<void> {
