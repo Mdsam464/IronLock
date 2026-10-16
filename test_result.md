@@ -101,6 +101,12 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 
+## Lower welcome exact-art replacement — 2026-10-16
+- New `WelcomeLowerArt.tsx` uses original lower screenshot as bundled PNG with accessible native action overlays. Only phone chrome cropped/edges feathered; no redrawn title/icons/button typography.
+- PASS: JS/Python lint; both viewport screenshots; image decoded as 291×267.
+- PASS: at 390×844 and 320×740, both real action targets >=44px, non-overlapping, within screen; Get started navigates to goals, back works, Sign in navigates to `/signin-method`.
+- No backend/integration/auth logic changed; no native lock activated for this visual verification.
+
 ## Welcome glossy reference scene — 2026-10-15
 - User approved exact-artwork extraction to replace approximate floating app icons/coil/cubes/background. Sources: latest cropped `8e3294309ad76768` PNG and matching original full `67070025c06b363a` PNG from managed customer asset storage.
 - Modified: `OnboardingArt.tsx`, `WelcomeComplete.tsx`, bundled `welcome-reference-art.png`; preparation script `scripts/prepare_welcome_art.py`. No backend/auth logic changed.

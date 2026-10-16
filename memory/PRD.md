@@ -1,5 +1,14 @@
 # IronLock — Product Requirements Document
 
+## Exact lower welcome artwork (2026-10-16)
+- User requested replacing the lower welcome/auth section with the exact attached `IronLock GPT Mobile Onboarding Flow Welcome 2.png` (301×283).
+- Added `src/assets/welcome-lower-reference-art.png` (291×267): exact source typography, tagline, four glossy benefit icons/captions, blue CTA and sign-in artwork. Removed only screenshot side chrome/home indicator and feathered exterior background edges. No typography/icon recreation.
+- `WelcomeLowerArt.tsx` renders the bundled artwork with genuine accessible React Native Pressables mapped to the Get started and Sign in artwork. Both have non-overlapping >=44px targets, keyboard focus/press feedback, existing testIDs and unchanged handlers. Native semantic Text equivalents preserve screen-reader reading of artwork content.
+- `WelcomeComplete.tsx` replaces old manually drawn lower content and large internal spacer with the compact reference composition. Approved upper-scene image bytes and all other onboarding screens are unchanged. Composition adapts/centers within available phone height; OS safe-area handling remains in the existing screen wrapper.
+- Reproducible crop `(5,0,296,267)` in `scripts/prepare_welcome_lower_art.py`; managed storage archive `ironlock/uploads/design-assets/19f2b780-9d78-40d2-a71a-f922d9619541.png`, SHA-256 `bbc66df7a58bafb6be37dfa1f412d26168c4402b7d619356c901ba7871dce201`. Same bytes bundled for offline startup.
+- Verified: JS/Python lint, rendered source dimensions, screenshots at 390×844 and 320×740, target sizes/no overlap/no horizontal overflow, Get started → goals and Sign in → existing auth route. No backend, credential, permission or lock changes.
+- P0: none for this refinement. P1: user visual acceptance. The system home indicator is intentionally not baked into the screen artwork.
+
 ## Welcome glossy scene correction (2026-10-15)
 - Latest request: match the screenshot's blue sparkling coil, two cubes on the left/one right, 3D glossy Instagram/Robinhood left and Facebook/Zerodha right, and glossy background.
 - User explicitly approved extracting the original screenshot scene, removing status-bar/Skip screenshot text, and blending it into the welcome screen while retaining real buttons/navigation.
