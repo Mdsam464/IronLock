@@ -1,0 +1,46 @@
+{
+  "summary": "Re-tested iteration28 lock-active regression fix on preview URL with isolated active-timer-test-* fixtures. Verified offline remount cache restore, cold-reload offline behavior, retry recovery, clock-change detection/persistence, 30s timer cadence, zero-with-offline pending behavior, and final 390x844 + 320x740 captures.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_lock_active_backend.py",
+    "/app/tests/lock_clock_runtime_spec.ts",
+    "/app/test_reports/pytest/iter29_lock_active_backend.xml",
+    "/app/test_reports/artifacts/iter29_frontend_smoke/initial_390.jpeg",
+    "/app/test_reports/artifacts/iter29_lock_active_ui/final_active_390.jpeg",
+    "/app/test_reports/artifacts/iter29_lock_active_ui/final_active_320.jpeg",
+    "/app/test_reports/artifacts/iter29_fixture_api_results.txt",
+    "/app/test_reports/artifacts/iter29_zero_fixture_api_results.txt"
+  ],
+  "action_items": [
+    "No blocker from requested lock-active offline-remount/clock-event paths. Keep monitoring production telemetry for clock-change false positives on low-end devices.",
+    "Optional cleanup: address Expo web deprecation warnings (pointerEvents prop usage and shadow/textShadow web warnings) to reduce console noise.",
+    "Optional hardening check by main agent: explicitly validate duplicate-completion side effects under stacked/native multi-instance conditions (web cannot fully emulate native stacking)."
+  ],
+  "critical_code_review_comments": [
+    "lock-session-cache hydration + conservative anchor reset across process remount behaved as intended; no fallback to initial error-only page during offline remount with cached active session.",
+    "Clock-change detection logic is sensitive to event timing; staged offset injection (>10s after baseline sample) correctly flips UI to CLOCK CHANGE DETECTED and persisted through offline remount for same session.",
+    "Completion path respected server authority: at local zero with aborted status polling, UI stayed pending on lock-active until network restored and server returned inactive, then cache cleared and completion navigated out.",
+    "Runtime logs still show `props.pointerEvents is deprecated. Use style.pointerEvents` and Expo web style deprecation warnings; non-blocking for this feature scope."
+  ],
+  "updated_files": [
+    "/app/test_reports/iteration_29.json"
+  ],
+  "success_rate": {
+    "backend": "100% (5/5 targeted lock-active backend regression tests)",
+    "frontend": "97% (all requested critical flows passed; native stacked-screen dedupe not fully reproducible in web preview)"
+  },
+  "seed_data_creation": "Created isolated fixtures via preview backend: active-timer-test-4c4d0508-dac5-446e-bd00-85a41c153e03 (1h), active-timer-test-zero-2a2f3b6b-d0c6-4db8-9165-36db15554f08 (70s) using /api/devices/register + /api/lock/start.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Use staged clock-offset injection (apply offset after ~1s baseline sample) when validating clock-change UI; immediate one-shot override can miss detection timing. Final captures are modal-hidden and saved at required 390x844 and 320x740 sizes.",
+  "rca_of_issue": "Iteration28 regression is resolved: cached last verified active snapshot now hydrates before network fetch and survives remount/offline paths, preventing error-only fallback. Additional validation confirmed conservative cold reload and server-authoritative completion behavior."
+}

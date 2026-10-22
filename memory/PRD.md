@@ -1,5 +1,27 @@
 # IronLock — Product Requirements Document
 
+## Active-lock timer artwork and live-state refinement (2026-10-22)
+
+### Request / approved behavior
+- User requested replacing the post-activation timer with the exact attached `Ironlock Focus Timer Interface GPT.png` (852×1846).
+- Approved a real countdown, completion percentage and blocked scope instead of image constants; a clock-change warning only on a detected event; View Rules → read-only session details, Focus Mode → existing Focus Ledger, Settings → existing in-app Settings. Existing protection/premium rules remain in place.
+
+### Implementation
+- `app/lock-active.tsx` is now a small route/controller using `ActiveLockArtwork.tsx` and `ActiveLockRules.tsx` in `src/components/active-lock/`.
+- `src/assets/active-lock-reference.png` preserves the original ring, shield, hourglass, mountain scene, glass surfaces, icons and buttons. `scripts/prepare_active_lock_art.py` removes screenshot OS chrome and harmonically clears only fields requiring live data; crop `(0,65,852,1740)` → 852×1675.
+- Managed-storage archive `ironlock/uploads/design-assets/56b6fc39-f79e-4cc9-8aca-bd00cfb64bab.png`, SHA-256 `78974c80c8e9399268ff7eb28249b28a30a70e8770e14495a6e36a4d4f22d813`. Verified identical archive bytes and local bundle; no client storage secrets.
+- Native Text overlays show live time, percent, rotating existing API quote, real category/custom-rule summary, and accurate status. Real accessible >=44px action overlays connect Safe Browser, read-only Rules, Focus Ledger and Settings. Header lock/footer info explain the sealed lock; there is no pause/early-exit action.
+- `useActiveLock.ts` / `lock-clock.ts`: server response re-anchors `performance.now()`-based elapsed ticks on EVERY sync, fixing the old post-poll double-subtraction bug. Polls every 30s, rechecks on focus/foreground, 15s request timeout, retries at local zero while awaiting server confirmation. `api.lockStatus` accepts an optional AbortSignal; backend API/schema unchanged.
+- `lock-session-cache.ts`: per-device last SERVER-VERIFIED active snapshot in memory + AsyncStorage. Same process preserves its monotonic anchor across route remount; cold/offline process resets conservatively from last verified remaining, never subtracts potentially tampered wall time. UI explicitly labels offline/last-verified values; server inactive clears cache. Storage failure does not end an active lock.
+- Wall-clock jump detection compares wall-time delta with elapsed-time delta (>10s) only during foreground operation, resets baseline on foreground return, and persists the detected-event flag for the same session. The warning refers to the displayed timer; no new native-engine tamper guarantee is claimed.
+- `useLockCompletion.ts` preserves native clearing, existing rating/analytics and non-premium ad behavior after server-confirmed inactivity, with session-level duplicate-effect prevention. Unknown premium state skips ads rather than risking an ad for a subscriber. Inactive direct-open does not fabricate a completion/ad event.
+
+### Verification / backlog
+- Iteration28: backend 24/24 across timer/soft-hard/streak suites; found HIGH offline remount snapshot-loss issue. Fixed with the verified-session cache.
+- Iteration29: targeted backend 5/5 plus pure clock-runtime assertions; mobile-web at 390×844 and 320×740 passed live countdown, 30s resync cadence, dynamic rules/progress, shortcuts, read-only sheet, offline remount/cold reload/retry, clock-event persistence and zero-with-offline waiting for server. No remaining requested-flow blocker.
+- New/edited files lint clean; TypeScript remains at the same 36 pre-existing diagnostics elsewhere, none in new timer/cache modules.
+- P0: none found in this requested UI/live-state scope. P1: user visual approval; physical Android background/resume and stacked-screen completion checks. Native Kotlin enforcement was not changed or physically validated in this task; its existing deadline handling requires separate device-level testing (UI clock immunity must not be generalized to all native enforcement). P2: optional web deprecation-warning cleanup and per-session milestones.
+
 ## Exact lower welcome artwork (2026-10-16)
 - User requested replacing the lower welcome/auth section with the exact attached `IronLock GPT Mobile Onboarding Flow Welcome 2.png` (301×283).
 - Added `src/assets/welcome-lower-reference-art.png` (291×267): exact source typography, tagline, four glossy benefit icons/captions, blue CTA and sign-in artwork. Removed only screenshot side chrome/home indicator and feathered exterior background edges. No typography/icon recreation.

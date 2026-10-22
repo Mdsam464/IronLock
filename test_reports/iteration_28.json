@@ -1,0 +1,67 @@
+{
+  "summary": "Executed backend + frontend lock-active regression for real active-session flow on preview URL, including isolated fixture creation, timer cadence checks, artwork overlay validation, shortcut routing, rules modal, inactive-session exit, and lock-clock unit/runtime assertions.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Lock Active offline restore",
+        "issue": "When /api/lock/status fails after leaving and returning to /lock-active, screen can fall back to initial error state ('Your lock status could not be verified') instead of retaining prior active snapshot + live countdown.",
+        "testID": "active-lock-state-message",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Offline fault injection after active lock established",
+        "issue": "Expected behavior in request: keep existing active snapshot and timer while showing sync warning. Observed full-state fallback during forced status-request abort on return path.",
+        "affected_testIDs": [
+          "active-lock-artwork",
+          "active-lock-sync-error",
+          "active-lock-state-message"
+        ]
+      }
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_lock_active_backend.py",
+    "/app/tests/lock_clock_runtime_spec.ts",
+    "/app/test_reports/pytest/iter28_lock_active_backend.xml",
+    "/app/test_reports/pytest/iter28_soft_hard_lock.xml",
+    "/app/test_reports/pytest/iter28_lock_streak.xml",
+    "/app/test_reports/artifacts/iter28_lock_active_ui/lock_active_390.jpeg",
+    "/app/test_reports/artifacts/iter28_lock_active_ui/lock_active_320.jpeg",
+    "/app/test_reports/artifacts/iter28_lock_active_ui/failure_state.jpeg",
+    "/app/test_reports/artifacts/iter28_lock_active_ui_rerun/failure_state.jpeg",
+    "/app/test_reports/artifacts/iter28_timer_cadence/timer_samples_390.jpeg"
+  ],
+  "action_items": [
+    "Persist and reuse last known active lock snapshot (session + remaining anchor) across lock-active remounts so temporary status fetch failures do not drop users into initial error-only state.",
+    "Re-verify offline fault path with navigation away/back after fix: warning visible + timer still running from cached active snapshot.",
+    "Optional: disambiguate duplicated testID 'active-lock-retry' (used in both state and in-artwork warning contexts) to reduce selector ambiguity.",
+    "Run focused re-test for synthetic wall-clock jump banner behavior once offline handling fix is in place."
+  ],
+  "critical_code_review_comments": [
+    "useActiveLock keeps active session in component memory only; no persisted snapshot exists for remount recovery under network failure.",
+    "lock-clock re-anchor math/runtime assertions passed: no double-subtraction on fresh server snapshot, clamp behavior and jump detection thresholds validated.",
+    "Shortcut mappings implemented as requested and validated: Safe Browser -> /safe-browser, Focus Mode -> /stats, Settings -> /settings."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_lock_active_backend.py",
+    "/app/tests/lock_clock_runtime_spec.ts",
+    "/app/test_reports/iteration_28.json"
+  ],
+  "success_rate": {
+    "backend": "100% (24/24 across executed suites: new lock-active backend + soft/hard lock + lock streak)",
+    "frontend": "80% (core active-lock artwork/live timer/shortcuts/rules/inactive exit pass; offline snapshot retention regression reproduced)"
+  },
+  "seed_data_creation": "Created isolated active-session fixtures using device IDs with active-timer-test-* prefix via /api/devices/register + /api/lock/start on preview backend.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Native lock-enforcement/tamper resistance was not physically validated (web preview limitation). Clock-jump visualization step was partially blocked by offline remount fallback issue. Existing screenshots include requested 390x844 and 320x740 live /lock-active captures.",
+  "rca_of_issue": "Repro: (1) Establish active session, open /lock-active (artwork visible). (2) Inject lock-status network failure and navigate away/back. (3) Screen can remount with session=null and status fetch failing, resulting in initial verification error state instead of preserved active snapshot. Likely cause: active snapshot/anchor is not persisted outside component lifecycle. Mitigation: cache last successful active status + anchor in storage and hydrate on mount before network refresh, while still honoring server inactive as authoritative end signal."
+}

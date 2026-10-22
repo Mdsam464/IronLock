@@ -101,6 +101,16 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 
+## Iterations 28–29 — Active timer artwork + live countdown (2026-10-22)
+- Request: exact timer artwork after lock activation, real countdown/percentage/category data and working browser/rules/focus/settings shortcuts. User approved mapping; no fake universal tampering warning.
+- Backend: iteration28 ran 24/24 across related suites; iteration29 targeted `/app/backend/tests/test_lock_active_backend.py` 5/5. Isolated test devices only.
+- Runtime clock tests: `/app/tests/lock_clock_runtime_spec.ts` passed re-anchor/no double subtraction, zero/progress clamping and real clock-jump threshold assertions.
+- Frontend: live image/data at 390×844 and 320×740, rules modal and navigation passed. Main self-test created an isolated browser session through existing /lock-setup and verified actual decreasing countdown and read-only rules.
+- HIGH found in iteration28: offline navigation/remount lost the in-memory active snapshot. FIXED: per-device cache in `lock-session-cache.ts` with safe monotonic same-process anchor/conservative cold-process restore. Last verified cache never ends a lock; only server inactive does.
+- Iteration29 confirms offline remount, cold reload, retry, clock-event persistence, ~30s resync cadence and zero-with-offline waiting for server all pass. No remaining blockers in requested scope.
+- Native Android enforcement and fully native stacked-screen completion effects require physical-device verification; no Kotlin changes in this task. Existing Expo web style deprecation warnings nonblocking.
+- Reports: `/app/test_reports/iteration_28.json`, `/app/test_reports/iteration_29.json`.
+
 ## Lower welcome exact-art replacement — 2026-10-16
 - New `WelcomeLowerArt.tsx` uses original lower screenshot as bundled PNG with accessible native action overlays. Only phone chrome cropped/edges feathered; no redrawn title/icons/button typography.
 - PASS: JS/Python lint; both viewport screenshots; image decoded as 291×267.

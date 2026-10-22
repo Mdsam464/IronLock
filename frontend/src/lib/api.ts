@@ -315,8 +315,8 @@ export const api = {
     whitelist_packages: string[];
     confirmation: string;
   }) => req<any>("/lock/start", { method: "POST", body: JSON.stringify(body) }),
-  lockStatus: (device_id: string) =>
-    req<LockStatus>(`/lock/status?device_id=${encodeURIComponent(device_id)}`),
+  lockStatus: (device_id: string, signal?: AbortSignal) =>
+    req<LockStatus>(`/lock/status?device_id=${encodeURIComponent(device_id)}`, { signal }),
   lockExtend: (device_id: string, extra_seconds: number) =>
     req<{ ok: boolean; new_ends_at: string }>(
       `/lock/extend?device_id=${encodeURIComponent(device_id)}&extra_seconds=${extra_seconds}`,
