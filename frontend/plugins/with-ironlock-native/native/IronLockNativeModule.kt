@@ -431,7 +431,7 @@ class IronLockNativeModule(reactContext: ReactApplicationContext) :
             cal.set(Calendar.MILLISECOND, 0)
             val start = cal.timeInMillis
             val end = System.currentTimeMillis()
-            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAY, start, end)
+            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end)
             var total = 0L
             if (stats != null) {
                 for (us in stats) {

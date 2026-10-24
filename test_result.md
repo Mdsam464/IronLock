@@ -522,3 +522,8 @@ agent_communication:
 - LOW: Trading-hours status row no longer shows red while the market is open (informational, ok=true).
 - LOW: plan screen link rows bumped to a 44px touch target.
 - Not changed (by design / consistent with iter 31): free users see the lock-setup free-cap notice + GET PREMIUM for a rest-of-day lock (duration exceeds the 60-min free cap); starting sessions past the plan is allowed but surfaces the reached banner.
+
+### Deployment build fix (2026-10-24, main)
+- Android EAS build failed at :app:compileReleaseKotlin — "Unresolved reference 'INTERVAL_DAY'" in IronLockNativeModule.kt:434 (getTradingAppUsageMs, added in iteration 34).
+- Root cause: used the wrong Android constant. Fixed UsageStatsManager.INTERVAL_DAY -> UsageStatsManager.INTERVAL_DAILY (the correct name, already used by the existing getUsageStats in the same file). No other INTERVAL_DAY references remain.
+- deployment_agent re-check: compilation_passed true; remaining findings (iOS GoogleService-Info.plist, Apple Sign-In, sensitive Android permissions) are PRE-EXISTING store/iOS-config items unrelated to this Android build failure and were not changed (permissions are core to the app; iOS plist is a user-supplied credential).
