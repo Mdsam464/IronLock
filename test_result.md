@@ -419,3 +419,40 @@ agent_communication:
 - MEDIUM: hub now seeds brokers + daily limit from onboarding setup on first run (ensureSmartConfig).
 - LOW: Strict Mode now also blocks Undo (undo-trade disabled + guarded) so the count can't be dropped back under the limit.
 - Not changed (accepted minor): my-plan still reads the onboarding limit (now matches hub seed initially); no separate non-trader Vault entry (hub reachable via My Goals & Rules for trading-goal users).
+
+---
+
+## Iteration 32 — Impulse Break Timer (2026-10-24)
+
+```yaml
+user_problem_statement: "Impulse Break Timer: when a user attempts to access a blocked trading app, show an intentional interruption screen with a 60s/5min/15min countdown, breathing animation, grounding prompts, a reflection question ('Am I following my plan or chasing a loss?'), and a reminder of the user's own trading rules. Configurable; NOT marketed as a guaranteed way to prevent losses. User choices: default 60s; after the countdown offer 'Open anyway' EXCEPT during Strict Mode or an active lock."
+frontend:
+  - task: "Impulse Break screen + config + Safe Browser trigger + on-demand launchers"
+    implemented: true
+    working: "NA"
+    file: "frontend/src/components/ImpulseBreak.tsx, frontend/app/impulse-break.tsx, frontend/src/lib/smart-trading.ts, frontend/app/smart-trading-lock.tsx, frontend/src/components/SafeBrowserScreen.tsx, frontend/app/lock-active.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - agent: "main"
+        working: "NA"
+        comment: "New reusable ImpulseBreak component (breathing circle animation, live MM:SS countdown, rotating grounding prompts, a random reflection question, the user's own rules, honest disclaimer). Route /impulse-break wraps it: reads config (impulseSeconds default 60 / 300 / 900, impulseBreathing, impulsePrompts from smart-trading config), builds rule reminders, and decides 'Open anyway' availability — shown only when NO active lock (api.lockStatus) and Strict Mode is OFF; otherwise a reason note (lock/strict/browser). Route accepts ?seconds=&source=&site=. Smart Trading Lock hub has a new IMPULSE BREAK section: duration chips (testID impulse-dur-60/300/900), breathing + prompts switches, and 'Take an impulse break now' (testID take-impulse-break). Safe Browser now routes a blocked TRADING site (category trading or a broker domain) through ImpulseBreak first (canOpenAnyway=false, blockReason=browser); 'return' then shows the standard blocked page; going home resets so the next visit pauses again. Active-lock screen has a 'Take an impulse break' TextAction (testID active-lock-impulse-break) — during a lock Open-anyway is correctly suppressed. Verified via screenshots: screen renders fully, countdown reaches 0:00 -> 'I'M GOOD — RETURN TO FOCUS' + 'Open anyway' (on-demand, no lock, not strict). Needs full flow + gating + browser-trigger retest."
+metadata:
+  test_sequence: 32
+test_plan:
+  current_focus:
+    - "Impulse Break screen + config + Safe Browser trigger + on-demand launchers"
+  test_all: false
+  test_priority: "high_first"
+agent_communication:
+  - agent: "main"
+    message: "No backend changes this iteration — FRONTEND ONLY. Please test on web preview: (1) /impulse-break?source=ondemand&seconds=3 renders breathing circle + countdown (testID impulse-countdown), reflection question (impulse-question), grounding prompt (impulse-prompt), YOUR RULES (impulse-rules), disclaimer; before the timer ends the wait note shows and NO action buttons; after ~3s the done state shows 'I'M GOOD — RETURN TO FOCUS' (impulse-return) and 'Open anyway' (impulse-open-anyway). (2) Smart Trading Lock hub /smart-trading-lock IMPULSE BREAK section: duration chips select (impulse-dur-60/300/900 persist), breathing/prompts switches toggle, 'Take an impulse break now' (take-impulse-break) opens the break. (3) GATING: turn Strict Mode ON in the hub, then open the break on-demand -> after the countdown 'Open anyway' must be ABSENT and a note 'Strict Mode is on' (impulse-block-note) shows instead. (4) Safe Browser: it always blocks trading sites; when you navigate to a broker site (e.g. type 'robinhood.com') the Impulse Break overlay should appear FIRST (testID impulse-break) before the blocked page; in the browser Open-anyway is never offered (blockReason browser). NOTE: the native per-app-launch trigger only runs in the installed Android build — do NOT try to verify real OS blocking in preview. Use seconds=3 via the route param to keep waits short."
+```
+
+### Iteration 32 — fixes after testing (2026-10-24, main)
+- Safe Browser: added key={visibleBlocked.url} so switching between trading sites restarts the Impulse overlay countdown (SafeBrowserScreen.tsx).
+- impulse-break.tsx: fail CLOSED on lock-status error — if the active-lock check throws, assume locked and suppress 'Open anyway' (important for the native deep-link path).
+- ImpulseBreak.tsx: breathing rings now have visible borders on the light background; animation uses useNativeDriver only on native (removes the web console warning).
+- Hub: impulse duration chips bumped to a 44px touch target.
+- Left as-is (documented): 'Open anyway' only dismisses on-demand (native blocker hook that actually re-opens the app is a future device-build task); Safe Browser rule list omits the trading-window line (minor).

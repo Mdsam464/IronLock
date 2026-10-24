@@ -36,6 +36,7 @@ export default function LockActive() {
           onFocus={() => router.push("/(tabs)/stats")}
           onSettings={() => router.push("/(tabs)/settings")}
           onSealed={() => setSealedOpen(true)} />
+        <TextAction testID="active-lock-impulse-break" title="Take an impulse break" onPress={() => router.push({ pathname: "/impulse-break", params: { source: "ondemand" } })} />
       </ScrollView>}
       <ActiveLockRules session={lock.session} visible={rulesOpen} onClose={() => setRulesOpen(false)} />
       <Sheet title="The Vault is Sealed" visible={sealedOpen} onClose={() => setSealedOpen(false)}>

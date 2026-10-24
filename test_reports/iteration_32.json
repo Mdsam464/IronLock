@@ -1,0 +1,39 @@
+{
+  "summary": "Frontend-only test of the Impulse Break Timer at 375x667. All 6 requested flows PASS: (1) /impulse-break?seconds=3 shows the breathing circle, countdown 0:03, question, prompt, YOUR RULES (daily limit, trading window, brokers), disclaimer and the 'Sit with the pause' note; the action buttons stay hidden until the timer ends. (2) Once the timer ends, 'I'M GOOD — RETURN TO FOCUS' and 'Open anyway' both show (no lock, Strict Mode off). impulse-return goes back to tabs when there is no history, and impulse-close goes back to the hub. (3) In the hub, the duration chips 60/300/900 select and survive a reload, the breathing and prompts switches toggle and survive a reload, prompts OFF hides impulse-prompt, and take-impulse-break opens /impulse-break?seconds=300&source=ondemand (4:59). (4) Strict Mode ON: 'Open anyway' is gone and the note reads 'Strict Mode is on — no override.' The rules list also gets the strict line. (5) Safe Browser: typing robinhood.com shows the Impulse overlay first ('You tried to open robinhood.com.', 0:59). After 60s there is no 'Open anyway' and the note reads 'The Safe Browser blocks trading sites by design.' Return then shows the normal 'Site blocked by IronLock' page. (6) Active lock: I created an isolated test device with a 10-min lock via the API and put it in the browser's storage. On /lock-active, the 'Take an impulse break' button (44px tall) opens the break with 60s, close goes back to /lock-active, and the break shows 'Your lock is active — the app stays sealed.' with no 'Open anyway'. No page errors, no red screen, no deprecated expo packages.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "SafeBrowserScreen ImpulseBreak", "issue": "The overlay is not keyed by URL. If a user moves from one trading URL to another while it is showing, the same component stays mounted, so the countdown keeps running and the site label changes mid-countdown. Also, after one acknowledgment the same URL never shows the overlay again in that session (impulseAckUrl). Reference: frontend/src/components/SafeBrowserScreen.tsx:306-316", "testID": "impulse-break", "priority": "low"}
+    ],
+    "integration_issues": [
+      {"flow": "Open anyway (source=native&open=1)", "issue": "onOpenAnyway is wired to leave(), which only navigates back. When the screen is deep-linked by the native blocker, 'Open anyway' does not launch or unseal the target app, and params.open is ignored. Fine for on-demand, but the native path needs real handling. Reference: frontend/app/impulse-break.tsx:100", "affected_testIDs": ["impulse-open-anyway"]}
+    ],
+    "design_issues": [
+      {"screen": "impulse-break (375x667)", "issues": ["When the timer ends, the primary CTA sits below the fold (y≈751 on a 667px viewport), and nothing hints that the user should scroll. Consider auto-scrolling to the actions when done, or making the ring/margins more compact.", "The breathing rings are very faint against the light background (brandSoft/brandDim), so the breathing animation is hard to see on the white theme."]},
+      {"screen": "smart-trading-lock IMPULSE BREAK", "issues": ["Duration chips are 42px tall, just under the 44px minimum touch target."]},
+      {"screen": "Safe Browser Impulse overlay", "issues": ["The rules reminder leaves out the 'Trading window' line because buildRuleReminders(sc) is called without a market label, unlike /impulse-break. Reference: SafeBrowserScreen.tsx:107"]}
+    ],
+    "react_native_issues": [
+      {"component": "Animated useNativeDriver (web)", "issue": "On web the console warns 'useNativeDriver is not supported'. It is harmless, but you could set useNativeDriver: Platform.OS !== 'web'. Reference: frontend/src/components/ImpulseBreak.tsx:92"}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/helpers_create_active_lock.py"],
+  "action_items": [
+    "Optional: give the Safe Browser ImpulseBreak key={visibleBlocked.url} so each trading URL gets a fresh countdown.",
+    "Optional: auto-scroll to the impulse-return CTA when the countdown ends, for small screens.",
+    "Optional: pass the market label to buildRuleReminders in SafeBrowserScreen so the rules match /impulse-break.",
+    "Optional: make the impulse duration chips at least 44px tall.",
+    "Future: real handling of 'Open anyway' for the source=native&open=1 deep link."
+  ],
+  "critical_code_review_comments": [
+    "In impulse-break.tsx the ?seconds override accepts 1–3600, so a deep link can shorten the break to 1s. This is acceptable because 'Open anyway' is still gated by lock and strict status, but worth noting.",
+    "If lockStatus fails in impulse-break.tsx, the screen falls back to active=false, so a network error would offer 'Open anyway' during a real lock. Consider failing closed when the source is native."
+  ],
+  "updated_files": ["/app/backend/tests/helpers_create_active_lock.py (new test helper only)"],
+  "success_rate": {"backend": "N/A", "frontend": "100% (6/6 flows)"},
+  "seed_data_creation": "Isolated device active-timer-test-f5db4687-de65-4bd3-a3a2-6720d621cd70 with a 10-minute trading lock (expires naturally). The smart config in browser storage was put back to its defaults (60s, breathing and prompts on, strict off).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Use /impulse-break?seconds=3 to keep waits short. The Safe Browser overlay always uses the stored impulseSeconds (default 60s) and has no override. To test active-lock gating, run backend/tests/helpers_create_active_lock.py, then set localStorage ironlock_device_id and ironlock_device_token as JSON-stringified strings and go to /lock-active.",
+  "rca_of_issue": ""
+}

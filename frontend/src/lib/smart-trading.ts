@@ -42,7 +42,12 @@ export interface SmartTradingConfig {
   blockSites: boolean; // also seal broker websites (via trading category)
   dailyTradeLimit: number; // self-tracked
   strictMode: boolean; // prevents casual overrides when ON
+  impulseSeconds: number; // default Impulse Break length (60 | 300 | 900)
+  impulseBreathing: boolean; // show the breathing animation
+  impulsePrompts: boolean; // show rotating grounding prompts
 }
+
+export const IMPULSE_DURATIONS = [60, 300, 900] as const;
 
 export function defaultSmartConfig(): SmartTradingConfig {
   return {
@@ -51,6 +56,9 @@ export function defaultSmartConfig(): SmartTradingConfig {
     blockSites: true,
     dailyTradeLimit: 3,
     strictMode: false,
+    impulseSeconds: 60,
+    impulseBreathing: true,
+    impulsePrompts: true,
   };
 }
 
@@ -68,6 +76,11 @@ export async function loadSmartConfig(): Promise<SmartTradingConfig> {
         blockSites: typeof p.blockSites === "boolean" ? p.blockSites : d.blockSites,
         dailyTradeLimit: clampLimit(p.dailyTradeLimit ?? d.dailyTradeLimit),
         strictMode: !!p.strictMode,
+        impulseSeconds: (IMPULSE_DURATIONS as readonly number[]).includes(Number(p.impulseSeconds))
+          ? Number(p.impulseSeconds)
+          : d.impulseSeconds,
+        impulseBreathing: typeof p.impulseBreathing === "boolean" ? p.impulseBreathing : d.impulseBreathing,
+        impulsePrompts: typeof p.impulsePrompts === "boolean" ? p.impulsePrompts : d.impulsePrompts,
       };
     }
   } catch {
@@ -149,4 +162,41 @@ export function secondsUntilLocalMidnight(now: Date = new Date()): number {
   const midnight = new Date(now);
   midnight.setHours(24, 0, 0, 0);
   return Math.max(60, Math.floor((midnight.getTime() - now.getTime()) / 1000));
+}
+
+// ---------------------------------------------------------------------------
+// Impulse Break content — a pause between an emotional urge and an action.
+// NOT marketed as a guaranteed way to prevent losses.
+// ---------------------------------------------------------------------------
+export const GROUNDING_PROMPTS: string[] = [
+  "Unclench your jaw. Drop your shoulders.",
+  "Feel your feet on the floor.",
+  "Notice five things you can see around you.",
+  "Name the emotion you're feeling right now.",
+  "Nothing in the market needs you this second.",
+  "The setup will still be there after this breath.",
+];
+
+export const REFLECTION_QUESTIONS: string[] = [
+  "Am I following my plan, or chasing a loss?",
+  "Is this a setup I planned, or an urge to act?",
+  "Will I be glad I did this in an hour?",
+  "Am I trading the market, or my emotions?",
+  "What am I actually feeling — FOMO, boredom, revenge?",
+];
+
+export function impulseLabel(seconds: number): string {
+  if (seconds >= 3600) return `${Math.round(seconds / 3600)} hr`;
+  if (seconds >= 60) return `${Math.round(seconds / 60)} min`;
+  return `${seconds} sec`;
+}
+
+// Short reminders of the trader's own rules, shown during the break.
+export function buildRuleReminders(cfg: SmartTradingConfig, marketLabel?: string): string[] {
+  const out: string[] = [];
+  out.push(`Your daily limit: ${cfg.dailyTradeLimit} trade${cfg.dailyTradeLimit === 1 ? "" : "s"}`);
+  if (marketLabel) out.push(`Trading window: ${marketLabel}`);
+  if (cfg.apps.length) out.push(`${cfg.apps.length} broker${cfg.apps.length === 1 ? "" : "s"} sealed during locks`);
+  if (cfg.strictMode) out.push("Strict Mode is ON — no casual overrides");
+  return out;
 }

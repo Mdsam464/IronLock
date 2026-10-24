@@ -28,6 +28,21 @@ import {
   SAFE_BROWSER_HOME,
   type FilterDecision,
 } from "@/src/lib/url-filter";
+import ImpulseBreak from "@/src/components/ImpulseBreak";
+import { BROKERS, loadSmartConfig, buildRuleReminders } from "@/src/lib/smart-trading";
+
+const BROKER_DOMAIN_SET = new Set(BROKERS.flatMap((b) => b.domains));
+function isTradingBlock(d: FilterDecision): boolean {
+  if (d.category === "trading") return true;
+  return !!d.matchedDomain && BROKER_DOMAIN_SET.has(d.matchedDomain);
+}
+
+interface ImpulseCfg {
+  seconds: number;
+  breathing: boolean;
+  prompts: boolean;
+  rules: string[];
+}
 
 // NOTE: We previously injected JS to neutralize window.open popups, but this
 // caused intermittent Fabric crashes on certain Android WebViews. The
@@ -69,6 +84,8 @@ export default function SafeBrowserScreen({
   const [sessionDomains, setSessionDomains] = useState<string[]>([]);
   const [rulesReady, setRulesReady] = useState(false);
   const [rulesError, setRulesError] = useState(false);
+  const [impulseCfg, setImpulseCfg] = useState<ImpulseCfg | null>(null);
+  const [impulseAckUrl, setImpulseAckUrl] = useState<string | null>(null);
   const retryRules = useRef<() => Promise<void>>(async () => {});
   useFocusEffect(useCallback(() => {
     let alive = true;
@@ -83,8 +100,16 @@ export default function SafeBrowserScreen({
         setRulesError(false);
       } catch { if (alive) setRulesError(true); /* Retain restrictions until verified. */ }
     };
+    const loadImpulse = async () => {
+      try {
+        const sc = await loadSmartConfig();
+        if (!alive) return;
+        setImpulseCfg({ seconds: sc.impulseSeconds, breathing: sc.impulseBreathing, prompts: sc.impulsePrompts, rules: buildRuleReminders(sc) });
+      } catch { /* non-fatal — fall back to a plain blocked page */ }
+    };
     retryRules.current = refreshRules;
     void refreshRules();
+    void loadImpulse();
     const timer = setInterval(refreshRules, 15000);
     return () => { alive = false; clearInterval(timer); retryRules.current = async () => {}; };
   }, []));
@@ -174,6 +199,7 @@ export default function SafeBrowserScreen({
   };
   const goHome = () => {
     setBlocked(null);
+    setImpulseAckUrl(null);
     setUrlBarText("");
     setCurrentUrl(SAFE_BROWSER_HOME);
   };
@@ -277,11 +303,25 @@ export default function SafeBrowserScreen({
               {rulesError && <Pressable testID="safe-browser-rules-retry" onPress={() => void retryRules.current()} style={styles.iconBtn}><Text style={styles.urlDisplayText}>Retry</Text></Pressable>}
             </View>
           ) : visibleBlocked ? (
-            <BlockedPage
-              blocked={visibleBlocked}
-              onGoHome={goHome}
-              onGoBack={canGoBack ? goBack : null}
-            />
+            impulseCfg && isTradingBlock(visibleBlocked.decision) && impulseAckUrl !== visibleBlocked.url ? (
+              <ImpulseBreak
+                key={visibleBlocked.url}
+                seconds={impulseCfg.seconds}
+                breathing={impulseCfg.breathing}
+                prompts={impulseCfg.prompts}
+                rules={impulseCfg.rules}
+                siteLabel={extractHostname(visibleBlocked.url)}
+                canOpenAnyway={false}
+                blockReason="browser"
+                onReturn={() => setImpulseAckUrl(visibleBlocked.url)}
+              />
+            ) : (
+              <BlockedPage
+                blocked={visibleBlocked}
+                onGoHome={goHome}
+                onGoBack={canGoBack ? goBack : null}
+              />
+            )
           ) : Platform.OS === "web" ? (
             <WebPreviewPlaceholder currentUrl={currentUrl} />
           ) : (

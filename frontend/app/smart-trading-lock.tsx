@@ -33,6 +33,8 @@ import {
   setTradeCount,
   clampLimit,
   secondsUntilLocalMidnight,
+  impulseLabel,
+  IMPULSE_DURATIONS,
   MIN_TRADE_LIMIT,
   MAX_TRADE_LIMIT,
   type SmartTradingConfig,
@@ -474,6 +476,62 @@ export default function SmartTradingLock() {
           )}
         </View>
 
+        {/* ===== IMPULSE BREAK ===== */}
+        <Text style={styles.sectionLabel}>IMPULSE BREAK</Text>
+        <View style={styles.card}>
+          <Text style={styles.strictTitle}>Pause before you trade</Text>
+          <Text style={styles.cardHint}>
+            A breathing pause with your rules, shown when you hit a sealed trading app. A moment to think — not a guarantee against losses.
+          </Text>
+
+          <Text style={styles.miniLabel}>DEFAULT LENGTH</Text>
+          <View style={styles.chipRow}>
+            {IMPULSE_DURATIONS.map((d) => {
+              const on = cfg.impulseSeconds === d;
+              return (
+                <Pressable
+                  key={d}
+                  onPress={() => persist({ ...cfg, impulseSeconds: d })}
+                  style={[styles.chip, on && styles.chipOn]}
+                  testID={`impulse-dur-${d}`}
+                >
+                  <Text style={[styles.chipText, on && styles.chipTextOn]}>{impulseLabel(d)}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={styles.toggleRow}>
+            <Text style={styles.toggleLabel}>Breathing animation</Text>
+            <Switch
+              value={cfg.impulseBreathing}
+              onValueChange={(v) => persist({ ...cfg, impulseBreathing: v })}
+              trackColor={{ false: colors.border, true: colors.brand }}
+              thumbColor="#FFFFFF"
+              testID="impulse-breathing-switch"
+            />
+          </View>
+          <View style={styles.toggleRow}>
+            <Text style={styles.toggleLabel}>Grounding prompts</Text>
+            <Switch
+              value={cfg.impulsePrompts}
+              onValueChange={(v) => persist({ ...cfg, impulsePrompts: v })}
+              trackColor={{ false: colors.border, true: colors.brand }}
+              thumbColor="#FFFFFF"
+              testID="impulse-prompts-switch"
+            />
+          </View>
+
+          <Pressable
+            onPress={() => router.push({ pathname: "/impulse-break" as any, params: { seconds: String(cfg.impulseSeconds), source: "ondemand" } })}
+            style={({ pressed }) => [styles.breakBtn, pressed && { opacity: 0.85 }]}
+            testID="take-impulse-break"
+          >
+            <Ionicons name="pause-circle" size={18} color={colors.brand} />
+            <Text style={styles.breakBtnText}>Take an impulse break now</Text>
+          </Pressable>
+        </View>
+
         {!NATIVE_AVAILABLE && (
           <View style={styles.previewNote} testID="smart-preview-note">
             <Text style={styles.previewLabel}>PREVIEW MODE</Text>
@@ -608,6 +666,25 @@ const styles = StyleSheet.create({
   },
   holdFill: { position: "absolute", left: 0, top: 0, bottom: 0, backgroundColor: colors.brandDim },
   holdText: { color: colors.brand, fontSize: 13, fontWeight: "800", letterSpacing: 0.5 },
+
+  // Impulse break
+  miniLabel: { color: colors.textTertiary, fontSize: 10, fontWeight: "800", letterSpacing: 1.5, marginTop: space.md, marginBottom: space.sm },
+  chipRow: { flexDirection: "row", gap: 10 },
+  chip: {
+    flex: 1, paddingVertical: 13, minHeight: 44, justifyContent: "center", borderRadius: radii.sm, alignItems: "center",
+    backgroundColor: colors.bg, borderWidth: 1, borderColor: colors.border,
+  },
+  chipOn: { backgroundColor: colors.brandDim, borderColor: colors.brand },
+  chipText: { color: colors.textSecondary, fontSize: 14, fontWeight: "700" },
+  chipTextOn: { color: colors.brand },
+  toggleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: space.md },
+  toggleLabel: { color: colors.textPrimary, fontSize: 14, fontWeight: "600" },
+  breakBtn: {
+    flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8,
+    marginTop: space.md, minHeight: 48, borderRadius: radii.pill,
+    borderWidth: 1, borderColor: colors.borderActive, backgroundColor: colors.brandDim,
+  },
+  breakBtnText: { color: colors.brand, fontSize: 14, fontWeight: "800" },
 
   previewNote: { backgroundColor: colors.brandSoft, padding: space.md, borderRadius: radii.md, marginBottom: space.md },
   previewLabel: { color: colors.brand, fontSize: 10, fontWeight: "800", letterSpacing: 1.5, marginBottom: 6 },

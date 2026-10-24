@@ -1,5 +1,24 @@
 # IronLock — Product Requirements Document
 
+## Impulse Break Timer (2026-10-24)
+
+### Request / approved behavior
+- When a user attempts to access a blocked trading app/site, show an intentional interruption: 60s/5min/15min countdown, breathing animation, grounding prompts, a reflection question ("Am I following my plan or chasing a loss?"), and a reminder of the user's own trading rules. Configurable; explicitly NOT marketed as a guaranteed way to prevent losses.
+- User choices: default length 60s; after the countdown offer "Open anyway" EXCEPT during Strict Mode or an active lock.
+
+### Implementation
+- `src/components/ImpulseBreak.tsx` — reusable UI: breathing circle (scale animation, `useNativeDriver` only on native), live MM:SS countdown, rotating grounding prompts, a random reflection question, the user's own rules, and the honest disclaimer. Action buttons appear only after the timer ends.
+- `app/impulse-break.tsx` — route wrapping it. Reads config from the smart-trading store (`impulseSeconds` 60/300/900, `impulseBreathing`, `impulsePrompts`), builds rule reminders (daily limit, market window, brokers, strict), and computes "Open anyway" availability: shown only when NO active lock (`api.lockStatus`) and Strict Mode OFF; fails CLOSED if the status check errors. Accepts `?seconds=&source=&site=`.
+- `smart-trading.ts` — added `impulseSeconds/impulseBreathing/impulsePrompts` to config (+ load/default), plus `GROUNDING_PROMPTS`, `REFLECTION_QUESTIONS`, `impulseLabel`, `buildRuleReminders`.
+- Triggers: (a) Safe Browser routes a blocked TRADING site (category `trading` or a broker domain) through the break first — `key={url}` restarts per site; in-browser there is no Open-anyway ("blocks trading by design"); (b) Smart Trading Lock hub has an IMPULSE BREAK config section + "Take an impulse break now"; (c) active-lock screen has a "Take an impulse break" action (Open-anyway suppressed during the lock).
+- Native per-app-launch deep-link (`source=native&open=1`) is wired on the JS side; the Kotlin hook that launches it + actually re-opens the app is a later device-build task (not testable in preview).
+
+### Verification (iteration 32)
+- Frontend 6/6 flows passed: screen content + hidden-until-done buttons, done state with Return + Open-anyway, hub chips/switches persist, Strict Mode removes Open-anyway (note shown), Safe Browser shows the overlay first for a broker domain, active-lock break suppresses Open-anyway.
+- Post-test fixes: per-URL overlay reset, fail-closed on lock-status error, more visible rings, 44px chip touch target, web animation warning removed.
+
+---
+
 ## Smart Trading Lock (2026-10-24)
 
 ### Request / approved behavior
