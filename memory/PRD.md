@@ -1,5 +1,27 @@
 # IronLock — Product Requirements Document
 
+## Smart Trading Lock (2026-10-24)
+
+### Request / approved behavior
+- Block trading apps & websites (Zerodha, Groww, Upstox, Robinhood, Coinbase, Binance, Webull, Angel One, 5paisa, Dhan, TradingView, Trading 212), lock them during user-defined trading windows, block access after a set number of trades, and a strict mode that prevents casual overrides.
+- User choices: trade-limit reached → **lock trading apps for the rest of the day**; **no cooling-off** period; strict mode = **no casual overrides at all**; trading window → **one-tap seal until close**.
+
+### Implementation
+- New hub `app/smart-trading-lock.tsx` + lib `src/lib/smart-trading.ts` (config `ironlock.smart_trading.v1`: `apps`, `blockSites`, `dailyTradeLimit`, `strictMode`). First run seeds from the onboarding setup (`ensureSmartConfig`); the trade count shares the existing `ironlock.trade-goal.<Y-M-D>` key with My Goals & Rules.
+- **Trade-limit lock**: Log a trade / Undo adjust today's count. On crossing the limit, a persistent red "Limit reached" box + `LOCK TRADING APPS FOR THE DAY` button routes into `/lock-setup` with `seconds = seconds-until-local-midnight`, `preset=smart_trading`, the selected broker packages/domains and header title `TRADE LIMIT LOCK`.
+- **Trading window**: live market status (reuses `market-hours.ts`); `SEAL UNTIL CLOSE` routes into `/lock-setup` with the recommended window seconds + title `MARKET HOURS LOCK`. A link opens `/market-lock` for region/custom-hours edits.
+- **Strict mode**: turning ON is instant; turning OFF needs a 2.5s press-and-hold (`strict-hold-disable`). While ON you cannot remove brokers, raise the daily limit, disable website blocking, or Undo a trade (all guarded). Locks remain Nuclear (never pausable/shortenable).
+- `lock-setup.tsx` now accepts `packages`, `domains`, `title` params (preset `smart_trading` preselects the "trading" category), merges them into `lock/start` `custom_block_packages` / `custom_block_domains` and native engagement. When a routed duration exceeds the free soft-lock cap it shows a clear "LONGER THAN THE FREE LIMIT" notice + GET PREMIUM CTA (fixes the previously-dead disabled seal button).
+- Vault trader card (`smart-trading-lock-button`) opens the hub; My Goals & Rules has a link too. No backend changes — `/lock/start` already supported custom packages/domains.
+
+### Verification (iteration 31)
+- Backend 12/12 (`test_smart_trading_lock.py`): lock with broker packages+domains persists and returns in `/lock/status`; 409 on double-start; cross-device token rejected; existing trading-blocklist tests still green.
+- Frontend 8/8 flows passed (hub, stepper, log/undo + limit box, lock-for-day & seal routing with trading preselected, broker/site toggles, strict ON + hold-to-disable, Vault card).
+- HIGH found + FIXED: free users hit a disabled seal with no reason → now shown the free-cap notice + GET PREMIUM (verified via screenshot). Also corrected Angel One (`com.msf.angelmobile`) and Webull (`org.dayup.stocks`) package ids, seeded hub from onboarding, guarded Undo under strict mode.
+- Native OS-level app/website blocking only runs in the installed Android build; preview verifies rules + routing + server-timed lock only.
+
+---
+
 ## Active-lock timer artwork and live-state refinement (2026-10-22)
 
 ### Request / approved behavior

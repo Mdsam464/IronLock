@@ -1,0 +1,53 @@
+{
+  "summary": "Smart Trading Lock tested end-to-end at 375x667 in Expo web preview plus a light backend check. Backend: 4 new pytest tests (Bearer device token) plus 8 regression tests in test_trading_blocklist all passed (12/12). /lock/start stores custom_block_packages and custom_block_domains, and /lock/status returns them unchanged. A second start returns 409 and a foreign token is rejected. Frontend: all 8 requested flows passed. (1) The hub renders all 4 sections plus the preview note. (2) The limit stepper's minus and plus work. Plus is aria-disabled under Strict Mode and minus still works. (3) Log a trade and Undo update trade-count, which is saved to ironlock.trade-goal.<Y-M-D> and survives a reload. limit-reached-box appears when count reaches the limit and disappears after an undo. (4) lock-rest-of-day opens /lock-setup with the TRADE LIMIT LOCK header, Trading Apps preselected, broker packages/domains passed and seconds set to time until midnight. (5) The trading window shows 'WEEKEND · CLOSED / Opens Monday'. seal-until-close opens /lock-setup with the MARKET HOURS LOCK header, Trading preselected and the duration prefilled (2d 10h). change-market-hours opens /market-lock. (6) Broker checkmarks toggle on and off and the config is saved. block-sites-switch toggles. (7) Strict Mode ON shows the banner, ON pill and hold button, and survives a reload. Under Strict Mode, removing a broker and turning website blocking off are both blocked. A 1s hold keeps Strict Mode on ('KEEP HOLDING…' shows); a 3s hold turns it off and that is saved. (8) The Vault card smart-trading-lock-button opens the hub and back works. It only shows when onboarding intent is trading or both. Main issue: on the free tier with soft lock enforced, both prefilled lock durations go over the 60-minute free cap, so SEAL THE VAULT stays disabled even after I AGREE is ticked, and the screen does not say why. No deprecated packages and no SafeAreaView issues found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {
+        "flow": "Hub -> lock-setup (lock-rest-of-day / seal-until-close) for FREE tier",
+        "issue": "Soft lock is enforced (IRONLOCK_ENFORCE_SOFT_LOCK=true; free max is 60 min). The hub prefills seconds=67583 (rest of day) or 211545 (until next close on a weekend). In lock-setup, isDurationLocked(seconds) is true, so canSubmit is false and SEAL THE VAULT stays aria-disabled even after I AGREE is ticked. 'Selected: 18h 46m / 2d 10h' shows with no locked badge and no explanation. The user must find and tap '1 Hour' to continue, so the main 'lock for the rest of the day' promise silently fails for free users. Reference: frontend/app/lock-setup.tsx:143-170, frontend/app/smart-trading-lock.tsx:110-136",
+        "affected_testIDs": ["lock-rest-of-day", "seal-until-close", "start-nuclear-lock-button", "duration-selected"]
+      }
+    ],
+    "design_issues": [
+      {
+        "screen": "smart-trading-lock",
+        "issues": [
+          "Strict Mode does not cover Undo: a user can undo logged trades to drop below the limit and hide the 'Limit reached' box. The my-plan -1 button allows the same. This is a casual override, which conflicts with the user's choice of 'no casual overrides at all'.",
+          "A 2.5s hold that turns Strict Mode off instantly is a fairly casual override. Consider a longer hold or a typed phrase/delay, given the user's choice.",
+          "The trading window on a weekend offers 'SEAL UNTIL NEXT CLOSE · 58h' (all weekend plus Monday), which may surprise users. Consider wording or a cap."
+        ]
+      }
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_smart_trading_lock.py",
+    "/app/test_reports/pytest/pytest_smart_trading.xml"
+  ],
+  "action_items": [
+    "HIGH: For free/soft-lock tiers, clamp the duration passed to /lock-setup to ent.maxLockSeconds, or show a clear upgrade/watch-ad prompt when the prefilled duration is over the cap. Today the user ends up on a disabled SEAL THE VAULT button with no explanation (lock-setup.tsx:167-170).",
+    "MEDIUM: Fix broker package IDs that do not match the backend trading preset. Frontend BROKERS uses 'com.msf.angelbroking' (Angel One); the backend preset and the real Play Store ID are 'com.msf.angelmobile'. Frontend uses 'com.webull.global' for Webull; the backend uses com.webull and com.webull.pad, and Webull's Play ID is 'org.dayup.stocks'. If the user unticks the Trading category, those selected brokers will not be blocked natively (smart-trading.ts:25,28).",
+    "MEDIUM: Seed defaultSmartConfig() from onboarding setupDraft (tradingApps, dailyTradeLimit) where present. Today the hub ignores the user's onboarding broker and limit choices and starts at 4 hard-coded brokers with limit 3 (smart-trading.ts:47-55).",
+    "LOW: my-plan 'Daily trade goal' reads setup.dailyTradeLimit while the hub uses smart_trading.v1 dailyTradeLimit. The two screens share the trade count but can show different limits (my-plan.tsx:47).",
+    "LOW: When Strict Mode is on, block or restrict Undo (decrementing the trade count) so the limit cannot be casually undone.",
+    "LOW: Non-trader intent users have no Vault entry point to Smart Trading Lock; they only see the plain market-lock link. Consider a small link for them."
+  ],
+  "critical_code_review_comments": [
+    "Strict Mode, trade limit and trade count are all stored only on the client (AsyncStorage). Clearing app data resets strict mode. This is acceptable, but it is not tamper-proof the way the server-side lock is.",
+    "In the hold-to-disable handler (smart-trading-lock.tsx:200-213), the interval captures cfg when the hold starts. A config change during the 2.5s hold would be overwritten. Minor.",
+    "In lock-setup, extraPackages are still sent even if the user unticks the 'trading' category. This is intended, but the UI does not show that the broker apps will still be sealed.",
+    "testIDs are present on every interactive element in the hub. No HTML elements, and styles use StyleSheet.create."
+  ],
+  "updated_files": ["/app/backend/tests/test_smart_trading_lock.py"],
+  "success_rate": {"backend": "100% (12/12)", "frontend": "100% of requested flows (8/8); 1 integration issue for free tier"},
+  "seed_data_creation": "Backend tests create TEST_smart-trading-<uuid> devices and lock sessions; these are cleaned up in the module teardown. Browser tests used fresh contexts with localStorage only.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "To show smart-trading-lock-button on the Vault, set localStorage 'ironlock.onboarding.v2' to {intent:'trading', completed:true, dismissedPaywall:true}, and set 'ironlock.trial_paywall_acknowledged'='1' and 'ironlock.welcome_seen.v1'='1'. Otherwise '/' redirects to onboarding-intro or the paywall. Each browser_automation run gets a fresh browser context. Alert.alert does nothing on web. Hub config is stored at 'ironlock.smart_trading.v1'.",
+  "rca_of_issue": "Free-tier seal is disabled because lock-setup computes isDurationLocked(seconds) from the prefilled URL seconds (over 60 min). canSubmit is false, and no UI explains the locked selected duration. Fix: clamp the duration or show the upgrade alert when the prefilled duration is locked."
+}

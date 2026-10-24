@@ -47,6 +47,7 @@ export default function MyPlan() {
           <RuleRow testID="daily-trade-goal" icon={BarChart3} title="Daily trade goal" subtitle={`${count} / ${setup.dailyTradeLimit} trades logged today · self-tracked`} />
           <View style={styles.actions}><PrimaryButton testID="log-trade" title="Log a trade" busy={busy} onPress={() => void logTrade(1)} /><TextAction testID="undo-trade" title="Undo one trade" disabled={busy || count === 0} onPress={() => void logTrade(-1)} /></View>
           <RuleRow testID="plan-cooldown" icon={Clock3} title="Take a trading cooldown" subtitle={`${setup.cooldownMinutes} minutes · blocks your selected trading apps`} onPress={() => setPending({ goal: "trading", minutes: setup.cooldownMinutes })} />
+          <TextAction testID="plan-smart-trading" title="Open Smart Trading Lock" onPress={() => router.push("/smart-trading-lock")} />
           <TextAction testID="plan-market-hours" title="Open Market Hours lock" onPress={() => router.push("/market-lock")} />
         </Surface>}
         {selectedGoals(setup).filter(g => g !== "trading").map(goal => <Surface key={goal}>

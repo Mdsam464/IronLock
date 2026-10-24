@@ -370,3 +370,52 @@ None — feature works exactly as specified.
 - Frontend: verify tapping a day-pass row triggers the purchase flow (will fail in web preview since Play Billing is native-only; that's expected).
 - Cannot fully verify on native without a signed EAS build; user must redeploy.
 
+
+---
+
+## Iteration 31 — Smart Trading Lock (2026-10-24)
+
+```yaml
+user_problem_statement: "Smart Trading Lock: block trading apps/websites (Zerodha, Groww, Upstox, Robinhood, etc.); lock selected apps during user-defined trading windows; block access after a set number of trades (lock for rest of day); strict mode preventing casual overrides. User chose: trade-limit -> lock apps for rest of the day; NO cooling-off; strict mode = no casual overrides at all; trading window = one-tap seal until close."
+frontend:
+  - task: "Smart Trading Lock hub + trade-limit lock + strict mode + window seal"
+    implemented: true
+    working: "NA"
+    file: "frontend/app/smart-trading-lock.tsx, frontend/src/lib/smart-trading.ts, frontend/app/lock-setup.tsx, frontend/app/(tabs)/index.tsx, frontend/app/my-plan.tsx"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - agent: "main"
+        working: "NA"
+        comment: "New hub screen /smart-trading-lock. Config persisted in AsyncStorage (ironlock.smart_trading.v1): brokers, blockSites, dailyTradeLimit, strictMode. Trade count shares existing ironlock.trade-goal.<date> key with my-plan. Reaching the daily limit prompts + enables a 'Lock trading apps for the day' (seconds-until-local-midnight). Trading window shows live market status (reuses market-hours) with 'Seal until close'. Both seal + rest-of-day route into /lock-setup with preset=smart_trading (trading category preselected) + custom broker packages/domains + custom header title. Strict mode: toggle on is instant; turning off needs a 2.5s press-and-hold; while ON you cannot remove brokers, raise the limit, or disable site-blocking (Alerts; no-op on web). Vault trader card now opens the hub; my-plan has a link. lock-setup now accepts packages/domains/title params and merges into lockStart custom_block_packages/custom_block_domains + native engagement. Smoke-tested on web preview: hub renders, limit-reached box + lock button appear, strict toggle shows ON pill + hold button, seal routes to lock-setup titled MARKET HOURS LOCK with trading preset. Needs full flow retest."
+backend:
+  - task: "lock/start accepts custom broker packages + domains (no code change)"
+    implemented: true
+    working: "NA"
+    file: "backend/server.py"
+    stuck_count: 0
+    priority: "medium"
+    needs_retesting: true
+    status_history:
+      - agent: "main"
+        working: "NA"
+        comment: "No backend change required — LockStart already accepts custom_block_packages and custom_block_domains (max_length=300). Smart Trading Lock passes the selected broker package ids + domains through the existing /lock/start flow. Please confirm a lock started with non-empty custom_block_packages/domains persists and is returned in /lock/status."
+metadata:
+  test_sequence: 31
+test_plan:
+  current_focus:
+    - "Smart Trading Lock hub + trade-limit lock + strict mode + window seal"
+  test_all: false
+  test_priority: "high_first"
+agent_communication:
+  - agent: "main"
+    message: "Implemented Smart Trading Lock. Please test FRONTEND flows on web preview at /smart-trading-lock: (1) trade-limit stepper (minus works; plus blocked when strict ON), (2) Log a trade / Undo updates count and reaching limit shows the red 'Limit reached' box with 'LOCK TRADING APPS FOR THE DAY', (3) tapping that + 'Seal until close' both navigate to /lock-setup with the trading category preselected and the correct header title (TRADE LIMIT LOCK / MARKET HOURS LOCK) and the duration prefilled, (4) broker checkboxes toggle, (5) 'Also block broker websites' switch, (6) Strict Mode: turning ON shows the ON pill + hold-to-disable button; the 2.5s press-and-hold turns it back OFF. Also light backend check: a /lock/start with non-empty custom_block_packages + custom_block_domains succeeds and those arrays come back in /lock/status (use an isolated device id, register first for a token). Native app blocking itself only runs in the Android build — do not attempt to verify real blocking in preview."
+```
+
+### Iteration 31 — fixes after testing (2026-10-24, main)
+- HIGH (free users couldn't start the lock): lock-setup.tsx now shows a "LONGER THAN THE FREE LIMIT" notice + GET PREMIUM button (testID free-cap-notice / free-cap-premium) whenever the routed duration exceeds the free soft-lock cap. Verified via screenshot — notice + working paywall CTA render.
+- MEDIUM: corrected broker package ids in smart-trading.ts — Angel One com.msf.angelbroking -> com.msf.angelmobile; Webull com.webull.global -> org.dayup.stocks.
+- MEDIUM: hub now seeds brokers + daily limit from onboarding setup on first run (ensureSmartConfig).
+- LOW: Strict Mode now also blocks Undo (undo-trade disabled + guarded) so the count can't be dropped back under the limit.
+- Not changed (accepted minor): my-plan still reads the onboarding limit (now matches hub seed initially); no separate non-trader Vault entry (hub reachable via My Goals & Rules for trading-goal users).

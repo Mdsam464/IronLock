@@ -28,7 +28,6 @@ import {
   BatteryCharging,
   ChevronRight,
   TrendingUp,
-  History,
   Ban,
   Check,
   Eye,
@@ -593,14 +592,14 @@ export default function Dashboard() {
           </View>
         </View>
 
-        {/* ================== SEAL FOR MARKET HOURS (traders) ================== */}
+        {/* ================== SMART TRADING LOCK (traders) ================== */}
         {traderMode && (
           <Pressable
             onPress={() => {
-              analytics.logEvent("market_lock_cta_tapped", { trader_mode: true });
-              router.push("/market-lock" as any);
+              analytics.logEvent("smart_trading_lock_cta_tapped", { trader_mode: true });
+              router.push("/smart-trading-lock" as any);
             }}
-            testID="market-lock-button"
+            testID="smart-trading-lock-button"
             style={({ pressed }) => [pressed && styles.pressed]}
           >
             <LinearGradient
@@ -610,11 +609,11 @@ export default function Dashboard() {
               style={styles.marketCard}
             >
               <View style={styles.marketIcon}>
-                <History size={28} color="#FFFFFF" strokeWidth={2.2} />
+                <TrendingUp size={28} color="#FFFFFF" strokeWidth={2.2} />
               </View>
               <View style={styles.marketContent}>
-                <Text style={styles.marketTitle}>SEAL FOR MARKET HOURS</Text>
-                <Text style={styles.marketSubtitle}>One tap · lock all brokers until close</Text>
+                <Text style={styles.marketTitle}>SMART TRADING LOCK</Text>
+                <Text style={styles.marketSubtitle}>Trade limits, market-hours seal & strict mode</Text>
               </View>
               <ChevronRight size={28} color="#FFFFFF" />
             </LinearGradient>

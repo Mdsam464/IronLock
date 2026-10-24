@@ -91,13 +91,18 @@ function CategoryGlyph({ icon }: { icon: CatMeta["icon"] }) {
 
 export default function LockSetup() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ seconds?: string; jit?: string; preset?: string }>();
+  const params = useLocalSearchParams<{ seconds?: string; jit?: string; preset?: string; packages?: string; domains?: string; title?: string }>();
   const initial = params.seconds ? parseInt(params.seconds, 10) : 3600;
   const isJit = params.jit === "1";
-  const isMarketPreset = params.preset === "market_hours";
+  // Both the Market-Hours seal and the Smart Trading Lock route in with a
+  // trading-focused preset: preselect the "trading" category and pass the
+  // exact broker packages/domains the user chose to seal.
+  const isTradingPreset = params.preset === "market_hours" || params.preset === "smart_trading";
+  const extraPackages = (params.packages || "").split(",").map((s) => s.trim()).filter(Boolean);
+  const extraDomains = (params.domains || "").split(",").map((s) => s.trim()).filter(Boolean);
   const [seconds, setSeconds] = useState(isJit ? 3600 : initial);
   const [categories, setCategories] = useState<string[]>(
-    isMarketPreset ? ["trading"] : ["social_media", "adult"],
+    isTradingPreset ? ["trading"] : ["social_media", "adult"],
   );
   const [agreedChecked, setAgreedChecked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -235,7 +240,8 @@ export default function LockSetup() {
         device_id: id,
         duration_seconds: seconds,
         categories,
-        custom_block_packages: [],
+        custom_block_packages: extraPackages,
+        custom_block_domains: extraDomains,
         whitelist_packages: whitelist,
         confirmation: "I AGREE",
       });
@@ -249,7 +255,7 @@ export default function LockSetup() {
       if (NATIVE_AVAILABLE) {
         try {
           const preset = await api.presetBlocklist();
-          const packages: string[] = [];
+          const packages: string[] = [...extraPackages];
           for (const cat of categories) {
             const items = preset[cat] || [];
             for (const it of items) {
@@ -307,7 +313,7 @@ export default function LockSetup() {
                 <Shield size={26} color={COLORS.blue} fill={COLORS.blue} strokeWidth={0} />
                 <Shield size={12} color="#FFFFFF" fill="#FFFFFF" strokeWidth={0} style={styles.innerShield} />
               </View>
-              <Text style={styles.headerTitle}>{isJit ? "1-HOUR LOCK" : "NUCLEAR LOCK"}</Text>
+              <Text style={styles.headerTitle}>{isJit ? "1-HOUR LOCK" : (params.title || "NUCLEAR LOCK")}</Text>
             </View>
             <Text style={styles.headerSubtitle}>Block distractions. Build a better you.</Text>
           </View>
@@ -405,6 +411,31 @@ export default function LockSetup() {
               <View style={styles.jitChip} testID="duration-selected">
                 <Clock3 size={18} color={COLORS.blue} strokeWidth={2.4} />
                 <Text style={styles.jitChipText}>1 hour of locked focus</Text>
+              </View>
+            )}
+
+            {/* Free-tier cap notice — routed presets (Smart Trading / Market
+                Hours) fill in a long custom duration that a free user can't
+                start. Surface WHY the seal button is disabled + a working CTA
+                instead of a dead, unexplained button. */}
+            {!isJit && ent && isDurationLocked(seconds) && (
+              <View style={styles.freeCapNotice} testID="free-cap-notice">
+                <View style={styles.freeCapHeader}>
+                  <AlertTriangle size={20} color={COLORS.red} strokeWidth={2} />
+                  <Text style={styles.freeCapTitle}>LONGER THAN THE FREE LIMIT</Text>
+                </View>
+                <Text style={styles.freeCapText}>
+                  This {formatDuration(seconds)} lock is above the free cap of{" "}
+                  {Math.floor((ent.softLockMaxSeconds ?? 3600) / 60)} min. Go Premium for unlimited
+                  lock durations{NATIVE_AVAILABLE ? ", or watch an ad to bank 60 min at a time" : ""}.
+                </Text>
+                <Pressable
+                  onPress={() => router.push("/paywall" as any)}
+                  style={({ pressed }) => [styles.freeCapBtn, pressed && { opacity: 0.85 }]}
+                  testID="free-cap-premium"
+                >
+                  <Text style={styles.freeCapBtnText}>GET PREMIUM</Text>
+                </Pressable>
               </View>
             )}
 
@@ -583,6 +614,13 @@ const styles = StyleSheet.create({
   selectedSummaryBold: { fontWeight: "800" },
   jitChip: { flexDirection: "row", alignItems: "center", gap: 8, alignSelf: "flex-start", backgroundColor: "#EDF6FF", borderColor: "#B9D7FF", borderWidth: 1, borderRadius: 22, paddingHorizontal: 14, paddingVertical: 9, marginTop: 20 },
   jitChipText: { color: COLORS.blue, fontWeight: "700", fontSize: 14 },
+  /* FREE-TIER CAP NOTICE */
+  freeCapNotice: { marginTop: 16, borderRadius: 16, borderWidth: 1.5, borderColor: "#FFB0B6", backgroundColor: COLORS.redSoft, padding: 16 },
+  freeCapHeader: { flexDirection: "row", alignItems: "center", gap: 9, marginBottom: 9 },
+  freeCapTitle: { fontSize: 13, letterSpacing: 1.2, fontWeight: "800", color: COLORS.red },
+  freeCapText: { fontSize: 13.5, lineHeight: 20, color: COLORS.navy, fontWeight: "500" },
+  freeCapBtn: { marginTop: 13, backgroundColor: COLORS.blue, borderRadius: 22, paddingVertical: 12, alignItems: "center", minHeight: 46, justifyContent: "center" },
+  freeCapBtnText: { color: "#FFFFFF", fontSize: 13, fontWeight: "800", letterSpacing: 1 },
   /* CATEGORIES */
   categories: { gap: 11 },
   categoryCard: {
