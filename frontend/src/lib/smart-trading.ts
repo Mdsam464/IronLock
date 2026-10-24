@@ -45,6 +45,7 @@ export interface SmartTradingConfig {
   impulseSeconds: number; // default Impulse Break length (60 | 300 | 900)
   impulseBreathing: boolean; // show the breathing animation
   impulsePrompts: boolean; // show rotating grounding prompts
+  impulseGuardApps: boolean; // native: pause when a broker app is opened (no lock)
 }
 
 export const IMPULSE_DURATIONS = [60, 300, 900] as const;
@@ -59,6 +60,7 @@ export function defaultSmartConfig(): SmartTradingConfig {
     impulseSeconds: 60,
     impulseBreathing: true,
     impulsePrompts: true,
+    impulseGuardApps: true,
   };
 }
 
@@ -81,6 +83,7 @@ export async function loadSmartConfig(): Promise<SmartTradingConfig> {
           : d.impulseSeconds,
         impulseBreathing: typeof p.impulseBreathing === "boolean" ? p.impulseBreathing : d.impulseBreathing,
         impulsePrompts: typeof p.impulsePrompts === "boolean" ? p.impulsePrompts : d.impulsePrompts,
+        impulseGuardApps: typeof p.impulseGuardApps === "boolean" ? p.impulseGuardApps : d.impulseGuardApps,
       };
     }
   } catch {

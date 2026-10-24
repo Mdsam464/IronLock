@@ -1,5 +1,13 @@
 # IronLock — Product Requirements Document
 
+## Native broker-app Impulse trigger (2026-10-24) — NATIVE BUILD ONLY
+- Request: make the Impulse Break pop up automatically when a sealed broker app is opened on the phone (not just in the Safe Browser).
+- Kotlin (`IronLockAccessibilityService.kt`): `onAccessibilityEvent` restructured — the hard-block path runs only during an active lock (unchanged); a new **impulse gate** runs when NO lock is active. When a foregrounded package is in SharedPreferences `impulse_apps`, it deep-links `ironlock://impulse-break?source=native&open=1&site=<pkg>` with a 90s grace window + 3s debounce to prevent loops. New native-module methods `setImpulseApps(packages)` and `allowImpulseApp(pkg, graceSeconds)` (sets grace + relaunches the broker).
+- JS: `native-bridge` gained both methods (+ no-op preview stubs); `SmartTradingConfig.impulseGuardApps` (default true); the hub syncs `native.setImpulseApps(guard ? apps : [])` on load/every change and has a "Pause when I open a broker app" toggle (testID `impulse-guard-switch`); the impulse-break screen's "Open anyway" for `source=native` calls `native.allowImpulseApp` then dismisses.
+- Cannot be verified in preview/Expo Go — needs a signed Android build with Accessibility enabled. JS lints clean; hub toggle smoke-tested.
+
+---
+
 ## Impulse Break Timer (2026-10-24)
 
 ### Request / approved behavior

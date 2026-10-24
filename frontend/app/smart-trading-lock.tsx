@@ -49,7 +49,7 @@ import {
   type MarketWindow,
   type RegionInfo,
 } from "@/src/lib/market-hours";
-import { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
+import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 import { loadOnboarding } from "@/src/lib/onboarding-store";
 
 const STRICT_HOLD_MS = 2500; // deliberate press-and-hold to turn Strict Mode off
@@ -86,6 +86,7 @@ export default function SmartTradingLock() {
         if (!alive) return;
         setCfg(c);
         setCount(n);
+        void native.setImpulseApps(c.impulseGuardApps ? c.apps : []);
         await reloadWindow();
       })();
       return () => {
@@ -108,6 +109,8 @@ export default function SmartTradingLock() {
   const persist = useCallback((next: SmartTradingConfig) => {
     setCfg(next);
     void saveSmartConfig(next);
+    // Keep the native per-app impulse gate in sync with the config.
+    void native.setImpulseApps(next.impulseGuardApps ? next.apps : []);
   }, []);
 
   const limitReached = !!cfg && count >= cfg.dailyTradeLimit;
@@ -519,6 +522,19 @@ export default function SmartTradingLock() {
               trackColor={{ false: colors.border, true: colors.brand }}
               thumbColor="#FFFFFF"
               testID="impulse-prompts-switch"
+            />
+          </View>
+          <View style={styles.toggleRow}>
+            <View style={{ flex: 1, paddingRight: space.md }}>
+              <Text style={styles.toggleLabel}>Pause when I open a broker app</Text>
+              <Text style={styles.cardHint}>Shows this break automatically when you open a sealed broker app{NATIVE_AVAILABLE ? "" : " (works in the installed Android app)"}.</Text>
+            </View>
+            <Switch
+              value={cfg.impulseGuardApps}
+              onValueChange={(v) => persist({ ...cfg, impulseGuardApps: v })}
+              trackColor={{ false: colors.border, true: colors.brand }}
+              thumbColor="#FFFFFF"
+              testID="impulse-guard-switch"
             />
           </View>
 

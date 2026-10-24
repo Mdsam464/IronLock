@@ -18,6 +18,9 @@ type NativeAPI = {
   setBlockedPackages: (packages: string[]) => Promise<void>;
   setWhitelistPackages: (packages: string[]) => Promise<void>;
   setLockActive: (active: boolean, endsAtEpochMs: number) => Promise<void>;
+  // Impulse Break per-app gate (active when no lock is running).
+  setImpulseApps: (packages: string[]) => Promise<void>;
+  allowImpulseApp: (pkg: string, graceSeconds: number) => Promise<void>;
   getInstalledApps: () => Promise<{ packageName: string; appName: string }[]>;
   // Usage-stats (Android PACKAGE_USAGE_STATS permission)
   isUsageStatsGranted: () => Promise<boolean>;
@@ -49,6 +52,8 @@ const stub: NativeAPI = {
   setBlockedPackages: async () => {},
   setWhitelistPackages: async () => {},
   setLockActive: async () => {},
+  setImpulseApps: async () => {},
+  allowImpulseApp: async () => {},
   getInstalledApps: async () => [],
   isUsageStatsGranted: async () => false,
   openUsageAccessSettings: async () => {},

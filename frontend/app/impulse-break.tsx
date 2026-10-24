@@ -23,6 +23,7 @@ import {
 } from "@/src/lib/smart-trading";
 import { loadRegion, getRegionInfo } from "@/src/lib/market-hours";
 import { api } from "@/src/lib/api";
+import native from "@/src/lib/native-bridge";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 
 export default function ImpulseBreakScreen() {
@@ -83,6 +84,16 @@ export default function ImpulseBreakScreen() {
     else router.replace("/(tabs)" as any);
   }, [router]);
 
+  // "Open anyway" — only reachable when not locked and not strict. If the pause
+  // was triggered by the native broker-app gate, tell native to allow re-entry
+  // (sets a grace window + relaunches the broker); otherwise just dismiss.
+  const openAnyway = useCallback(() => {
+    if (params.source === "native" && params.site) {
+      void native.allowImpulseApp(params.site, 90);
+    }
+    leave();
+  }, [params.source, params.site, leave]);
+
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.topBar}>
@@ -100,7 +111,7 @@ export default function ImpulseBreakScreen() {
           canOpenAnyway={canOpen}
           blockReason={blockReason}
           onReturn={leave}
-          onOpenAnyway={leave}
+          onOpenAnyway={openAnyway}
         />
       )}
     </SafeAreaView>

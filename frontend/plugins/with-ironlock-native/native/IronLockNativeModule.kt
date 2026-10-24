@@ -382,6 +382,36 @@ class IronLockNativeModule(reactContext: ReactApplicationContext) :
         promise.resolve(null)
     }
 
+    // ---- Impulse Break (per-app pause when no lock is active) ----
+    // The accessibility service watches these packages and deep-links into the
+    // RN Impulse Break screen when one is opened. Empty set disables the gate.
+    @ReactMethod
+    fun setImpulseApps(packages: ReadableArray, promise: Promise) {
+        val set = mutableSetOf<String>()
+        for (i in 0 until packages.size()) set.add(packages.getString(i) ?: "")
+        set.remove("")
+        ctx.getSharedPreferences("ironlock", Context.MODE_PRIVATE)
+            .edit().putStringSet("impulse_apps", set).apply()
+        promise.resolve(null)
+    }
+
+    // Called from JS when the user taps "Open anyway" after the pause. Sets a
+    // short grace window so returning to the broker doesn't re-trigger, then
+    // relaunches the broker app for them.
+    @ReactMethod
+    fun allowImpulseApp(pkg: String, graceSeconds: Double, promise: Promise) {
+        val grace = if (graceSeconds > 0) graceSeconds.toLong() else 90L
+        ctx.getSharedPreferences("ironlock", Context.MODE_PRIVATE).edit()
+            .putLong("impulse_grace_until", System.currentTimeMillis() + grace * 1000L)
+            .apply()
+        try {
+            val launch = ctx.packageManager.getLaunchIntentForPackage(pkg)
+            launch?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (launch != null) ctx.startActivity(launch)
+        } catch (_: Throwable) {}
+        promise.resolve(null)
+    }
+
     @ReactMethod
     fun getInstalledApps(promise: Promise) {
         val pm = ctx.packageManager

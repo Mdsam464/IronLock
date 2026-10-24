@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.net.Uri
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.util.Log
@@ -59,7 +60,11 @@ class IronLockAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val ev = event ?: return
-        if (!prefs.getBoolean("lock_active", false)) return
+        val pkg = ev.packageName?.toString() ?: return
+        val whitelist = prefs.getStringSet("whitelist", emptySet()) ?: emptySet()
+        if (whitelist.contains(pkg)) return
+
+        var lockActive = prefs.getBoolean("lock_active", false)
 
         // -------------------------------------------------------------
         // SELF-EXPIRY: even if the React Native lock-active screen is
@@ -69,52 +74,76 @@ class IronLockAccessibilityService : AccessibilityService() {
         // against the local clock. The local clock can be wound back, but
         // that only EXTENDS the lock — it can't shorten it (cheat-proof).
         // -------------------------------------------------------------
-        val endsAt = prefs.getLong("ends_at_ms", 0L)
-        if (endsAt > 0L && System.currentTimeMillis() >= endsAt) {
-            Log.i(TAG, "Lock expired at $endsAt — auto-unlocking")
-            prefs.edit()
-                .putBoolean("lock_active", false)
-                .putLong("ends_at_ms", 0L)
-                .apply()
-            // Stop the foreground service gracefully on expiry.
-            try {
-                stopService(Intent(this, IronLockForegroundService::class.java))
-            } catch (_: Throwable) {}
-            return
-        }
-
-        val pkg = ev.packageName?.toString() ?: return
-        val whitelist = prefs.getStringSet("whitelist", emptySet()) ?: emptySet()
-        val blocked = prefs.getStringSet("blocked", emptySet()) ?: emptySet()
-
-        if (whitelist.contains(pkg)) return
-
-        // 0. ANTI-UNINSTALL — block ANY uninstall-confirmation dialog,
-        //    no matter which OEM's package installer is showing it.
-        //    Long-pressing the IronLock icon → "Uninstall" → confirmation
-        //    runs in this process (NOT in Settings), so without this guard
-        //    the user could just dismiss the lock via this path.
-        if (UNINSTALL_HANDLER_PACKAGES.contains(pkg) || pkg.contains("packageinstaller")) {
-            Log.i(TAG, "Package installer detected ($pkg) — blocking uninstall flow")
-            triggerLockOverlay(pkg)
-            return
-        }
-
-        // 1. Direct blocked app match
-        if (blocked.contains(pkg)) {
-            triggerLockOverlay(pkg)
-            return
-        }
-
-        // 2. Settings monitor — block sensitive sub-screens (Samsung uses
-        //    com.samsung.android.settings; covered by the contains() check).
-        if (pkg == "com.android.settings" ||
-            pkg == "com.samsung.android.settings" ||
-            pkg.contains("settings")) {
-            val root = rootInActiveWindow ?: return
-            if (containsSensitiveKeyword(root)) {
-                triggerLockOverlay(pkg)
+        if (lockActive) {
+            val endsAt = prefs.getLong("ends_at_ms", 0L)
+            if (endsAt > 0L && System.currentTimeMillis() >= endsAt) {
+                Log.i(TAG, "Lock expired at $endsAt — auto-unlocking")
+                prefs.edit()
+                    .putBoolean("lock_active", false)
+                    .putLong("ends_at_ms", 0L)
+                    .apply()
+                try {
+                    stopService(Intent(this, IronLockForegroundService::class.java))
+                } catch (_: Throwable) {}
+                lockActive = false
             }
+        }
+
+        // =============================================================
+        // HARD BLOCK (only while a lock is active) — the overlay cannot
+        // be dismissed; this is the Nuclear enforcement path.
+        // =============================================================
+        if (lockActive) {
+            val blocked = prefs.getStringSet("blocked", emptySet()) ?: emptySet()
+
+            // 0. ANTI-UNINSTALL — block ANY uninstall-confirmation dialog,
+            //    no matter which OEM's package installer is showing it.
+            if (UNINSTALL_HANDLER_PACKAGES.contains(pkg) || pkg.contains("packageinstaller")) {
+                Log.i(TAG, "Package installer detected ($pkg) — blocking uninstall flow")
+                triggerLockOverlay(pkg)
+                return
+            }
+
+            // 1. Direct blocked app match
+            if (blocked.contains(pkg)) {
+                triggerLockOverlay(pkg)
+                return
+            }
+
+            // 2. Settings monitor — block sensitive sub-screens.
+            if (pkg == "com.android.settings" ||
+                pkg == "com.samsung.android.settings" ||
+                pkg.contains("settings")) {
+                val root = rootInActiveWindow ?: return
+                if (containsSensitiveKeyword(root)) {
+                    triggerLockOverlay(pkg)
+                }
+            }
+            return
+        }
+
+        // =============================================================
+        // IMPULSE BREAK GATE (runs when NO lock is active). When the user
+        // opens one of their chosen broker apps, pop up the intentional
+        // interruption screen in React Native. Unlike the hard block, the
+        // user can choose "Open anyway" (unless Strict Mode is on), so this
+        // is deliberate friction — not an un-bypassable lock.
+        // =============================================================
+        val impulseApps = prefs.getStringSet("impulse_apps", emptySet()) ?: emptySet()
+        if (impulseApps.contains(pkg)) {
+            val now = System.currentTimeMillis()
+            // Grace window set right after "Open anyway" so returning to the
+            // broker doesn't immediately re-trigger the pause.
+            if (now < prefs.getLong("impulse_grace_until", 0L)) return
+            // Debounce repeated window events for the same app.
+            val lastPkg = prefs.getString("impulse_last_pkg", "") ?: ""
+            val lastTs = prefs.getLong("impulse_last_ts", 0L)
+            if (pkg == lastPkg && now - lastTs < 3000L) return
+            prefs.edit()
+                .putString("impulse_last_pkg", pkg)
+                .putLong("impulse_last_ts", now)
+                .apply()
+            triggerImpulseBreak(pkg)
         }
     }
 
@@ -143,6 +172,32 @@ class IronLockAccessibilityService : AccessibilityService() {
             putExtra("reason_package", reason)
         }
         startActivity(overlay)
+    }
+
+    /**
+     * Deep-link into the React Native Impulse Break screen for a broker app the
+     * user chose to guard. Unlike the hard overlay we do NOT send the user home
+     * first — finishing/returning from the pause then re-surfaces whatever they
+     * were on. "Open anyway" in JS calls allowImpulseApp() which sets the grace
+     * window and relaunches the broker.
+     */
+    private fun triggerImpulseBreak(pkg: String) {
+        Log.i(TAG, "Triggering impulse break for $pkg")
+        val uri = Uri.parse("ironlock://impulse-break?source=native&open=1&site=$pkg")
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                setPackage(packageName)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            startActivity(intent)
+        } catch (_: Throwable) {
+            // Fallback: just bring IronLock to the front.
+            try {
+                val launch = packageManager.getLaunchIntentForPackage(packageName)
+                launch?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (launch != null) startActivity(launch)
+            } catch (_: Throwable) {}
+        }
     }
 
     override fun onInterrupt() {

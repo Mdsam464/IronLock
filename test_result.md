@@ -456,3 +456,32 @@ agent_communication:
 - ImpulseBreak.tsx: breathing rings now have visible borders on the light background; animation uses useNativeDriver only on native (removes the web console warning).
 - Hub: impulse duration chips bumped to a 44px touch target.
 - Left as-is (documented): 'Open anyway' only dismisses on-demand (native blocker hook that actually re-opens the app is a future device-build task); Safe Browser rule list omits the trading-window line (minor).
+
+---
+
+## Iteration 33 — Native broker-app Impulse trigger (2026-10-24)
+
+```yaml
+user_problem_statement: "Native App Trigger: make the Impulse Break pop up automatically when the user opens a sealed broker app on their phone, not just in the Safe Browser."
+frontend:
+  - task: "Native per-app impulse gate wiring (config toggle + bridge + deep-link ack)"
+    implemented: true
+    working: "NA"
+    file: "frontend/plugins/with-ironlock-native/native/IronLockAccessibilityService.kt, frontend/plugins/with-ironlock-native/native/IronLockNativeModule.kt, frontend/src/lib/native-bridge.ts, frontend/src/lib/smart-trading.ts, frontend/app/smart-trading-lock.tsx, frontend/app/impulse-break.tsx"
+    stuck_count: 0
+    working: "NA"
+    priority: "medium"
+    needs_retesting: false
+    status_history:
+      - agent: "main"
+        working: "NA"
+        comment: "NATIVE-BUILD ONLY feature — cannot be verified in Expo Go / web preview. Kotlin: IronLockAccessibilityService.onAccessibilityEvent restructured so the impulse gate runs when NO lock is active (hard-block path unchanged during a lock); when a foregrounded package is in SharedPreferences 'impulse_apps' it deep-links ironlock://impulse-break?source=native&open=1&site=<pkg> (with a 90s grace window + 3s debounce to avoid loops). New native-module methods setImpulseApps(packages) and allowImpulseApp(pkg, graceSeconds) (sets grace + relaunches the broker). JS: native-bridge gained both methods (+ no-op stubs for preview); SmartTradingConfig gained impulseGuardApps (default true); hub syncs native.setImpulseApps(guard? apps: []) on load and every change and exposes a 'Pause when I open a broker app' toggle (testID impulse-guard-switch); impulse-break screen 'Open anyway' for source=native calls native.allowImpulseApp then dismisses. JS lints clean; hub + toggle smoke-tested in preview (native calls are no-op stubs there). Real per-app triggering must be validated on a signed Android build with Accessibility enabled."
+metadata:
+  test_sequence: 33
+test_plan:
+  current_focus: []
+  test_all: false
+  test_priority: "high_first"
+agent_communication:
+  - agent: "main"
+    message: "Iteration 33 is a NATIVE Android feature (Kotlin accessibility service + native module). It CANNOT be tested in web preview or Expo Go — do not attempt automated testing of the per-app trigger. JS wiring lints clean and the new hub toggle renders/toggles without crashing (native bridge is a no-op stub in preview). Requires a fresh signed Android build with the Accessibility service enabled to validate end-to-end."
