@@ -620,6 +620,34 @@ export default function Dashboard() {
           </Pressable>
         )}
 
+        {/* ================== DAILY TRADING PLAN (traders) ================== */}
+        {traderMode && (
+          <Pressable
+            onPress={() => {
+              analytics.logEvent("daily_trading_plan_cta_tapped", { trader_mode: true });
+              router.push("/daily-trading-plan" as any);
+            }}
+            testID="daily-trading-plan-button"
+            style={({ pressed }) => [pressed && styles.pressed]}
+          >
+            <LinearGradient
+              colors={["#2BB6A3", "#17907F"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.marketCard}
+            >
+              <View style={styles.marketIcon}>
+                <Target size={28} color="#FFFFFF" strokeWidth={2.2} />
+              </View>
+              <View style={styles.marketContent}>
+                <Text style={styles.marketTitle}>DAILY TRADING PLAN</Text>
+                <Text style={styles.marketSubtitle}>Sessions, time & stop-time · see today&apos;s status</Text>
+              </View>
+              <ChevronRight size={28} color="#FFFFFF" />
+            </LinearGradient>
+          </Pressable>
+        )}
+
         {/* ================== CUSTOM LOCK CTA ================== */}
         <Pressable
           onPress={() => router.push("/lock-setup" as any)}

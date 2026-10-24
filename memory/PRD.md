@@ -1,5 +1,17 @@
 # IronLock — Product Requirements Document
 
+## Personal Trading Limits / Daily Trading Plan (2026-10-24)
+- Request: set limits before the day (max trades/day, max time in trading apps, defined trading hours, personal stop-trading time) with a clear daily status like "2 of 3 sessions used"; enforce from app usage + user input. User choices: count sessions by manual Start/End AND measure real broker-app time automatically on Android; when a limit is reached, offer to lock trading apps for the rest of the day.
+- New screen `app/daily-trading-plan.tsx` + `src/lib/daily-plan.ts` (per-day session state `ironlock.plan.*.<date>`). Config added to smart-trading store: `plannedSessions` (1–10, default 3), `timeBudgetMin` (0/30/60/90/120/180, default 60), `stopTime` ("HH:MM" or null).
+- **Daily status dashboard**: sessions used/planned, trades used/limit, time-in-apps used/budget, trading-hours open/closed, stop-time left/passed — each with a progress bar.
+- **Session control**: Start increments sessions + runs the in-app timer; End stops it.
+- **Time in apps**: on Android with usage access it uses real broker-app foreground time today (`native.getTradingAppUsageMs` + existing `isUsageStatsGranted`/`openUsageAccessSettings`; a "grant usage access" row appears); elsewhere it falls back to the manual session timer (labelled "session timer").
+- **Enforcement**: reaching any limit (trades, sessions, time budget, stop-time) shows a red banner + "LOCK TRADING APPS FOR THE DAY" (routes to `/lock-setup`, preset smart_trading, broker packages/domains, title "DAILY LIMIT LOCK", seconds-to-midnight) and fires a lock-offer prompt. Free users get the lock-setup free-cap notice + GET PREMIUM (long duration).
+- Entry points: Vault trader card `daily-trading-plan-button`, hub link `open-daily-plan`; screen links out to Smart Trading Lock and Market Lock.
+- Verified iteration 34: 5/5 frontend flows passed; post-test fixes (passive offers, minute-wrap hour carry, hours-row color, touch targets) verified. Real broker-app usage is Android-build only.
+
+---
+
 ## Native broker-app Impulse trigger (2026-10-24) — NATIVE BUILD ONLY
 - Request: make the Impulse Break pop up automatically when a sealed broker app is opened on the phone (not just in the Safe Browser).
 - Kotlin (`IronLockAccessibilityService.kt`): `onAccessibilityEvent` restructured — the hard-block path runs only during an active lock (unchanged); a new **impulse gate** runs when NO lock is active. When a foregrounded package is in SharedPreferences `impulse_apps`, it deep-links `ironlock://impulse-break?source=native&open=1&site=<pkg>` with a 90s grace window + 3s debounce to prevent loops. New native-module methods `setImpulseApps(packages)` and `allowImpulseApp(pkg, graceSeconds)` (sets grace + relaunches the broker).

@@ -275,6 +275,12 @@ export default function SmartTradingLock() {
         )}
 
         {/* ===== TRADE LIMIT ===== */}
+        <Pressable onPress={() => router.push("/daily-trading-plan" as any)} style={styles.planLink} testID="open-daily-plan">
+          <Ionicons name="calendar-outline" size={18} color={colors.brand} />
+          <Text style={styles.planLinkText}>Daily Trading Plan — sessions, time & stop-time</Text>
+          <Ionicons name="chevron-forward" size={18} color={colors.brand} />
+        </Pressable>
+
         <Text style={styles.sectionLabel}>DAILY TRADE LIMIT</Text>
         <View style={styles.card}>
           <View style={styles.limitTopRow}>
@@ -580,6 +586,9 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 17, fontWeight: "700", color: colors.textPrimary, letterSpacing: -0.2 },
   body: { paddingHorizontal: space.lg, paddingBottom: space.xxl, paddingTop: space.md },
   intro: { ...typography.body, color: colors.textSecondary, marginBottom: space.lg, lineHeight: 22 },
+
+  planLink: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.brandDim, borderWidth: 1, borderColor: colors.borderActive, borderRadius: radii.md, paddingHorizontal: space.md, paddingVertical: 14, marginBottom: space.lg },
+  planLinkText: { flex: 1, color: colors.brand, fontSize: 14, fontWeight: "800" },
 
   strictBanner: {
     flexDirection: "row",

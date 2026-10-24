@@ -1,0 +1,42 @@
+{
+  "summary": "Frontend-only test of /daily-trading-plan (Personal Trading Limits) at 375x667 in Expo web preview. All 5 requested flows PASS. (1) Today's Status shows status-sessions '0 of 3 used', status-trades '0 of 3', status-time 'Time in apps · session timer 0m of 1h', and status-hours 'Closed'. status-stop is hidden while the switch is off. (2) session-toggle Start changes the count to '1 of 3 used', the button to 'End' and the title to 'Session in progress'. End sets the button back to 'Start' ('Not trading right now') and the count stays at 1. (3) sessions-plus changes the count to 'of 4'. budget-120 shows '0m of 2h', budget-0 hides status-time, and budget-90 shows '1h 30m'. stop-time-switch shows the h/m steppers and the status-stop row ('2:00 PM · 6h 39m left'). The h+/m+/m-/h- steppers update the clock. After a reload, plannedSessions=4, budget 90 (chip highlighted) and stop 14:45 are kept, saved in ironlock.smart_trading.v1 and in the ironlock.plan.*.<Y-M-D> keys. Switching off hides the row and the steppers. (4) Tapping sessions-minus down to 1 disables the minus button (aria-disabled). Start then shows '1 of 1 used' in red plus plan-reached-box ('Planned Sessions Reached.') and plan-lock-day. The banner stays after End. plan-lock-day opens /lock-setup?preset=smart_trading&title=DAILY LIMIT LOCK with seconds until midnight, the broker packages and domains, and the Trading Apps category preselected (checked; the other categories are unchecked). (5) The Vault daily-trading-plan-button (trader intent) opens the plan and back returns to the Vault. link-smart-lock opens /smart-trading-lock, open-daily-plan opens the plan, link-market opens /market-lock, and back works. No page errors, no red screen, no deprecated expo packages, and SafeAreaView comes from react-native-safe-area-context.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Stop-time minute stepper", "issue": "When the minutes wrap, the hour does not change. At 3:00 PM, tapping stop-m-minus gives 3:45 PM instead of 2:45 PM, and at 3:45 PM, stop-m-plus gives 3:00 PM instead of 4:00 PM. Reference: frontend/app/daily-trading-plan.tsx:171", "testID": "stop-m-minus", "priority": "LOW"},
+      {"component": "Session control", "issue": "After the plan is reached you can still start more sessions ('2 of 1 used'). This may be the intended soft enforcement, but nothing in the UI says so.", "testID": "session-toggle", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Lock offer on limit reached", "issue": "offerLock (the Alert) is only called from onStartSession. Reaching the time budget, the trade limit or the stop-trading time only shows the banner, with no popup offer on native. The requirement 'when a limit is reached, offer to lock' is only partly met for those limits. Reference: frontend/app/daily-trading-plan.tsx:136-152", "affected_testIDs": ["plan-reached-box"]},
+      {"flow": "plan-lock-day on free tier", "issue": "The prefilled duration (until midnight, ~16h) is over the free-tier 60-minute cap. /lock-setup shows 'LONGER THAN THE FREE LIMIT', so free users cannot actually seal the day. This is the same issue as iteration_31 for the Smart Lock presets.", "affected_testIDs": ["plan-lock-day"]},
+      {"flow": "lockForDay with no brokers", "issue": "If cfg.apps is empty, the only feedback is an Alert.alert, which does nothing on web, so the tap silently fails there. Reference: frontend/app/daily-trading-plan.tsx:118-121", "affected_testIDs": ["plan-lock-day"]}
+    ],
+    "design_issues": [
+      {"screen": "/daily-trading-plan", "issues": [
+        "The link-smart-lock and link-market rows are 41px tall (under 44px). Use paddingVertical of about 14.",
+        "The Trading hours row turns red (danger) when the market is 'open', which may read as an error. Consider a neutral or green state for being inside your planned hours.",
+        "Going plan → link-smart-lock → open-daily-plan adds a second plan screen to the stack (both stay mounted). Consider router.back() when the previous route is the target, or router.navigate."
+      ]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [".screenshots/plan_init.jpg", ".screenshots/plan_edit.jpg", ".screenshots/plan_reached.jpg", ".screenshots/lock_cat.jpg", ".screenshots/vault.jpg"],
+  "action_items": [
+    "LOW: Carry the hour when the stop-time minute stepper wraps (daily-trading-plan.tsx:171).",
+    "MEDIUM: Call offerLock (with the prompted-key dedupe) when time budget, trade limit or stop-time is reached, not only for sessions.",
+    "MEDIUM: Handle the free-tier cap for the DAILY LIMIT LOCK preset (until midnight > 60 min). Show why sealing is disabled, or offer a capped fallback.",
+    "LOW: Show web-visible feedback for lockForDay when no brokers are selected.",
+    "LOW: Make the link rows at least 44px tall, and avoid duplicate stack entries between the plan and the smart-lock links."
+  ],
+  "critical_code_review_comments": [
+    "If a running session crosses midnight it is lost: activeStart is keyed by date, so the next day starts fresh and yesterday's accumMs is never closed. This is acceptable, but worth noting.",
+    "The time budget only counts whole minutes (Math.floor), so status-time shows 0m for the first minute of a session. This is expected.",
+    "app/(tabs)/index.tsx is 1287 lines and smart-trading-lock.tsx is 719 lines. Both are over 700 lines; consider splitting them."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (frontend only)", "frontend": "100% of requested flows (5/5)"},
+  "seed_data_creation": "None. Fresh browser contexts used localStorage only (ironlock.onboarding.v2 intent=trading for the Vault test).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The plan config is in localStorage 'ironlock.smart_trading.v1' (plannedSessions, timeBudgetMin, stopTime). Per-day state is in 'ironlock.plan.{sessions,activeStart,accumMs}.<Y-M-D>'; the container clock date was 2026-10-24. To show the Vault card, set ironlock.onboarding.v2={intent:'trading',completed:true,dismissedPaywall:true}, ironlock.trial_paywall_acknowledged='1' and ironlock.welcome_seen.v1='1'. When the stack holds two plan screens, use the :visible selector."
+}

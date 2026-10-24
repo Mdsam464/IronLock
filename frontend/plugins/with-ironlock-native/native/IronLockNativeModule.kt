@@ -412,6 +412,38 @@ class IronLockNativeModule(reactContext: ReactApplicationContext) :
         promise.resolve(null)
     }
 
+    // ---- Usage access (Personal Trading Limits: real broker-app time) ----
+    // Permission check + settings deep-link already exist above
+    // (isUsageStatsGranted / openUsageAccessSettings).
+
+    // Total foreground time (ms) today for the given packages.
+    @ReactMethod
+    fun getTradingAppUsageMs(packages: ReadableArray, promise: Promise) {
+        try {
+            val wanted = mutableSetOf<String>()
+            for (i in 0 until packages.size()) wanted.add(packages.getString(i) ?: "")
+            wanted.remove("")
+            val usm = ctx.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val cal = Calendar.getInstance()
+            cal.set(Calendar.HOUR_OF_DAY, 0)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            val start = cal.timeInMillis
+            val end = System.currentTimeMillis()
+            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAY, start, end)
+            var total = 0L
+            if (stats != null) {
+                for (us in stats) {
+                    if (wanted.contains(us.packageName)) total += us.totalTimeInForeground
+                }
+            }
+            promise.resolve(total.toDouble())
+        } catch (_: Throwable) {
+            promise.resolve(0.0)
+        }
+    }
+
     @ReactMethod
     fun getInstalledApps(promise: Promise) {
         val pm = ctx.packageManager

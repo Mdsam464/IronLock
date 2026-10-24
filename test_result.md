@@ -485,3 +485,40 @@ test_plan:
 agent_communication:
   - agent: "main"
     message: "Iteration 33 is a NATIVE Android feature (Kotlin accessibility service + native module). It CANNOT be tested in web preview or Expo Go — do not attempt automated testing of the per-app trigger. JS wiring lints clean and the new hub toggle renders/toggles without crashing (native bridge is a no-op stub in preview). Requires a fresh signed Android build with the Accessibility service enabled to validate end-to-end."
+
+---
+
+## Iteration 34 — Personal Trading Limits / Daily Trading Plan (2026-10-24)
+
+```yaml
+user_problem_statement: "Personal Trading Limits: set limits before the day (max trades/day, max time in trading apps, defined trading hours, personal stop-trading time); show a clear daily status like '2 of 3 planned trading sessions used'. Enforce from app usage + user input initially. User choices: count sessions by manual start/stop AND measure real broker-app time automatically on Android; when a limit is reached, offer to lock trading apps for the rest of the day."
+frontend:
+  - task: "Daily Trading Plan screen (status dashboard, sessions, time budget, stop-time, enforcement)"
+    implemented: true
+    working: "NA"
+    file: "frontend/app/daily-trading-plan.tsx, frontend/src/lib/daily-plan.ts, frontend/src/lib/smart-trading.ts, frontend/app/(tabs)/index.tsx, frontend/app/smart-trading-lock.tsx, frontend/src/lib/native-bridge.ts"
+    stuck_count: 0
+    working: "NA"
+    priority: "high"
+    needs_retesting: true
+    status_history:
+      - agent: "main"
+        working: "NA"
+        comment: "New /daily-trading-plan screen. Config added to smart-trading store: plannedSessions (1-10, default 3), timeBudgetMin (0/30/60/90/120/180, default 60), stopTime ('HH:MM' or null). daily-plan.ts holds per-day session state (ironlock.plan.sessions/activeStart/accumMs.<date>) + helpers. Status dashboard rows (testIDs status-sessions/status-trades/status-time/status-hours/status-stop) with progress bars. Session control: testID session-toggle starts (increments sessions, starts timer) / ends a session. Limits editing: planned sessions stepper (sessions-minus/plus), time-budget chips (budget-0..budget-180), stop-time switch (stop-time-switch) + hour/min steppers (stop-h-minus/plus, stop-m-minus/plus). When any limit is reached (trades>=limit, sessions>=planned, time>=budget, now>=stop-time) a red banner (plan-reached-box) + LOCK TRADING APPS FOR THE DAY (plan-lock-day) routes into /lock-setup preset=smart_trading with broker packages/domains, title DAILY LIMIT LOCK, seconds-to-midnight. Reaching sessions via start-session also shows a lock prompt. Time-in-apps uses real Android broker-app usage (native getTradingAppUsageMs + existing isUsageStatsGranted/openUsageAccessSettings; grant-usage-access row) and falls back to the in-app session timer in preview. Vault trader card daily-trading-plan-button + hub link open-daily-plan. JS lints clean; smoke-tested in preview: dashboard renders, session start increments '1 of 3 used' and shows End, limits render."
+metadata:
+  test_sequence: 34
+test_plan:
+  current_focus:
+    - "Daily Trading Plan screen (status dashboard, sessions, time budget, stop-time, enforcement)"
+  test_all: false
+  test_priority: "high_first"
+agent_communication:
+  - agent: "main"
+    message: "FRONTEND ONLY (no backend change; /lock/start already supports custom packages). Test on web preview at /daily-trading-plan: (1) Today's Status rows render (sessions X of N, trades, time in apps, trading hours, and stop-time row only when enabled). (2) session-toggle: Start increments the sessions status (status-sessions) and switches to 'End'; End stops it. (3) Limits persist across reload: planned-sessions stepper (sessions-minus/sessions-plus), time budget chips (budget-30/budget-60/... and budget-0 = Off hides the time row), stop-time switch (stop-time-switch) reveals steppers (stop-h-plus etc.) and the status-stop row appears. (4) ENFORCEMENT: set planned sessions to 1 (sessions-minus) then Start a session -> a lock prompt appears (Alert is a no-op on web, but the red banner plan-reached-box + plan-lock-day button must show because sessions used >= planned); tapping plan-lock-day navigates to /lock-setup titled 'DAILY LIMIT LOCK' with the trading category preselected. (5) Links: open-daily-plan (from /smart-trading-lock) and the Vault card daily-trading-plan-button reach the screen; link-smart-lock and link-market navigate out. NOTE: real broker-app time measurement + the grant-usage-access row are Android-build-only; in preview the time row shows 'session timer' source — do not try to verify real usage stats."
+
+### Iteration 34 — fixes after testing (2026-10-24, main)
+- MEDIUM: added passive lock offers — crossing the time budget or the stop-trading time now also fires the "Lock for the day" prompt (useEffect on timeExceeded / passedStop, de-duped via ref), not just the banner. (Sessions already prompt on Start; trades prompt where logged in the hub.)
+- LOW: stop-time minute stepper now carries the hour on wrap (3:00 − 15m = 2:45 PM) — verified.
+- LOW: Trading-hours status row no longer shows red while the market is open (informational, ok=true).
+- LOW: plan screen link rows bumped to a 44px touch target.
+- Not changed (by design / consistent with iter 31): free users see the lock-setup free-cap notice + GET PREMIUM for a rest-of-day lock (duration exceeds the 60-min free cap); starting sessions past the plan is allowed but surfaces the reached banner.

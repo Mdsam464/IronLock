@@ -46,6 +46,9 @@ export interface SmartTradingConfig {
   impulseBreathing: boolean; // show the breathing animation
   impulsePrompts: boolean; // show rotating grounding prompts
   impulseGuardApps: boolean; // native: pause when a broker app is opened (no lock)
+  plannedSessions: number; // planned trading sessions per day
+  timeBudgetMin: number; // daily minutes budget in trading apps (0 = off)
+  stopTime: string | null; // "HH:MM" personal stop-trading time (null = off)
 }
 
 export const IMPULSE_DURATIONS = [60, 300, 900] as const;
@@ -61,7 +64,27 @@ export function defaultSmartConfig(): SmartTradingConfig {
     impulseBreathing: true,
     impulsePrompts: true,
     impulseGuardApps: true,
+    plannedSessions: 3,
+    timeBudgetMin: 60,
+    stopTime: null,
   };
+}
+
+export const MIN_SESSIONS = 1;
+export const MAX_SESSIONS = 10;
+export const clampSessions = (n: number) => Math.min(MAX_SESSIONS, Math.max(MIN_SESSIONS, Math.floor(Number(n) || 0)));
+
+// Daily minutes budget steps (0 means "off").
+export const TIME_BUDGET_OPTIONS = [0, 30, 60, 90, 120, 180] as const;
+
+export function normalizeStopTime(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(v.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return `${h.toString().padStart(2, "0")}:${min.toString().padStart(2, "0")}`;
 }
 
 const CONFIG_KEY = "ironlock.smart_trading.v1";
@@ -84,6 +107,11 @@ export async function loadSmartConfig(): Promise<SmartTradingConfig> {
         impulseBreathing: typeof p.impulseBreathing === "boolean" ? p.impulseBreathing : d.impulseBreathing,
         impulsePrompts: typeof p.impulsePrompts === "boolean" ? p.impulsePrompts : d.impulsePrompts,
         impulseGuardApps: typeof p.impulseGuardApps === "boolean" ? p.impulseGuardApps : d.impulseGuardApps,
+        plannedSessions: clampSessions(p.plannedSessions ?? d.plannedSessions),
+        timeBudgetMin: (TIME_BUDGET_OPTIONS as readonly number[]).includes(Number(p.timeBudgetMin))
+          ? Number(p.timeBudgetMin)
+          : d.timeBudgetMin,
+        stopTime: normalizeStopTime(p.stopTime) ?? (p.stopTime === null ? null : d.stopTime),
       };
     }
   } catch {
