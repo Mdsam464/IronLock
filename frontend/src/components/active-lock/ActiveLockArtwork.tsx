@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { activeTimerLabel } from "@/src/lib/lock-clock";
 import type { ActiveSession } from "@/src/hooks/useActiveLock";
+import { ActiveLockRing } from "./ActiveLockRing";
 
 const CATEGORY_NAMES: Record<string, string> = { adult: "Adult content", gambling: "Gambling", social_media: "Social media", trading: "Trading" };
 export const categoryName = (key: string) => CATEGORY_NAMES[key] ?? key.replaceAll("_", " ");
@@ -30,11 +31,12 @@ export function ActiveLockArtwork(props: Props) {
 
   return <View testID="active-lock-artwork" onLayout={event => setWidth(event.nativeEvent.layout.width)} style={[styles.canvas, { height: 1675 * scale }]}>
     <Image testID="active-lock-reference-image" accessible={false} accessibilityElementsHidden importantForAccessibility="no" source={require("@/src/assets/active-lock-reference.png")} resizeMode="contain" style={styles.image} />
+    <ActiveLockRing key={session.session_id} remaining={remaining} duration={session.duration_seconds} />
     <Text testID="active-lock-brand" style={styles.semantic}>IronLock — Active</Text>
     <Text testID="active-lock-label" style={styles.semantic}>Time remaining: hours, minutes, seconds</Text>
     <Text testID="active-lock-timer" accessibilityLabel={`Time remaining ${timer}`} style={[styles.timer, box(238, 400, 380, 86), { fontSize: 80 * scale * Math.min(1, 8 / timer.length), lineHeight: 88 * scale }]}>{timer}</Text>
     <Text testID="active-lock-progress-label" style={[styles.progressLabel, box(280, 812, 377, 35), { fontSize: 22 * scale, lineHeight: 32 * scale }]} numberOfLines={1}>{progressText}</Text>
-    <View testID="active-lock-progress" accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.floor(progress) }} style={[styles.track, box(133, 860, 587, 15), { borderRadius: 9 * scale }]}>
+    <View testID="active-lock-progress" accessible accessibilityRole="progressbar" accessibilityLabel="Lock completion" accessibilityValue={{ min: 0, max: 100, now: Math.floor(progress), text: `${Math.floor(progress)}% complete` }} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(progress)} aria-valuetext={`${Math.floor(progress)}% complete`} style={[styles.track, box(133, 860, 587, 15), { borderRadius: 9 * scale }]}>
       <View style={[styles.fill, { width: `${progress}%` }]} />
     </View>
     <Text testID="active-lock-quote" accessibilityLabel={quote} numberOfLines={2} style={[styles.quote, box(150, 958, 460, 90), { fontSize: 31 * scale, lineHeight: 43 * scale }]}>{quote}</Text>

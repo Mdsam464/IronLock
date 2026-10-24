@@ -302,6 +302,7 @@ export default function SettingsScreen() {
   // --- Push notification state ---
   const [pushPerm, setPushPerm] = useState<PermissionState>("undetermined");
   const [pushSettings, setPushSettings] = useState<PushSettings | null>(null);
+  const [pushSettingsError, setPushSettingsError] = useState("");
   const [diag, setDiag] = useState<PushDiagnostics | null>(null);
   const [diagBusy, setDiagBusy] = useState(false);
   const [showAdPrivacy, setShowAdPrivacy] = useState(false);
@@ -366,9 +367,13 @@ export default function SettingsScreen() {
     try { setPushPerm(await getPermissionState()); } catch {}
     try {
       const did = await getOrCreateDeviceId();
+      // A direct Settings link can bypass index's device initialization.
+      // This only creates the backend record; it never requests OS permissions.
+      await api.registerDevice(did);
       const r = await api.pushSettingsGet(did);
       setPushSettings(r.push_settings);
-    } catch { /* no server settings yet */ }
+      setPushSettingsError("");
+    } catch { setPushSettingsError("Could not load notification preferences. Please retry."); }
   }, []);
   useEffect(() => { refreshPushState(); }, [refreshPushState]);
   const updatePush = useCallback(async (patch: Partial<PushSettings>, enabling: boolean) => {
@@ -379,6 +384,7 @@ export default function SettingsScreen() {
         await refreshPushState();
       }
       const did = await getOrCreateDeviceId();
+      await api.registerDevice(did);
       await api.pushSettingsUpdate(did, patch);
     } catch { refreshPushState(); }
   }, [pushPerm, refreshPushState]);
@@ -664,6 +670,10 @@ export default function SettingsScreen() {
 
         {/* NOTIFICATIONS */}
         <SectionTitle>NOTIFICATIONS</SectionTitle>
+        {!!pushSettingsError && <View style={styles.notificationError}>
+          <Text testID="settings-notification-error" accessibilityRole="alert" style={styles.notificationErrorText}>{pushSettingsError}</Text>
+          <Pressable testID="settings-notification-retry" accessibilityRole="button" onPress={() => void refreshPushState()} style={styles.notificationRetry}><Text style={styles.notificationRetryText}>Retry</Text></Pressable>
+        </View>}
         <View style={styles.card}>
           <ToggleRow
             icon={<NotifBell />}
@@ -931,6 +941,10 @@ const styles = StyleSheet.create({
   deviceId: { fontSize: 10.5, color: COLORS.blue, marginTop: 5 },
   copyButton: { padding: 6 },
   toggleRow: { flexDirection: "row", alignItems: "center", minHeight: 63, paddingVertical: 10, paddingHorizontal: 12, gap: 10 },
+  notificationError: { backgroundColor: COLORS.redLight, borderRadius: 12, padding: 12, marginBottom: 10 },
+  notificationErrorText: { color: COLORS.red, fontSize: 13, lineHeight: 18 },
+  notificationRetry: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+  notificationRetryText: { color: COLORS.blue, fontSize: 14, fontWeight: "600" },
   toggleIcon: { width: 28, alignItems: "center", justifyContent: "center" },
   glassTrack: { width: 52, height: 30, borderRadius: 15, borderWidth: 1, justifyContent: "center", overflow: "hidden" },
   glassSheen: { position: "absolute", top: 0, left: 0, right: 0, height: 16 },
