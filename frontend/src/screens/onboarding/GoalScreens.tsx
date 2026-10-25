@@ -12,7 +12,7 @@ export type SetupProps = { setup: Setup; update: (patch: Partial<Setup>) => void
 
 export function PrimaryGoal({ setup, update }: SetupProps) {
   return <><Heading testID="primary-goal" title={"What do you want\nto control?"} subtitle={"Choose your primary goal.\nWe’ll personalize IronLock around your needs."} />
-    <View style={styles.grid}>{GOALS.map(({ id, icon: Icon, desc }) => <Pressable key={id} testID={`primary-goal-${id}`} accessibilityRole="radio" accessibilityState={{ selected: setup.primaryGoal === id }}
+    <View style={styles.grid}>{GOALS.map(({ id, icon: Icon, desc }) => <Pressable key={id} testID={`primary-goal-${id}`} accessibilityRole="radio" aria-checked={setup.primaryGoal === id} accessibilityState={{ checked: setup.primaryGoal === id }}
       onPress={() => update({ primaryGoal: id, additionalGoals: setup.additionalGoals.filter(g => g !== id) })} style={({ pressed }) => [styles.goal, setup.primaryGoal === id && styles.active, pressed && s.pressed]}>
       <Icon size={31} color={id === "adult" ? C.red : C.blue} strokeWidth={2.2} />
       {setup.primaryGoal === id && <View style={styles.check}><CheckBox checked round /></View>}
@@ -23,7 +23,7 @@ export function AdditionalGoals({ setup, update }: SetupProps) {
   return <><Heading testID="additional-goals" title={"You can add more\ngoals anytime"} subtitle={"Select additional goals (optional).\nYou can enable or disable them later in Settings."} />
     <Surface>{GOALS.filter(g => g.id !== setup.primaryGoal).map(({ id, icon: Icon }) => {
       const checked = setup.additionalGoals.includes(id);
-      return <Pressable key={id} testID={`additional-goal-${id}`} accessibilityRole="checkbox" accessibilityState={{ checked }} style={({ pressed }) => [styles.additional, pressed && s.pressed]}
+      return <Pressable key={id} testID={`additional-goal-${id}`} accessibilityRole="checkbox" aria-checked={checked} accessibilityState={{ checked }} style={({ pressed }) => [styles.additional, pressed && s.pressed]}
         onPress={() => update({ additionalGoals: checked ? setup.additionalGoals.filter(g => g !== id) : [...setup.additionalGoals, id] })}>
         <Icon color={id === "adult" ? C.red : C.blue} size={28} /><Text style={[s.rowTitle, s.flex]}>{GOAL_LABELS[id]}</Text><CheckBox checked={checked} />
       </Pressable>;

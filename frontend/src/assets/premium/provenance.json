@@ -2,6 +2,8 @@
   "source": "https://customer-assets-m6fa6gv7.emergentagent.net/job_focus-vault-15/artifacts/161b8bc1c7e40a22_IronLock%20Premium%20Onboarding%20Screens%20%281%29.png",
   "preparation": "scripts/prepare_premium_art.py",
   "note": "Original art retained. Only screenshot chrome and live/legal copy fields changed. Downloaded archive bytes verified equal to bundled PNGs.",
+  "runtime": "Full-screen reference PNGs below are no longer rendered. Text, controls, cards, notification-phone art and confetti render natively or as vectors at device density.",
+  "hero_illustration": {"file":"premium-hero-hd.png","dimensions":[1140,772],"crop":[13,78,298,271],"preparation":"scripts/prepare_premium_illustration.py","method":"4x Lanczos and conservative sharpening, not recovered detail or generated replacement artwork","storage_path":"ironlock/uploads/design-assets/0b1d91df-a46d-451e-a5f5-b61f3044c39d.png","sha256":"a0540378f8883c23dde71a67312972fb48a36af3af65c61694664971f691ee4c"},
   "panels": [
     {"panel":1,"storage_path":"ironlock/uploads/design-assets/99e7a00d-2c72-477a-9532-55e823e920bc.png","sha256":"aeb87509aed4f893938cd3383c9dcf92243dd44bc149c19dddd8442b82a8d1c3"},
     {"panel":2,"storage_path":"ironlock/uploads/design-assets/f8c15ac3-88dc-4958-a315-bc22c4961dad.png","sha256":"ac91963b6a02e147a59737eacfb5bb7c5e7fda84603f806b7e3ca174fccd797a"},

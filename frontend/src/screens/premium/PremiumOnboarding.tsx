@@ -26,8 +26,8 @@ export default function PremiumOnboarding({ setup, onBack, onDone }: { setup: Se
     <StatusBar style={m.page === 1 ? "light" : "dark"} />
     <View style={s.top}>{m.page === 1 && <Pressable testID="premium-back-to-review" accessibilityRole="button" accessibilityLabel="Back to Review your setup" disabled={m.busy} onPress={onBack} style={s.back}><Ionicons name="arrow-back" size={19} color={C.white} /></Pressable>}<Text testID="premium-onboarding-stage" style={[s.stage, m.page === 1 && s.light]}>07 · PREMIUM</Text><Text testID="premium-onboarding-page" style={[s.stage, m.page === 1 && s.light]}>{m.page} / 10</Text></View>
     {!m.ready ? <ActivityIndicator testID="premium-loading" color={C.blue} style={s.loading} /> : <ScrollView key={m.page} testID="premium-scroll" contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
-      <PremiumArtwork key={m.page} page={m.page} busy={m.busy} back={back} skip={m.skip} next={next} ctaLabel={label} replaceCta={m.page === 6 || m.page === 7 || m.page === 9}>
-        {art => <PremiumLiveFields art={art} model={m} faq={setFaq} />}
+      <PremiumArtwork key={m.page} page={m.page} busy={m.busy} back={back} skip={m.skip} next={next} ctaLabel={label}>
+        <PremiumLiveFields model={m} faq={setFaq} />
       </PremiumArtwork>
       {[4, 6, 9, 10].includes(m.page) && <View style={s.terms} testID="premium-billing-summary">
         <Text testID="premium-trial-end-date" style={s.termTitle}>{active && m.status?.is_trial ? `Trial ends ${formatTrialDate(m.status.trial_ends_at)}` : active ? "Your existing Premium access is unchanged" : `If started now, trial ends ${formatTrialDate(m.estimatedEnd)}`}</Text>

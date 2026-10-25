@@ -101,6 +101,14 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 
+## Current correction — Premium clarity, native-density rendering
+- User requests higher-quality/non-hazy paywall screens. Root cause: ~300px full-screen screenshot panels including all static type were being enlarged at phone density.
+- All ten runtime panel layouts are now native text/surfaces/vector icons (native notification-phone illustration and SVG confetti), preserving source-inspired composition and established flow. Only the original hero illustration remains raster: isolated, resampled/sharpened to1140×772, no invented detail. Original ten PNG references retained but not used by runtime.
+- Main smoke: Review->Premium1..7, hero, benefits, plan selection at390 and comparison320 PASS. Zero bitmap images on plan page6. JS/Python lint clean; no new TS errors (36 pre-existing elsewhere).
+- Verified iteration35: all ten native panels, real server-backed success fixture (cleaned), 320/390 layouts with no overflow, native controls, skip/back/persistence, FAQs, retry on hero failure, and 16/16 backend regressions PASS. No backend/auth/purchase/trial/rule behavior changed.
+- Main follow-up: six JSX lint errors fixed; yarn lint exits0/no errors (15 existing warnings), no new TS diagnostics. Explicit ARIA states for goal checkboxes/radios and plan tabs/cards verified by live browser toggle assertions. Emulated devicePixelRatio=3 verified; screenshot output remains downsampled390×844, not physical high-density capture. Hero archive checksum matches bundled1140×772 image. `/app/test_reports/iteration_35_followup.json` closes reported defects.
+
+
 ## Current — Step 07 exact-art Premium onboarding (2026-10-25)
 ### Verified follow-up
 - Report `/app/test_reports/iteration_34.json` (agent reused filename): trial API 8/8 and setup regression 8/8 PASS. 390/320 layouts, Review->Premium1..9->Commitment, plans, persistence, FAQs, legal links, native-unavailable guard, edit-only regression passed.

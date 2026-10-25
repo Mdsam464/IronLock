@@ -12,6 +12,7 @@ import { syncTrialReminders } from "@/src/lib/trial-reminders";
 
 export type PremiumStatus = Awaited<ReturnType<typeof api.premiumStatus>>;
 export type Plan = { tier: "annual" | "monthly"; price: string; amount: number; period: string; live: boolean };
+export type PremiumOnboardingModel = ReturnType<typeof usePremiumOnboarding>;
 export function formatTrialDate(value?: string | null) {
   const date = new Date(value || "");
   return Number.isFinite(date.getTime()) ? date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "Confirming date…";

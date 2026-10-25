@@ -1,0 +1,20 @@
+{
+  "scope": "Premium blurry screenshot rendering correction follow-up",
+  "verified": {
+    "project_lint_exit_code": 0,
+    "lint_errors": 0,
+    "existing_lint_warnings": 15,
+    "new_typescript_errors": 0,
+    "primary_goal_aria_checked": true,
+    "additional_goal_aria_toggle": true,
+    "plan_tab_aria_selected_toggle": true,
+    "plan_card_aria_checked_toggle": true,
+    "browser_emulated_device_pixel_ratio": 3,
+    "benefits_panel_bitmap_count": 0,
+    "hero_bundled_archive_sha256_match": true
+  },
+  "resolved_reported_issues": ["Six react/no-unescaped-entities errors", "Goal and Premium choice accessibility state exposure"],
+  "remaining_limitations": ["Screenshot output is downsampled to CSS viewport390x844 even with browser DPR3", "Physical Android visual/purchase/notification delivery checks are not performed in browser"],
+  "core_behavior_changes": "None. Trial, subscription, reminder, activation and onboarding order unchanged.",
+  "backend_regression_tests": "16/16 passed by testing agent; backend unchanged"
+}

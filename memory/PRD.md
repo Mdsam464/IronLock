@@ -1,5 +1,17 @@
 # IronLock — Product Requirements Document
 
+## Premium visual clarity correction (2026-10-25)
+- User: “The new paywall you added has low resolution screens and are looking hazy please increase the quality of those screens/images.”
+- Root cause: the original ten-panel 1536×1024 contact sheet contains individual panels only 281–302 pixels wide. Rendering each entire panel as an image enlarged both text and controls beyond their actual resolution. PNG quality flags or larger copies cannot recover the missing original detail.
+- Replaced the runtime screenshot renderer across **all ten** panels with native React Native text, cards, buttons, tables and scalable vector icons. Same screen order, blue/light-dark visual treatment, source-inspired composition and existing copy/billing/navigation logic. Notification phone is now sharp native surfaces/text; success confetti is scalable SVG. This supersedes the raster rendering described in the previous section; original full-panel images/provenance remain preserved as reference only.
+- The original first-screen lock/app illustration is retained, isolated from screenshot text and conservatively resampled/sharpened to 1140×772. This is **not** a claim of recovered original detail or a newly generated illustration. Script: `scripts/prepare_premium_illustration.py`; bundled `premium-hero-hd.png` archived/byte-verified using existing managed storage.
+- Updated components: `PremiumArtwork.tsx` (now native shell/CTA), `PremiumLiveFields.tsx` (native pages), plus `premium-ui.tsx`, `PremiumEducation.tsx`, `PremiumPlans.tsx`, `PremiumIllustrations.tsx`. Controller only gains a shared TypeScript type; no backend, trial duration, price, purchase, reminder or auth behavior changes.
+- Verified report `/app/test_reports/iteration_35.json`: all ten panels, 390×844 and 320×740, Review→Premium→Commitment, prices/selections/persistence, FAQs/legal links, no horizontal overflow, image-failure Retry, native-unavailable trial guard, and real API-backed success fixture with cleanup. 16/16 backend regression tests passed.
+- Follow-up `/app/test_reports/iteration_35_followup.json`: corrected all six JSX apostrophe lint errors; `yarn lint` exits0 (15 existing warnings, no errors), no new TypeScript diagnostics. Added and self-verified explicit selected/checked semantics for Premium tabs/radio cards and original onboarding goal controls, without changing selections/defaults. CDP browser emulation confirmed `devicePixelRatio=3`; screenshot tool still outputs downsampled390×844, so this is not a physical-device screenshot claim. Native content/image-free plan and benefit pages verified. Hero PNG SHA-256 matches managed archive.
+- P0: none remaining in tested clarity/flow scope. P1: optional physical Android visual check; native store purchases and OS notification delivery retain their previously documented device-only verification requirement. No backend or integrations changed for this quality correction.
+
+---
+
 ## Step 07 — Exact-art Premium onboarding (2026-10-25)
 
 ### Request

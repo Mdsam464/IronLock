@@ -1,0 +1,62 @@
+{
+  "summary": "Executed backend regression (16 tests) and full mobile-web onboarding->premium flow validation at 390x844 and 320x740, including hero-failure retry and real API-backed panel10 trial fixture with cleanup.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Premium accessibility state metadata",
+        "issue": "Selected/checked state was not exposed as web ARIA attributes for some controls during testing (e.g., additional-goal-study/productivity, premium-tab-monthly). This weakens accessibility/state verifiability in web preview.",
+        "testID": "additional-goal-study, additional-goal-productivity, premium-tab-monthly",
+        "priority": "medium"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Premium CTA on page 9 in ordinary web session",
+        "issue": "Correctly blocked trial start in preview with explicit native-only message (expected behavior, not a defect).",
+        "affected_testIDs": [
+          "premium-next",
+          "premium-error"
+        ]
+      }
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_trial_onboarding_offer.py",
+    "/app/backend/tests/test_onboarding_setup_api.py",
+    "/app/test_reports/pytest/iteration35_premium_regression.xml",
+    "/app/test_reports/artifacts_iter35/premium_hero_error_390.jpg",
+    "/app/test_reports/artifacts_iter35/premium_hero_loaded_390.jpg",
+    "/app/test_reports/artifacts_iter35/premium_page9_390.jpg",
+    "/app/test_reports/artifacts_iter35/premium_page10_390.jpg",
+    "/app/test_reports/artifacts_iter35/premium_page9_320.jpg",
+    "/app/test_reports/artifacts_iter35/premium_390_dpr_check.jpg"
+  ],
+  "action_items": [
+    "Fix lint errors introduced in premium files (react/no-unescaped-entities) to restore lint-green state.",
+    "If strict ARIA verification is required on web, ensure accessibilityState maps consistently to aria-selected/aria-checked for tested controls.",
+    "Run a physical high-density device capture for DPR=3 typography confirmation; this browser automation environment reported devicePixelRatio=1."
+  ],
+  "critical_code_review_comments": [
+    "Frontend lint currently fails with 6 errors in premium files (unescaped apostrophes), indicating a regression in CI quality gates.",
+    "Premium flow implementation correctly avoids fake trial success in preview and requires native Android for direct activation path.",
+    "Panels 2-9 rendered with native components and no in-panel <img> tags detected; panel1 intentionally retains hero bitmap with retry handling."
+  ],
+  "updated_files": [
+    "/app/test_reports/iteration_35.json"
+  ],
+  "success_rate": {
+    "backend": "100%",
+    "frontend": "92%"
+  },
+  "seed_data_creation": "Created isolated web trial fixture via /api/trial/start using current device token and unique install_fingerprint; fixture deleted via /api/account/delete (deleted devices=1, premium_users=1, focus_stats=1, blocklist=1).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Core requested premium flow passed at 390 and 320, including Review->Premium1..9->Commitment and API-backed panel10 rendering. Hero abort/retry behavior passed. DPR3 could not be emulated in this automation context (window.devicePixelRatio=1), so high-density sharpness still needs physical/native or custom browser-context retest.",
+  "rca_of_issue": "Lint regression root cause: user-facing apostrophes in JSX text nodes violate react/no-unescaped-entities in multiple premium components. Repro: run `yarn lint` in /app/frontend; errors appear in PremiumEducation.tsx, PremiumIllustrations.tsx, PremiumLiveFields.tsx. Mitigation: escape apostrophes or adjust text literals to satisfy eslint rule."
+}
