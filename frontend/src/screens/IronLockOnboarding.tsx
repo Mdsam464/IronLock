@@ -15,6 +15,7 @@ import { PrimaryGoal, AdditionalGoals } from "./onboarding/GoalScreens";
 import { FocusRulesScreen, RulesEditor, TradingRules, type Editor } from "./onboarding/RuleScreens";
 import { CommitmentScreen, FirstLockScreen, PERMISSIONS, ProtectionScreen, ReviewScreen } from "./onboarding/ProtectionScreens";
 import { CompleteScreen, WelcomeScreen } from "./onboarding/WelcomeComplete";
+import PremiumOnboarding from "./premium/PremiumOnboarding";
 
 export default function IronLockOnboarding({ onComplete, onSignIn, onPremium, editOnly = false }: {
   onComplete: (setup: Setup) => Promise<void>; onSignIn: () => void; onPremium: () => void; editOnly?: boolean;
@@ -48,7 +49,7 @@ export default function IronLockOnboarding({ onComplete, onSignIn, onPremium, ed
       }
       if (!alive) return;
       if (initial) { setSetup(initial); setFocus(selectedGoals(initial).find((g): g is FocusGoal => g !== "trading") ?? "study"); }
-      const resume = Math.max(1, Math.min(10, ob.draftStep ?? 1));
+      const resume = Math.max(1, Math.min(11, ob.draftStep ?? 1));
       setStep(editOnly ? 7 : resume);
       setSaved(!!ob.setup);
       setReady(true);
@@ -84,10 +85,10 @@ export default function IronLockOnboarding({ onComplete, onSignIn, onPremium, ed
     if (busyRef.current || lockActivated || step === 1) return;
     setError("");
     if (returnTo) { setStep(returnTo); setReturnTo(null); return; }
-    setStep(current => current === 6 && !selectedGoals(setup).some(g => g !== "trading") ? 4 : current === 5 && !selectedGoals(setup).includes("trading") ? 3 : Math.max(1, current - 1));
+    setStep(current => current === 8 ? 11 : current === 11 ? 7 : current === 6 && !selectedGoals(setup).some(g => g !== "trading") ? 4 : current === 5 && !selectedGoals(setup).includes("trading") ? 3 : Math.max(1, current - 1));
   }, [lockActivated, step, returnTo, setup]);
   useFocusEffect(useCallback(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => { if (step > 1 && !editOnly) { back(); return true; } return false; });
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => { if (step === 11) return false; if (step > 1 && !editOnly) { back(); return true; } return false; });
     return () => sub.remove();
   }, [step, editOnly, back]));
 
@@ -97,6 +98,7 @@ export default function IronLockOnboarding({ onComplete, onSignIn, onPremium, ed
     if (step === 7) {
       await saveAndApplySetup(setup); setSaved(true);
       if (editOnly) { await onComplete(setup); return; }
+      go(11); return;
     }
     if (step === 8 && !accepted) return;
     let nextStep = step + 1;
@@ -126,6 +128,7 @@ export default function IronLockOnboarding({ onComplete, onSignIn, onPremium, ed
   };
 
   if (!ready) return <SafeAreaView style={styles.safe}><ActivityIndicator testID="onboarding-loading" color={C.blue} style={styles.loading} /></SafeAreaView>;
+  if (step === 11 && !editOnly) return <PremiumOnboarding setup={setup} onBack={() => go(7)} onDone={() => go(8)} />;
   const ruleProps = { setup, update, edit: setEditor };
   const currentPermission = PERMISSIONS.find(p => p.key === permission);
   const content = step === 1 ? <WelcomeScreen next={next} signIn={() => void run(async () => { await saveOnboarding({ setupDraft: setup, draftStep: 2 }); onSignIn(); })} />
@@ -142,7 +145,7 @@ export default function IronLockOnboarding({ onComplete, onSignIn, onPremium, ed
   const primaryAction = step === 10 ? finish : step === 9 ? () => { if (!accepted) { go(8); setError("Please accept the commitment before activating a lock."); } else setConfirmLock(true); } : step === 6 && !requiredProtectionReady(permissions) ? requestNextPermission : next;
   return <SafeAreaView testID="ironlock-onboarding" style={[styles.safe, step === 1 && styles.dark]} edges={["top", "bottom"]}>
     <StatusBar style={step === 1 ? "light" : "dark"} />
-    {step !== 1 && <ProgressHeader step={step} back={lockActivated ? undefined : back} disabled={busy} skip={step === 10 || editOnly ? undefined : step >= 8 ? later : next} />}
+    {step !== 1 && <ProgressHeader step={step === 5 ? 4 : step === 6 ? 5 : step === 7 ? 6 : step} back={lockActivated ? undefined : back} disabled={busy} skip={step === 10 || editOnly ? undefined : step >= 8 ? later : next} />}
     <ScrollView key={step} testID={`onboarding-step-${step}`} contentContainerStyle={step === 1 ? styles.welcomeContent : styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
       <Animated.View testID={transitionReady ? "onboarding-content-ready" : "onboarding-content-entering"} style={[styles.animated, { opacity: entrance, transform: [{ translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}>{content}</Animated.View>
     </ScrollView>

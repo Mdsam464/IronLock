@@ -1,7 +1,7 @@
 import { api, type LockStatus } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
-import { saveOnboarding } from "@/src/lib/onboarding-store";
+import { loadOnboarding, saveOnboarding } from "@/src/lib/onboarding-store";
 import { saveCustomHours, saveRegion } from "@/src/lib/market-hours";
 import { selectedGoals, setupIntent, TRADING_APPS, type Setup, type Goal } from "@/src/lib/setup-model";
 import { readProtectionPermissions, requiredProtectionReady } from "@/src/lib/setup-permissions";
@@ -60,6 +60,9 @@ export async function saveAndApplySetup(setup: Setup) {
 
 export async function grantExistingTrial(setup: Setup) {
   if (!NATIVE_AVAILABLE) return;
+  // New onboarding explicitly offers the trial before commitment. Never grant
+  // a different trial automatically after the user chose to continue free.
+  if ((await loadOnboarding()).premiumChoice) return;
   const id = await getOrCreateDeviceId();
   const fingerprint = await native.getInstallFingerprint();
   if (fingerprint) await api.trialStart(id, setupIntent(setup), fingerprint);

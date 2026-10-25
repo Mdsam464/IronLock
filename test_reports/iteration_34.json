@@ -1,0 +1,67 @@
+{
+  "summary": "Executed backend + frontend regression for Step-07 Premium onboarding insertion, trial offer/start contract, and settings edit-only flow using isolated test fixtures.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Onboarding additional goals defaults",
+        "issue": "Fresh flow showed default additional goals as 'Study focus, Productivity' on Review. Request expected default trading+study only.",
+        "testID": "review-additional-value",
+        "priority": "MEDIUM"
+      },
+      {
+        "component": "Commitment checkbox web accessibility state",
+        "issue": "Could not read checked state via aria-checked on web for commitment checkbox, so unchecked-after-reload assertion is not machine-verifiable with current test hook.",
+        "testID": "onboarding-commitment-checkbox",
+        "priority": "MEDIUM"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Premium artwork asset loading",
+        "issue": "Console captured intermittent 502 for premium-06 asset and Metro disconnect warning during run; UI recovered but indicates flaky preview asset serving.",
+        "affected_testIDs": [
+          "premium-art-ready",
+          "premium-artwork-6"
+        ]
+      }
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_trial_onboarding_offer.py",
+    "/app/backend/tests/test_onboarding_setup_api.py",
+    "/app/test_reports/pytest/iteration34_trial_offer.xml",
+    "/app/test_reports/pytest/iteration34_onboarding_setup_regression.xml",
+    "/app/test_reports/artifacts/iter34_premium_onboarding_390/",
+    "/app/test_reports/artifacts/iter34_premium_onboarding_320/",
+    "/app/test_reports/artifacts/iter34_regression_settings/"
+  ],
+  "action_items": [
+    "Align default onboarding additional goals with requested trading+study-only default (if product requirement still strict).",
+    "Add explicit web-testable state hook for commitment checkbox persistence (e.g., deterministic testID/state label) to validate unchecked-after-reload reliably.",
+    "Investigate intermittent preview asset 502/Metro disconnect for premium panel image delivery stability.",
+    "Retest entitlement-success panel10 path using isolated API-backed active trial/paid fixture tied to browser session device_id."
+  ],
+  "critical_code_review_comments": [
+    "backend/server.py is very large (>5000 lines) and should be modularized into routers/services for maintainability and safer regression scope.",
+    "Frontend premium flow testability is partially limited by missing deterministic observable state for commitment checkbox in web automation."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_trial_onboarding_offer.py",
+    "/app/test_reports/iteration_34.json"
+  ],
+  "success_rate": {
+    "backend": "100%",
+    "frontend": "85%"
+  },
+  "seed_data_creation": "Created isolated premium-onboarding-test device IDs/fingerprints and one isolated paid premium_users fixture row; cleanup handled in pytest teardown.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend trial offer/start contract is stable in this environment. Frontend verified: Review -> Premium placement, premium page persistence (6 and 9), plan tab price switching ($9.99/year and $1.99/month), FAQ interactions, legal links, paywall detour open+back, page9 Android-required error gate, and continue-free to commitment. Not fully verified: entitlement-driven panel10 success path in browser session and physical OS reminder delivery.",
+  "rca_of_issue": "Intermittent premium asset 502 appears environment/preview delivery related (console shows premium-06 image fetch 502 + Metro disconnect warning). Since subsequent loads succeeded and screenshots rendered, impact is flaky reliability rather than deterministic code path failure."
+}

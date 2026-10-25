@@ -46,7 +46,7 @@ export function CommitmentScreen({ accepted, setAccepted }: { accepted: boolean;
       <Surface><RuleRow testID="commitment-control" icon={ShieldCheck} title="You choose before you commit" subtitle="Review your scope and duration carefully. A Nuclear Lock cannot be paused or shortened once activated, including during a planned break." /></Surface>
       <Surface><RuleRow testID="commitment-wellbeing" icon={Heart} title="This supports your well-being" subtitle="Use IronLock responsibly. It supports better habits, not professional financial, medical or mental-health advice." /></Surface>
     </View>
-    <Pressable testID="onboarding-commitment-checkbox" accessibilityRole="checkbox" accessibilityState={{ checked: accepted }} onPress={() => setAccepted(!accepted)} style={styles.agreement}><CheckBox checked={accepted} /><Text style={[s.rowSubtitle, s.flex]}>I understand and agree to use IronLock responsibly.</Text></Pressable>
+    <Pressable testID="onboarding-commitment-checkbox" accessibilityRole="checkbox" aria-checked={accepted} accessibilityState={{ checked: accepted }} accessibilityValue={{ text: accepted ? "Accepted" : "Not accepted" }} onPress={() => setAccepted(!accepted)} style={styles.agreement}><CheckBox checked={accepted} /><Text testID="onboarding-commitment-label" style={[s.rowSubtitle, s.flex]}>I understand and agree to use IronLock responsibly.</Text></Pressable>
   </>;
 }
 

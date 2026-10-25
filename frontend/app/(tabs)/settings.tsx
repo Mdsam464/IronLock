@@ -386,6 +386,10 @@ export default function SettingsScreen() {
       const did = await getOrCreateDeviceId();
       await api.registerDevice(did);
       await api.pushSettingsUpdate(did, patch);
+      if (patch.trial_reminders !== undefined) {
+        const { syncTrialReminders } = await import("@/src/lib/trial-reminders");
+        await syncTrialReminders();
+      }
     } catch { refreshPushState(); }
   }, [pushPerm, refreshPushState]);
   const [busy, setBusy] = useState(false);

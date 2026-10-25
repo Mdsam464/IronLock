@@ -28,6 +28,9 @@ export interface OnboardingState {
   setup?: Setup;
   setupDraft?: Setup;
   draftStep?: number;
+  premiumPage?: number;
+  premiumPlan?: "annual" | "monthly";
+  premiumChoice?: "free" | "trial" | "paid";
   firstLockSessionId?: string;
   focusSession?: { goal: "study" | "productivity" | "adult"; endsAt: number; breakMinutes: number };
   /**

@@ -15,7 +15,7 @@ import random
 import uuid
 from pathlib import Path
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any, Set
+from typing import List, Optional, Dict, Any, Set, Literal
 from datetime import datetime, timezone, timedelta
 import json as _json_module
 
@@ -4255,6 +4255,7 @@ async def premium_status(
     if (
         doc.get("tier") == "trial"
         and isinstance(trial_started, datetime)
+        and not doc.get("fixed_trial_days")
     ):
         ts = trial_started if trial_started.tzinfo else trial_started.replace(tzinfo=timezone.utc)
         target_end = ts + timedelta(days=TRIAL_DURATION_DAYS)
@@ -4340,6 +4341,15 @@ class TrialStart(BaseModel):
     # the same signed APK — used to detect the "uninstall to reset trial"
     # loophole. Null on Expo Go / web preview / non-Android platforms.
     install_fingerprint: Optional[str] = None
+    offer: Optional[Literal["onboarding_7d"]] = None
+
+
+@api_router.get("/trial/offer")
+async def onboarding_trial_offer():
+    """Informational only: dates are estimates until /trial/start confirms."""
+    now = utcnow()
+    return {"offer": "onboarding_7d", "days": 7, "auto_renews": False,
+            "server_time": iso(now), "estimated_end": iso(now + timedelta(days=7))}
 
 
 @api_router.post("/trial/start")
@@ -4414,7 +4424,7 @@ async def trial_start(
             # it, and that's fine (they can't collide).
             {"install_fingerprint": fp},
             {"_id": 0, "tier": 1, "status": 1, "trial_started_at": 1,
-             "current_period_end": 1, "device_id": 1},
+             "current_period_end": 1, "device_id": 1, "fixed_trial_days": 1},
         )
         if prior:
             # Mirror the prior entitlement onto THIS device_id so the
@@ -4435,6 +4445,7 @@ async def trial_start(
                 "current_period_end": prior.get("current_period_end"),
                 "verified": False,
                 "trial_started_at": prior.get("trial_started_at"),
+                "fixed_trial_days": prior.get("fixed_trial_days"),
                 "trial_intent": payload.intent,
                 "install_fingerprint": fp,
                 # Anti-abuse audit trail — how many times has this
@@ -4459,7 +4470,8 @@ async def trial_start(
             }
 
     # ---- 3. Fresh trial ---------------------------------------------
-    trial_end = now + timedelta(days=TRIAL_DURATION_DAYS)
+    trial_days = 7 if payload.offer == "onboarding_7d" else TRIAL_DURATION_DAYS
+    trial_end = now + timedelta(days=trial_days)
     doc = {
         "id": str(uuid.uuid4()),
         "device_id": payload.device_id,
@@ -4477,6 +4489,7 @@ async def trial_start(
         "verified": False,
         "trial_started_at": now,
         "trial_intent": payload.intent,
+        "fixed_trial_days": trial_days if payload.offer == "onboarding_7d" else None,
         # Store the fingerprint (if present) so subsequent reinstalls of
         # this same device are caught by step 2 above.
         "install_fingerprint": fp or None,

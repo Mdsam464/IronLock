@@ -26,7 +26,7 @@ import {
   StatusBar,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter, Stack, useFocusEffect } from "expo-router";
+import { useRouter, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as Localization from "expo-localization";
 
 import { api } from "@/src/lib/api";
@@ -134,10 +134,12 @@ const TRADER_FEATURES = [
 
 export default function PaywallScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ context?: string; plan?: string }>();
+  const destination = params.context === "onboarding" ? "/onboarding-intro" : "/(tabs)";
   const [currency] = useState<"usd" | "inr">(() => detectCurrency());
   const [plans, setPlans] = useState<Plan[]>([]);
   const [dayPasses, setDayPasses] = useState<DayPass[]>([]);
-  const [selected, setSelected] = useState<TierKey>("annual");
+  const [selected, setSelected] = useState<TierKey>(params.plan === "monthly" ? "monthly" : "annual");
   const [showDayPasses, setShowDayPasses] = useState(true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -224,14 +226,14 @@ export default function PaywallScreen() {
             void (async () => {
               try { await interstitial.show("paywall_dismiss"); }
               catch { /* ad failure never blocks routing */ }
-              router.replace("/(tabs)" as any);
+              router.replace(destination);
             })();
           },
         },
       ],
       { cancelable: true },
     );
-  }, [router, interstitial]);
+  }, [router, interstitial, destination]);
 
   // Android hardware back — surface the dismiss dialog.
   useFocusEffect(
@@ -253,11 +255,11 @@ export default function PaywallScreen() {
         const st = await api.premiumStatus(id);
         if (st.active && !st.is_trial) {
           analytics.logEvent("paywall_auto_bypassed_active_premium");
-          router.replace("/(tabs)");
+          router.replace(destination);
         }
       } catch { /* silent */ }
     })();
-  }, [router]);
+  }, [router, destination]);
 
   // Shared purchase pipeline.
   const doPurchase = useCallback(async (tier: TierKey) => {
@@ -357,7 +359,7 @@ export default function PaywallScreen() {
         void trackTrialLifecycle(freshStatus);
       } catch { /* noop */ }
 
-      router.replace("/(tabs)");
+      router.replace(destination);
     } catch (e: any) {
       setErrorMsg(e?.message || "Purchase failed. Please try again.");
       analytics.logEvent("paywall_purchase_error", { tier, ...purchaseContext });
@@ -365,7 +367,7 @@ export default function PaywallScreen() {
       setBusy(false);
       setBusyLabel("");
     }
-  }, [busy, currency, dayPasses, livePrices, plans, router]);
+  }, [busy, currency, dayPasses, livePrices, plans, router, destination]);
 
   const buy = () => doPurchase(selected);
 
@@ -456,7 +458,7 @@ export default function PaywallScreen() {
         Alert.alert(
           "Purchase Restored",
           "Your IronLock premium is now active on this device.",
-          [{ text: "Let's go", onPress: () => router.replace("/(tabs)") }],
+          [{ text: "Let's go", onPress: () => router.replace(destination) }],
         );
       } else {
         analytics.logEvent("paywall_restore_none", restoreContext);

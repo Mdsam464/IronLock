@@ -344,7 +344,7 @@ export default function Dashboard() {
           if (days > 0) chunks.push(`${days} day${days === 1 ? "" : "s"}`);
           if (hours > 0 || days > 0) chunks.push(`${hours}h`);
           chunks.push(`${minutes}m`);
-          const runningLow = remainMs < 24 * 60 * 60 * 1000;
+          const runningLow = remainMs <= 2 * 24 * 60 * 60 * 1000;
           const startMs = premium.trial_started_at ? Date.parse(premium.trial_started_at) : NaN;
           const trialLenDays = isFinite(startMs) && isFinite(endMs)
             ? Math.max(1, Math.round((endMs - startMs) / (24 * 60 * 60 * 1000)))
@@ -365,12 +365,13 @@ export default function Dashboard() {
                 )}
               </View>
               <View style={styles.trialContent}>
-                <Text style={styles.trialTitle}>
-                  {runningLow ? "TRIAL ENDING SOON" : `${trialLenDays}-DAY FREE TRIAL`}
+                <Text testID="trial-reminder-title" style={styles.trialTitle}>
+                  {runningLow ? remainMs <= 86400000 ? "TRIAL ENDS WITHIN 1 DAY" : "TRIAL ENDS WITHIN 2 DAYS" : `${trialLenDays}-DAY FREE TRIAL`}
                 </Text>
                 <Text style={styles.trialTime} testID="trial-remaining">
                   {chunks.join(" · ")} left
                 </Text>
+                <Text testID="trial-exact-end-date" style={styles.trialTitle}>{`Ends ${new Date(endMs).toLocaleDateString()} · No auto-charge`}</Text>
               </View>
               <Pressable
                 onPress={() => router.push("/paywall" as any)}

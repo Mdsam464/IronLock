@@ -1,0 +1,17 @@
+{
+  "source": "https://customer-assets-m6fa6gv7.emergentagent.net/job_focus-vault-15/artifacts/161b8bc1c7e40a22_IronLock%20Premium%20Onboarding%20Screens%20%281%29.png",
+  "preparation": "scripts/prepare_premium_art.py",
+  "note": "Original art retained. Only screenshot chrome and live/legal copy fields changed. Downloaded archive bytes verified equal to bundled PNGs.",
+  "panels": [
+    {"panel":1,"storage_path":"ironlock/uploads/design-assets/99e7a00d-2c72-477a-9532-55e823e920bc.png","sha256":"aeb87509aed4f893938cd3383c9dcf92243dd44bc149c19dddd8442b82a8d1c3"},
+    {"panel":2,"storage_path":"ironlock/uploads/design-assets/f8c15ac3-88dc-4958-a315-bc22c4961dad.png","sha256":"ac91963b6a02e147a59737eacfb5bb7c5e7fda84603f806b7e3ca174fccd797a"},
+    {"panel":3,"storage_path":"ironlock/uploads/design-assets/c4c25c82-ec74-4ac3-a67b-005c2c3a7671.png","sha256":"c7ae5c3dfec33602731c5cc88e53a2d18bd973aa3ed28ffc021ead644a3b1d3e"},
+    {"panel":4,"storage_path":"ironlock/uploads/design-assets/9fb64730-339e-4721-b70e-6f4f93fc6779.png","sha256":"6a8452fa61cf7decba0db8018803a8ecbddfa9372fefc397bb983567e6195c2a"},
+    {"panel":5,"storage_path":"ironlock/uploads/design-assets/dab2c5b2-23bd-4ea1-bda2-52e2abd02987.png","sha256":"38456f96298e77e6013804556a74c985ae68fa426a88528c214c029c9033cd2b"},
+    {"panel":6,"storage_path":"ironlock/uploads/design-assets/b2a317c3-cbb3-4204-9127-f60c7737ac1c.png","sha256":"64702a65502a267f6a6d2dfe0b769daa2e913c91e91678f4b93ee3f3a0160a8c"},
+    {"panel":7,"storage_path":"ironlock/uploads/design-assets/a3aaa4e4-5698-4689-b35a-a742f64f507a.png","sha256":"0354290c53c1c8d65cfe5944207b2a22702115ef3e8c51847ee1a12548074890"},
+    {"panel":8,"storage_path":"ironlock/uploads/design-assets/eaad2429-b714-4465-a145-bfb3acf955df.png","sha256":"890411cf65fefc3ee30daa411e582728c536c2fc994d566472ba00b61caaca33"},
+    {"panel":9,"storage_path":"ironlock/uploads/design-assets/f96511b3-fcf4-4e43-9c63-4d3118d5f5a6.png","sha256":"dde0cd66420f5c63553443ebf98baa4cb2cc293a1aeeb6bc705c373923a778c3"},
+    {"panel":10,"storage_path":"ironlock/uploads/design-assets/19f5d6e6-21b5-48e1-ba29-59a7ddde4ed1.png","sha256":"5b088d94ad621f67dc06523304239f632de00ac759ae84be971ea59525f1845c"}
+  ]
+}

@@ -1,5 +1,29 @@
 # IronLock — Product Requirements Document
 
+## Step 07 — Exact-art Premium onboarding (2026-10-25)
+
+### Request
+- Insert all ten supplied Premium/paywall artwork panels between **Review your setup (06)** and **Commitment (08)**, as a nested **07 · Premium** sequence. Preserve goals/rules, permissions, explicit first-lock activation and Vault completion. User requested no clarification questions.
+
+### Implemented
+- `src/screens/premium/`: artwork renderer, live data overlays, controller and ten-panel flow. Source is the user's 1536×1024 `IronLock Premium Onboarding Screens (1).png`, not a generated approximation. `scripts/prepare_premium_art.py` crops only phone chrome/gutters and clears only fields requiring truthful prices, dates, available features or billing terms. Same artwork PNG bytes are archived in managed storage and bundled for offline use; provenance in `src/assets/premium/provenance.json`.
+- Original glossy hero, lock/app icons, cards, comparison layout, notification phone illustration, FAQ layout, celebration and blue CTA surfaces retained. Real >=44px native controls handle continuation/back, plan tabs/cards, FAQ answers, optional reminders, legal links and free skip. Artwork load errors offer Retry, verified with a deliberately failed asset request.
+- `IronLockOnboarding.tsx`: existing stored steps remain compatible; internal step11 is nested Premium, visible step07. Rules internal4/5 share visible04, permissions internal6 maps05, Review internal7 maps06; Commitment/Activation/Success remain08/09/10. Settings edit-only still bypasses the paywall. Draft page/plan persist in `onboarding-store.ts`.
+- Review saves setup before Premium. Free skip goes to Commitment and records the choice; `grantExistingTrial` no longer silently starts the legacy trial after this explicit decision. Success panel10 requires freshly confirmed server access, not merely completing the slideshow. Start Using IronLock returns to Commitment; never activates a lock itself.
+- Google Play/reference prices replace sample $2.99/$5.99/$35.88, and savings are calculated. Actual server-confirmed trial end dates replace June 2025. Prices are clearly marked reference when native Play data is unavailable. Optional purchase/restore uses the existing paywall with `context=onboarding` and selected plan; return routing preserves unfinished onboarding rather than jumping to Vault.
+- Existing trial is **no-card, non-auto-renewing**, so UI explicitly says billing date none/no automatic charge. It does not invent a scheduled bill. The new `GET /api/trial/offer` and optional `POST /api/trial/start` offer `onboarding_7d` give seven days only to new users choosing this offer. `fixed_trial_days` prevents legacy 30-day auto-extension, including fingerprint mirrors. Old trials, subscriptions, catalog prices, verification and native blocking remain unchanged.
+- `trial-reminders.ts` schedules actual optional Android local notifications at two days/one day before the server expiry, future dates only; identifiers are deduplicated, old reminders canceled on opt-out/no active trial. Root syncs on route/foreground; Settings opt-out cancels scheduled reminders. Vault adds exact expiry and two-day/one-day in-app warnings. Permission denial/unavailable preview never claims successful scheduling.
+
+### Verification and remaining work
+- Testing report `/app/test_reports/iteration_34.json` was reused by the test agent for this new cycle (not the historical Daily Plan iteration). **8/8 trial API tests + 8/8 setup regression tests passed**. New test file: `backend/tests/test_trial_onboarding_offer.py`.
+- Mobile web verified at **390×844 and 320×740**: placement, pages1–9, plan selection/prices/savings, draft reload, FAQs, legal links, purchase detour, free skip, unsupported-native guard and edit-only regression.
+- Main follow-up verified **panel10 against a real isolated seven-day API trial** at both sizes, exact expiry, next→Commitment and unchecked→checked consent state. Fixture removed via authenticated delete endpoint. Also verified asset failure→Retry→original artwork restored.
+- Test-agent default-goal finding was a false requirement assumption: existing defaults include study AND productivity, and user never requested changing those. Preserved them intentionally. Added explicit `aria-checked`/accessibilityValue to the existing commitment checkbox to remove the test-observability limitation.
+- Troubleshooter confirmed the intermittent asset502 was a Metro restart window, not a corrupted image/app bug. Native bundled artwork is independent of preview serving.
+- P0: no remaining issue found in tested scope. P1: installed Android verification of notification permission/alarm delivery and existing Play purchase/restore flow (cannot execute in browser/Expo Go); verify original artwork visually on the phone. Existing live Play offers/receipt behavior was not rewritten or physically validated. P2: existing large-file refactoring remains outside this request.
+
+---
+
 ## Personal Trading Limits / Daily Trading Plan (2026-10-24)
 - Request: set limits before the day (max trades/day, max time in trading apps, defined trading hours, personal stop-trading time) with a clear daily status like "2 of 3 sessions used"; enforce from app usage + user input. User choices: count sessions by manual Start/End AND measure real broker-app time automatically on Android; when a limit is reached, offer to lock trading apps for the rest of the day.
 - New screen `app/daily-trading-plan.tsx` + `src/lib/daily-plan.ts` (per-day session state `ironlock.plan.*.<date>`). Config added to smart-trading store: `plannedSessions` (1–10, default 3), `timeBudgetMin` (0/30/60/90/120/180, default 60), `stopTime` ("HH:MM" or null).

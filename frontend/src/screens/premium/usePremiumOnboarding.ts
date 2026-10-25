@@ -1,0 +1,85 @@
+import { useCallback, useRef, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { getLocales } from "expo-localization";
+import { api } from "@/src/lib/api";
+import { getOrCreateDeviceId } from "@/src/lib/device";
+import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
+import { loadOnboarding, saveOnboarding } from "@/src/lib/onboarding-store";
+import { fetchLivePrices, PRODUCT_IDS, type LivePrice } from "@/src/lib/iap";
+import { setupIntent, type Setup } from "@/src/lib/setup-model";
+import { ensurePermission } from "@/src/lib/push";
+import { syncTrialReminders } from "@/src/lib/trial-reminders";
+
+export type PremiumStatus = Awaited<ReturnType<typeof api.premiumStatus>>;
+export type Plan = { tier: "annual" | "monthly"; price: string; amount: number; period: string; live: boolean };
+export function formatTrialDate(value?: string | null) {
+  const date = new Date(value || "");
+  return Number.isFinite(date.getTime()) ? date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "Confirming date…";
+}
+
+export function usePremiumOnboarding(setup: Setup, onDone: () => void) {
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<"annual" | "monthly">("annual");
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [status, setStatus] = useState<PremiumStatus | null>(null);
+  const [estimatedEnd, setEstimatedEnd] = useState("");
+  const [ready, setReady] = useState(false);
+  const [loadVersion, setLoadVersion] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [reminder, setReminder] = useState("Notifications are optional. In-app reminders show before your trial ends.");
+  const running = useRef(false);
+  const execute = async (action: () => Promise<void>) => {
+    if (running.current) return;
+    running.current = true; setBusy(true); setError("");
+    try { await action(); } catch (e) { setError(e instanceof Error ? e.message : "Please try again."); }
+    finally { running.current = false; setBusy(false); }
+  };
+  useFocusEffect(useCallback(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const id = await getOrCreateDeviceId(); await api.registerDevice(id);
+        const currency = getLocales()[0]?.regionCode === "IN" ? "inr" : "usd";
+        const [ob, st, prices, offer, live] = await Promise.all([loadOnboarding(), api.premiumStatus(id), api.pricing(currency), api.trialOffer(), NATIVE_AVAILABLE ? fetchLivePrices() : Promise.resolve({} as Record<string, LivePrice>)]);
+        if (!alive) return;
+        setStatus(st); setEstimatedEnd(offer.estimated_end); setSelected(ob.premiumPlan || "annual");
+        setPage(Math.max(1, Math.min(st.active ? 10 : 9, ob.premiumPage || 1)));
+        setPlans((["annual", "monthly"] as const).flatMap(tier => {
+          const plan = prices.plans.find(p => p.tier === tier); if (!plan) return [];
+          const local = live[PRODUCT_IDS[tier]];
+          return [{ tier, price: local?.display || plan.amount_display, amount: local?.amountMicros ? local.amountMicros / 1000000 : plan.amount_minor / 100, period: tier === "annual" ? "year" : "month", live: !!local }];
+        }));
+      } catch { if (alive) setError("Couldn't load trial status and prices. Check your connection and retry."); }
+      finally { if (alive) setReady(true); }
+    })();
+    return () => { alive = false; };
+  }, [loadVersion]));
+  const go = (next: number) => void execute(async () => { await saveOnboarding({ premiumPage: next }); setPage(next); });
+  const select = (plan: "annual" | "monthly") => void execute(async () => { await saveOnboarding({ premiumPlan: plan }); setSelected(plan); });
+  const skip = () => void execute(async () => { await saveOnboarding({ premiumChoice: status?.active ? status.is_trial ? "trial" : "paid" : "free", dismissedPaywall: true }); onDone(); });
+  const enableReminders = () => void execute(async () => {
+    const permission = await ensurePermission();
+    if (permission !== "granted") { setReminder("Notifications are not enabled. In-app reminders remain available."); return; }
+    const id = await getOrCreateDeviceId(); await api.pushSettingsUpdate(id, { trial_reminders: true });
+    setReminder(status?.is_trial ? await syncTrialReminders() : "Notifications enabled. Reminders will be scheduled after your trial starts.");
+  });
+  const activate = () => void execute(async () => {
+    const id = await getOrCreateDeviceId(); await api.registerDevice(id);
+    let fresh = await api.premiumStatus(id);
+    if (!fresh.active) {
+      if (!NATIVE_AVAILABLE) throw new Error("Start your free trial in the installed IronLock Android app. No trial or charge was started here. You can continue free.");
+      const fp = await native.getInstallFingerprint();
+      if (!fp) throw new Error("Could not verify this installation. Please retry in the Android app.");
+      await api.trialStart(id, setupIntent(setup), fp, "onboarding_7d");
+      fresh = await api.premiumStatus(id);
+    }
+    if (!fresh.active) throw new Error("A free trial isn't available for this installation. Choose a subscription or continue free.");
+    setStatus(fresh);
+    await saveOnboarding({ premiumChoice: fresh.is_trial ? "trial" : "paid", premiumPage: 10, premiumPlan: selected, dismissedPaywall: true });
+    setReminder(await syncTrialReminders().catch(() => "Reminders couldn't be scheduled. Enable them in Settings; in-app reminders remain available."));
+    setPage(10);
+  });
+  const retry = () => { setError(""); setReady(false); setLoadVersion(v => v + 1); };
+  return { page, selected, plans, status, estimatedEnd, ready, busy, error, reminder, go, select, skip, activate, enableReminders, retry };
+}

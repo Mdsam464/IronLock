@@ -1,4 +1,5 @@
 import { Stack, usePathname, useRouter } from "expo-router";
+import TrialReminderSync from "@/src/components/TrialReminderSync";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect, useRef } from "react";
 import { AppState, Platform } from "react-native";
@@ -386,6 +387,7 @@ export default function RootLayout() {
           {/* Version-gate modal — renders above every screen. Blocks the whole
               app when the backend reports the current version is too old. */}
           <VersionGate />
+          <TrialReminderSync />
         </SafeAreaProvider>
       </GestureHandlerRootView>
     </ErrorBoundary>

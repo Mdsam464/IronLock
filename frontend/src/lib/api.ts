@@ -396,7 +396,8 @@ export const api = {
   // `install_fingerprint` is a hashed ANDROID_ID captured natively — it
   // survives uninstall/reinstall so the backend can refuse a second
   // trial to the same physical device. Null on Expo Go / web preview.
-  trialStart: (device_id: string, intent: string | null, install_fingerprint?: string | null) =>
+  trialOffer: () => req<{ offer: "onboarding_7d"; days: number; auto_renews: boolean; server_time: string; estimated_end: string }>("/trial/offer", { auth: false }),
+  trialStart: (device_id: string, intent: string | null, install_fingerprint?: string | null, offer?: "onboarding_7d") =>
     req<{
       ok: boolean;
       created: boolean;
@@ -404,12 +405,14 @@ export const api = {
       status: string | null;
       trial_started_at: string | null;
       trial_consumed_at: string | null;
+      current_period_end?: string | null;
+      reason?: string;
       // Set to true when the backend blocked a re-trial because this
       // fingerprint has already been used. Client should route to paywall.
       fingerprint_reused?: boolean;
     }>("/trial/start", {
       method: "POST",
-      body: JSON.stringify({ device_id, intent, install_fingerprint: install_fingerprint || null }),
+      body: JSON.stringify({ device_id, intent, install_fingerprint: install_fingerprint || null, ...(offer ? { offer } : {}) }),
     }),
   googlePlayVerify: (body: {
     device_id: string;

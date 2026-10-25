@@ -101,6 +101,47 @@
 #====================================================================================================
 # Testing Data - Main Agent and testing sub agent both should log testing data below this section
 
+## Current — Step 07 exact-art Premium onboarding (2026-10-25)
+### Verified follow-up
+- Report `/app/test_reports/iteration_34.json` (agent reused filename): trial API 8/8 and setup regression 8/8 PASS. 390/320 layouts, Review->Premium1..9->Commitment, plans, persistence, FAQs, legal links, native-unavailable guard, edit-only regression passed.
+- Main additional checks PASS: real isolated API trial->success10 at390/320, live end date, Start Using->Commitment, explicit aria-checked false->true. Fixture deleted successfully. No fake production success state.
+- Asset502 traced by troubleshooter to transient Metro restart. Added and verified image failure->Retry->loaded original artwork; no dead/invisible continuation while image unavailable.
+- Default-goals finding rejected as incorrect requirement assumption: user never requested changing existing study+productivity selections. Existing defaults preserved.
+- Native notification delivery and Play purchase/restore still require installed Android verification. No app flows silently simulated.
+- Final rerun: 16/16 backend tests passed; all ten bundled PNG SHA-256 hashes match managed-storage provenance. Modified files lint clean, no new TypeScript diagnostics (36 pre-existing elsewhere).
+
+```yaml
+user_problem_statement: "Insert supplied ten paywall screens with exact artwork after Review your setup and before Commitment. Include free trial, Premium benefits, billing date, renewal price and trial-ending reminders. Preserve remaining onboarding. No clarification questions."
+frontend:
+  - task: "Ten artwork-based Premium panels at onboarding stage 07"
+    implemented: true
+    working: true
+    priority: "high"
+    needs_retesting: false
+    file: "frontend/src/screens/premium/, frontend/src/screens/IronLockOnboarding.tsx"
+    status_history:
+      - agent: "main"
+        working: "NA"
+        comment: "Original user PNG cropped into ten panels, original art retained. Only inaccurate static prices/dates/legal/feature claims replaced with live native overlays. Plan selection, all back/continue/skip controls, six FAQ answers, legal links, optional subscription/restore existing-paywall detour. Draft internal step 11 maps to visible stage07; review remains internal7/display6, commitment8. Explicit free skip persists premiumChoice=free, no automatic trial grant later. New Android onboarding_7d trial offer, existing 30-day trials unchanged. Preview trial is guarded: explains Android requirement, no fake success. Native local reminders 2d/1d, future-only/dedup/cancel at opt-out, plus Vault reminders/exact dates. Main smoke passed Review->panels1..6."
+backend:
+  - task: "Seven-day onboarding offer without changing prior trial terms"
+    implemented: true
+    working: true
+    priority: "high"
+    needs_retesting: false
+    file: "backend/server.py"
+    status_history:
+      - agent: "main"
+        working: "NA"
+        comment: "GET /api/trial/offer returns 7-day estimate/no auto-renew. Optional TrialStart.offer=onboarding_7d grants fixed seven days and stamps fixed_trial_days; legacy auto-extension excludes marked rows; fingerprint mirror retains marker; no-card model unchanged. Verify idempotency, refusal without fingerprint, existing active/expired/paid preservation and cross-device ownership."
+test_plan:
+  current_focus: ["Step07 paywall", "Seven-day trial safeguards", "Navigation/state and native-unavailable guards", "Artwork integrity and 390/320 layouts"]
+  test_all: false
+agent_communication:
+  - agent: "main"
+    message: "Use isolated test devices only. No new account/password. See memory/test_credentials.md. Main image screenshot initially captured before image load: wait premium-art-ready and image completion before judging screenshots. Test native-dependent reminders/billing by pure logic/native-call contract fixtures, not actual OS behavior in preview. Read preparation script for pixel-integrity exclusion rectangles. No changes to existing subscription prices, Play receipt handling, native enforcement or auth."
+```
+
 ## Iterations 28–29 — Active timer artwork + live countdown (2026-10-22)
 - Request: exact timer artwork after lock activation, real countdown/percentage/category data and working browser/rules/focus/settings shortcuts. User approved mapping; no fake universal tampering warning.
 - Backend: iteration28 ran 24/24 across related suites; iteration29 targeted `/app/backend/tests/test_lock_active_backend.py` 5/5. Isolated test devices only.
