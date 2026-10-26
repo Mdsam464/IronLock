@@ -281,6 +281,12 @@ export default function SmartTradingLock() {
           <Ionicons name="chevron-forward" size={18} color={colors.brand} />
         </Pressable>
 
+        <Pressable onPress={() => router.push("/broker-circuit" as any)} style={styles.planLink} testID="open-broker-circuit">
+          <Ionicons name="flash-outline" size={18} color={colors.brand} />
+          <Text style={styles.planLinkText}>Broker Circuit Breaker — kill switch · Trader Pro</Text>
+          <Ionicons name="chevron-forward" size={18} color={colors.brand} />
+        </Pressable>
+
         <Text style={styles.sectionLabel}>DAILY TRADE LIMIT</Text>
         <View style={styles.card}>
           <View style={styles.limitTopRow}>

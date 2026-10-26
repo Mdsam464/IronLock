@@ -1,5 +1,31 @@
 # IronLock — Product Requirements Document
 
+## Smart Features — Broker Integration & Circuit Breaker (Trader Pro) (2026-10-26)
+
+### Request
+- Under Smart Features, available only to the highest tier, build: (1) API-level broker kill switches and (2) asymmetric cool-off locks. User choices: wire **Alpaca (paper+live)** live first, add **Zerodha Kite Connect** + **Interactive Brokers** as connectors; kill-switch = **reduce-only** (block orders that OPEN/INCREASE a position — new longs/new shorts — but ALLOW orders that CLOSE one: sells on open longs, buys on open shorts); cool-off lasts **until today's market close**; tilt thresholds **start off, user sets both** (daily loss % + round-trips/hour); gate behind a **new top "Trader Pro" tier**.
+
+### Implemented
+- New tier `trader_pro` (highest) in `PRICING` (`ironlock_trader_pro`, yearly) + surfaced in `/premium/pricing` plans + allowed in `/debug/grant-premium`. `require_trader_pro(device_id, auth)` gates all Smart endpoints (403 `trader_pro_required` otherwise). Lifetime does NOT unlock Smart Features.
+- `backend/services/circuit.py`: db-agnostic broker adapters + pure logic. `AlpacaClient` (httpx) → `/account`, `/positions`, `/orders?status=open`, `DELETE /orders/{id}`, `/clock`, `/account/activities/FILL`. Paper base `paper-api.alpaca.markets/v2`, live `api.alpaca.markets/v2`, headers `APCA-API-KEY-ID`/`APCA-API-SECRET-KEY`. Pure fns: `daily_pnl_pct` (equity vs last_equity), `count_round_trips_last_hour` (per-symbol min of distinct buy/sell order_ids in trailing 60m), `order_opens_position` (reduce-only classifier), `evaluate_breach`.
+- Endpoints in `server.py`: `/smart/broker/connect|status|disconnect`, `/smart/circuit/config` (GET/PUT), `/smart/circuit/sync`, `/smart/circuit/panic`. `_run_circuit_sync` fetches live state, computes metrics, evaluates breach (or forced panic trip), and while tripped CANCELS every open order that would open/increase a position. Asymmetric unlock: a tripped breaker only clears after today's market close (`clock.next_close`); disabling the config does NOT clear an active trip. Resets at each new market day. Collections `broker_connections` (secret never returned), `circuit_config`, `circuit_state`.
+- Frontend `app/broker-circuit.tsx` (+ api methods/types in `src/lib/api.ts`): three states — locked/upgrade (non-pro → paywall CTA), connect (broker picker with Alpaca live + Zerodha/IBKR coming-soon, key/secret inputs, paper toggle), dashboard (live equity, today's P&L colored, round-trips/hr, positions/orders, market open; ARMED/TRIPPED banner with cool-off countdown + "SEAL BROKER APPS UNTIL CLOSE" routing into existing nuclear `/lock-setup`; tilt-limit inputs + arm switch; PANIC kill switch; disconnect). Auto-syncs every 30s. Entry: Smart Trading Lock hub row `open-broker-circuit`. Honest footnote: IronLock cancels opening orders within seconds but is not the order router.
+
+### Verification / remaining
+- Backend validated via curl + unit tests: 403 gate (non-pro), config GET/PUT, connect rejects bad Alpaca keys ("Alpaca rejected these API keys"), Zerodha → `broker_not_live`, sync → `no_broker`; pure logic (reduce-only long/short/flat, pnl %, round-trips, breach) all assert-correct. Existing suites: 38/40 pass, the 2 "failures" were a transient device-register 500 under parallel load (pass in isolation) — no regression from the tier/pricing/endpoint additions.
+- Locked/upgrade UI screenshot verified sharp at 390×844.
+- PENDING (next): live Alpaca connect→sync→breach→reduce-only end-to-end using paper keys (`ALPACA_PAPER_KEY_ID`/`ALPACA_PAPER_SECRET_KEY`), connect/dashboard UI visual pass (needs a trader_pro device), and `testing_agent` full pass. Zerodha/IBKR interactive-login auth flows are future work. Real native app-blocking of the cool-off lock remains Android-build-only (reuses existing nuclear lock).
+
+### testing_agent iteration 36 + fixes (2026-10-26)
+- Independent pass: 28/28 backend (`tests/test_trader_pro_circuit.py`) after fixes; frontend locked view, connect form, and hub navigation verified; Trader Pro card now on the paywall ($149.99/yr).
+- Fixed HIGH: (1) thresholds now clear from the app — PUT uses `model_fields_set` so an explicit `null` clears a limit; (2) `/smart/*` now reject the legacy no-token grace (401) — broker creds + panic require a real device token; (3) `trader_pro` added to `iap.ts` PRODUCT_IDS + paywall `TIER_ORDER`/map so it is selectable/purchasable.
+- Fixed CRITICAL gap: added a server-side background loop (`_circuit_background_loop`, 60s, env `IRONLOCK_CIRCUIT_INTERVAL_SECONDS`) that re-evaluates every armed/connected or already-tripped device and enforces reduce-only even when the app is closed or the user trades in the broker's own app.
+- Fixed MEDIUM: broker secret now encrypted at rest (Fernet keyed off the JWT secret; legacy plaintext still decrypts); after-hours trip now preserved across the day boundary until its set close (no premature midnight clear); disconnect accepts a minimal `{device_id}` body.
+- STILL PENDING: live Alpaca end-to-end with a real paper account — user-provided keys failed Alpaca auth (401, placeholder-looking). Everything up to the real Alpaca HTTP boundary is validated; a valid connection will sync + enforce via the same code path. Low/backlog: two-closing-orders position-flip edge, paper-switch touch target, server.py/broker-circuit.tsx file-size refactor.
+
+---
+
+
 ## Premium visual clarity correction (2026-10-25)
 - User: “The new paywall you added has low resolution screens and are looking hazy please increase the quality of those screens/images.”
 - Root cause: the original ten-panel 1536×1024 contact sheet contains individual panels only 281–302 pixels wide. Rendering each entire panel as an image enlarged both text and controls beyond their actual resolution. PNG quality flags or larger copies cannot recover the missing original detail.

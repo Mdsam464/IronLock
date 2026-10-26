@@ -517,6 +517,76 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
+
+  // ---- Smart Features: Broker Circuit Breaker (Trader Pro) ----
+  smartBrokerStatus: (device_id: string) =>
+    req<BrokerStatus>(`/smart/broker/status?device_id=${encodeURIComponent(device_id)}`),
+  smartBrokerConnect: (body: { device_id: string; broker: string; key_id: string; secret_key: string; paper: boolean }) =>
+    req<BrokerStatus>("/smart/broker/connect", { method: "POST", body: JSON.stringify(body) }),
+  smartBrokerDisconnect: (device_id: string) =>
+    req<{ ok: boolean }>("/smart/broker/disconnect", {
+      method: "POST",
+      body: JSON.stringify({ device_id, broker: "", key_id: "", secret_key: "", paper: true }),
+    }),
+  smartCircuitConfigGet: (device_id: string) =>
+    req<{ config: CircuitConfig }>(`/smart/circuit/config?device_id=${encodeURIComponent(device_id)}`),
+  smartCircuitConfigPut: (device_id: string, patch: Partial<CircuitConfig>) =>
+    req<{ config: CircuitConfig }>("/smart/circuit/config", {
+      method: "PUT",
+      body: JSON.stringify({ device_id, ...patch }),
+    }),
+  smartCircuitSync: (device_id: string) =>
+    req<CircuitSnapshot>("/smart/circuit/sync", {
+      method: "POST",
+      body: JSON.stringify({ device_id, broker: "", key_id: "", secret_key: "", paper: true }),
+    }),
+  smartCircuitPanic: (device_id: string) =>
+    req<CircuitSnapshot>("/smart/circuit/panic", {
+      method: "POST",
+      body: JSON.stringify({ device_id, broker: "", key_id: "", secret_key: "", paper: true }),
+    }),
+};
+
+export type BrokerStatus = {
+  connected: boolean;
+  broker: string | null;
+  paper?: boolean;
+  live_supported?: boolean;
+  account_masked?: string | null;
+  key_masked?: string | null;
+  last_error?: string | null;
+  connected_at?: string | null;
+};
+
+export type CircuitConfig = {
+  enabled: boolean;
+  max_daily_drawdown_pct: number | null;
+  max_round_trips_per_hour: number | null;
+};
+
+export type CircuitSnapshot = {
+  server_time: string;
+  broker: string;
+  paper: boolean;
+  account: { equity: number; last_equity: number; cash: number; currency: string; status: string | null };
+  metrics: {
+    daily_pnl_pct: number | null;
+    round_trips_last_hour: number;
+    open_positions: number;
+    open_orders: number;
+  };
+  market: { is_open: boolean; next_close: string | null };
+  config: CircuitConfig;
+  breaker: {
+    tripped: boolean;
+    reason: string | null;
+    detail: string | null;
+    tripped_at: string | null;
+    cooloff_until: string | null;
+    seconds_until_close: number;
+    canceled_orders_total: number;
+    canceled_now: number;
+  };
 };
 
 export type PushSettings = {

@@ -1,0 +1,52 @@
+{
+  "summary": "Trader Pro Smart Features (Broker Circuit Breaker) regression + UI pass. Backend: 25/28 pytest pass. Gating (403 trader_pro_required on all 7 /smart/* endpoints for a non-pro device), config GET/PUT persistence, 0/negative clearing, clamping (90% / 500), broker status connected:false, sync/panic no_broker 400, Alpaca bad-keys -> 400 broker_connect_failed for both paper and live (live Alpaca HTTP call works), zerodha/ibkr broker_not_live, disconnect ok, and the pricing regression (trader_pro + monthly/annual/lifetime + day_passes, usd+inr) all PASS. 3 failures: (1) PUT config with null does NOT clear a threshold, but the frontend sends null when the user empties a field, so thresholds can't be cleared from the UI; (2) with the legacy-device grace on, /smart/* endpoints work with NO Authorization header; (3) disconnect rejects a minimal body with 422 because broker is required (the frontend sends the full body, so this is minor). Frontend: the locked view for non-pro shows UNLOCK WITH TRADER PRO and the back button works. The hub row open-broker-circuit navigates to /broker-circuit and back. With the trader_pro device seeded in localStorage, the connect form renders with every requested testID. The paper switch toggles. Empty CONNECT makes no network call, and bad keys send POST /connect -> 400 while the form stays in place. The 'Coming soon' and 'Missing keys' alerts could NOT be seen on web: react-native-web's Alert.alert is a no-op stub. The code paths are correct and will show on native. HIGH: the paywall has no Trader Pro plan (TIER_ORDER = annual/monthly/lifetime), so the upgrade CTA leads to a screen where Trader Pro can't be bought. CRITICAL design gap: reduce-only enforcement runs only while the dashboard screen is open (30s client poll). There is no server-side scheduler, so the kill switch does nothing when the app is closed. No deprecated Expo packages found.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/smart/circuit/sync (enforcement model)", "issue": "The circuit breaker is only evaluated and enforced when the client calls /sync (broker-circuit.tsx setInterval 30s, and only while tab==='dashboard' is on screen). There is no backend background task or scheduler (no create_task or loop over broker_connections). If the app is closed or backgrounded, or the user trades in the broker's own app, drawdown and frequency breaches are never detected and position-opening orders are never cancelled. This defeats the 'API-level kill switch' and the cool-off lock.", "priority": "CRITICAL"},
+      {"endpoint": "PUT /api/smart/circuit/config", "issue": "Sending null for max_daily_drawdown_pct or max_round_trips_per_hour leaves the old value in place (the 'is not None' guard at server.py:5104/5107). The frontend commitThresholds (broker-circuit.tsx:208-214) sends null when a field is emptied, so a user cannot clear a threshold from the UI: the old value is saved again and refilled in the field. Fix: send 0 from the client, or use payload.model_fields_set on the server so an explicit null clears the value.", "priority": "HIGH"},
+      {"endpoint": "ALL /api/smart/*", "issue": "With IRONLOCK_ALLOW_LEGACY_DEVICES=true, a call with no Authorization header gets 200 (GET /smart/circuit/config?device_id=qa-pro-1792987310 returned the config with no token). Anyone who knows a device_id can read the config, connect or disconnect the broker, or fire the irreversible panic trip. Brokerage-credential endpoints should always require the device JWT, whatever the legacy grace setting.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/smart/broker/disconnect, /circuit/sync, /circuit/panic", "issue": "These reuse BrokerConnectIn, where broker is required, so a body of just {device_id} returns 422. Use a small DeviceOnlyIn model instead."},
+      {"endpoint": "GET /api/smart/circuit/config", "issue": "GET returns updated_at but PUT strips it, so the response shape is inconsistent."},
+      {"endpoint": "_run_circuit_sync session reset", "issue": "The breaker resets whenever the market-clock date changes (server.py:5147) and ignores cooloff_until. A trip after hours (e.g. 6pm ET) gets cooloff_until = the next day's close, but it clears at midnight ET. Only reset on a new session when now >= cooloff_until."},
+      {"endpoint": "services/circuit.py order_opens_position", "issue": "Each open order is checked on its own against the position. Two sell orders of 10 against a long of 10 are both allowed and would flip the account to short 10. Subtract the reducing qty already allocated per symbol as you go."},
+      {"endpoint": "broker_connections collection", "issue": "The Alpaca secret_key is stored in plaintext in Mongo (cred.secret_key). Encrypt it at rest (e.g. Fernet with a key from env)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Paywall (app/paywall.tsx:70)", "issue": "TIER_ORDER = ['annual','monthly','lifetime'] filters out the trader_pro plan the backend now returns, and TIER_TO_PRODUCT_ID has no trader_pro entry. The 'UNLOCK WITH TRADER PRO' CTA opens a paywall with no Trader Pro option ('Trader Pro' and '149.99' do not appear in the paywall text), so the tier cannot be bought.", "testID": "circuit-upgrade", "priority": "HIGH"}
+    ],
+    "integration_issues": [
+      {"flow": "Connect errors / coming-soon on web", "issue": "react-native-web Alert.alert is a no-op stub, so on web the 'Coming soon', 'Missing keys' and 'Connection failed' alerts never appear and the user gets no feedback. Native is fine. If web matters, use the window.alert shim already used in app/market-lock.tsx.", "affected_testIDs": ["circuit-broker-zerodha", "circuit-broker-ibkr", "circuit-connect-btn"]}
+    ],
+    "design_issues": [
+      {"screen": "/broker-circuit connect", "issues": ["The paper Switch renders at 40x20. Its row is larger, but only the switch itself is tappable, which is below the 44pt target."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_trader_pro_circuit.py", "/app/test_reports/pytest/trader_pro_circuit.xml"],
+  "action_items": [
+    "CRITICAL: Add a server-side enforcement loop, e.g. an asyncio background task every 5-15s over broker_connections with config.enabled or a tripped state, that runs _run_circuit_sync logic. Without it the kill switch only works while the dashboard screen is open.",
+    "HIGH: Add trader_pro to the paywall: TIER_ORDER, TIER_TO_PRODUCT_ID ('ironlock_trader_pro'), TierKey, and the purchase flow, so the 'UNLOCK WITH TRADER PRO' CTA can be completed. Also check that google-play-verify maps ironlock_trader_pro correctly.",
+    "HIGH: Fix threshold clearing. Either the frontend sends 0 instead of null in commitThresholds, or the backend treats an explicit null as clear (model_fields_set).",
+    "HIGH: Require a valid device JWT on all /smart/* endpoints whatever IRONLOCK_ALLOW_LEGACY_DEVICES is set to.",
+    "MEDIUM: Only reset the breaker on a new session date when now >= cooloff_until, so after-hours trips can't be bypassed at midnight.",
+    "MEDIUM: Encrypt broker secrets at rest.",
+    "LOW: Add a DeviceOnlyIn body model for disconnect/sync/panic; track cumulative reducing qty per symbol in order_opens_position; make the paper switch touch target at least 44pt; add a web alert fallback."
+  ],
+  "critical_code_review_comments": [
+    "server.py is 5385 lines. Move the Smart Features routes into a router module (like create_setup_router).",
+    "broker-circuit.tsx is 715 lines (over the 700 guideline). The connect, dashboard and locked views could be split into components.",
+    "Reduce-only enforcement depends on polling and cancelling. That limitation is documented in circuit.py, but the user-facing copy says it 'sits in your order-flow loop', which overstates it.",
+    "useFocusEffect sets an `alive` flag that is never used. Harmless dead code."
+  ],
+  "updated_files": ["/app/backend/tests/test_trader_pro_circuit.py"],
+  "success_rate": {"backend": "89% (25/28)", "frontend": "90% (all requested views, testIDs and navigation verified; alerts could not be seen on web because Alert is a no-op there)"},
+  "seed_data_creation": "Registered throwaway non-pro devices with the TEST-free-* prefix. The qa-pro-1792987310 config is restored in teardown to its original values (enabled=true, dd=2.0, rt=5). No broker connection was created.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Pro QA device qa-pro-1792987310: re-register it for a token. Web seeding: set localStorage ironlock_device_id and ironlock_device_token as JSON strings, then load /broker-circuit. Alert.alert is a no-op on web, so check the effects through network calls instead of dialogs. No Alpaca keys are available, so the dashboard, live sync and panic success paths are untested.",
+  "rca_of_issue": "Threshold clear bug: the frontend sends null for an emptied field, but the backend treats None as 'field not provided' (server.py:5104/5107), so the old value stays. Paywall gap: paywall.tsx:168 maps plans through a fixed TIER_ORDER that lacks trader_pro."
+}

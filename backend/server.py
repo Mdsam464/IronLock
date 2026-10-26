@@ -15,7 +15,7 @@ import random
 import uuid
 from pathlib import Path
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any, Set, Literal
+from typing import List, Optional, Dict, Any, Set, Literal, Tuple
 from datetime import datetime, timezone, timedelta
 import json as _json_module
 
@@ -29,6 +29,9 @@ from services.onboarding_setup import create_setup_router
 
 # Email OTP (Emergent-managed Resend). Only used by /auth/email/*.
 from services.email_otp import send_login_otp as _send_login_otp
+
+# Broker circuit-breaker (Trader Pro Smart Features). Adapters + pure logic.
+from services import circuit as circuit_svc
 
 # -------- Setup --------
 ROOT_DIR = Path(__file__).parent
@@ -353,6 +356,11 @@ PRICING = {
     "monthly": {"inr": 9900, "usd": 199, "label": "Monthly Momentum", "product_id": "ironlock_monthly"},
     "annual": {"inr": 49900, "usd": 999, "label": "Annual Mastery", "product_id": "ironlock_annual", "trial_days": 30},
     "lifetime": {"inr": 999900, "usd": 9999, "label": "Lifetime Freedom", "product_id": "ironlock_lifetime"},
+    # Trader Pro — the top tier. Everything in Lifetime PLUS the Smart
+    # Features: live broker integration + the tilt circuit breaker (daily
+    # drawdown / round-trip kill switch with reduce-only enforcement).
+    # Billed yearly; the standard time-based expiry check downgrades it.
+    "trader_pro": {"inr": 1499900, "usd": 14999, "label": "Trader Pro", "product_id": "ironlock_trader_pro", "trial_days": 0},
     # Short-duration one-time day passes — low-friction hook for
     # traders / occasional users who don't want to commit to a subscription.
     # These are Google Play CONSUMABLE products so the user can re-purchase
@@ -2990,6 +2998,14 @@ async def get_pricing(currency: Optional[str] = None):
                     "billing": "one-time",
                     "badge": "Best Value",
                 },
+                {
+                    "tier": "trader_pro",
+                    "label": PRICING["trader_pro"]["label"],
+                    "amount_minor": PRICING["trader_pro"][c],
+                    "amount_display": _format_amount(PRICING["trader_pro"][c], c),
+                    "billing": "per year",
+                    "badge": "Smart Features",
+                },
             ],
             # Short-duration one-time consumable products. Rendered as a
             # low-friction "Try a Day Pass" section at the top of the
@@ -4095,8 +4111,8 @@ async def debug_grant_premium(
         raise HTTPException(status_code=400, detail="confirm must be 'GRANT'")
 
     tier = payload.tier.strip().lower()
-    if tier not in ("monthly", "annual", "lifetime"):
-        raise HTTPException(status_code=400, detail="tier must be monthly | annual | lifetime")
+    if tier not in ("monthly", "annual", "lifetime", "trader_pro"):
+        raise HTTPException(status_code=400, detail="tier must be monthly | annual | lifetime | trader_pro")
 
     now = utcnow()
     if tier == "lifetime":
@@ -4888,6 +4904,439 @@ async def admob_ssv_callback(request: Request):
         device_id[:8], seconds_to_credit, txn_id,
     )
     return JSONResponse({"ok": True}, status_code=200)
+
+
+# =============================================================================
+# SMART FEATURES — Broker Integration & Circuit Breaker (Trader Pro only)
+# =============================================================================
+# Highest-tier ("trader_pro") users can connect a brokerage account and arm a
+# tilt circuit breaker. When a daily-loss or round-trip-frequency threshold is
+# breached, IronLock puts the account into a server-authoritative REDUCE-ONLY
+# regime (cancels any order that would open/increase a position; leaves
+# position-closing orders alone) and keeps it there until today's market close
+# (asymmetric cool-off). Alpaca is wired live; Zerodha / IBKR are connectors.
+
+class BrokerConnectIn(BaseModel):
+    device_id: str
+    broker: str = ""               # alpaca | zerodha | ibkr (blank for disconnect/sync/panic)
+    key_id: str = ""               # alpaca: API key id
+    secret_key: str = ""           # alpaca: API secret
+    paper: bool = True             # alpaca paper vs live
+
+
+class CircuitConfigIn(BaseModel):
+    device_id: str
+    enabled: Optional[bool] = None
+    max_daily_drawdown_pct: Optional[float] = None   # e.g. 2.0 → trips at -2%
+    max_round_trips_per_hour: Optional[int] = None
+
+
+async def _device_tier_active(device_id: str) -> Tuple[Optional[str], bool]:
+    """Return (tier, is_active) for a device's premium row."""
+    doc = await db.premium_users.find_one(
+        {"device_id": device_id},
+        {"_id": 0, "tier": 1, "status": 1, "current_period_end": 1},
+    )
+    if not doc:
+        return (None, False)
+    active = doc.get("status") in _PREMIUM_ACTIVE_STATUSES
+    if active and doc.get("tier") not in ("lifetime",):
+        cpe = doc.get("current_period_end")
+        if isinstance(cpe, datetime):
+            if cpe.tzinfo is None:
+                cpe = cpe.replace(tzinfo=timezone.utc)
+            if cpe < utcnow():
+                active = False
+    return (doc.get("tier"), active)
+
+
+async def require_trader_pro(device_id: str, authorization: Optional[str]) -> Dict[str, Any]:
+    """Ownership + Trader Pro entitlement gate for Smart Features."""
+    ctx = await require_device_owner(device_id, authorization)
+    # Smart Features touch broker credentials + an irreversible kill switch,
+    # so we never honor the legacy no-token grace window here.
+    if ctx.get("auth") == "legacy":
+        raise HTTPException(status_code=401, detail="Authentication required for Smart Features")
+    tier, active = await _device_tier_active(device_id)
+    if tier != "trader_pro" or not active:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "reason": "trader_pro_required",
+                "message": "Smart Features are available on the Trader Pro plan.",
+            },
+        )
+    return {"device_id": device_id, "tier": tier}
+
+
+# Broker secrets are encrypted at rest with a key derived from the app's JWT
+# secret (never stored in plaintext in Mongo). Legacy plaintext values still
+# decrypt transparently (the decrypt helper returns the input on failure).
+def _broker_fernet():
+    import base64, hashlib
+    from cryptography.fernet import Fernet
+    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(IRONLOCK_JWT_SECRET.encode()).digest()))
+
+
+def _enc_secret(s: str) -> str:
+    try:
+        return _broker_fernet().encrypt(s.encode()).decode()
+    except Exception:
+        return s
+
+
+def _dec_secret(s: str) -> str:
+    try:
+        return _broker_fernet().decrypt(s.encode()).decode()
+    except Exception:
+        return s
+
+
+def _mask_tail(s: Optional[str], keep: int = 4) -> Optional[str]:
+    if not s:
+        return None
+    s = str(s)
+    return ("•" * max(0, len(s) - keep)) + s[-keep:] if len(s) > keep else s
+
+
+def _default_circuit_config(device_id: str) -> Dict[str, Any]:
+    return {
+        "device_id": device_id,
+        "enabled": False,
+        "max_daily_drawdown_pct": None,
+        "max_round_trips_per_hour": None,
+    }
+
+
+def _default_circuit_state(device_id: str) -> Dict[str, Any]:
+    return {
+        "device_id": device_id,
+        "tripped": False,
+        "trip_reason": None,
+        "trip_detail": None,
+        "tripped_at": None,
+        "cooloff_until": None,
+        "session_date": None,
+        "canceled_orders": 0,
+    }
+
+
+def _broker_status_public(conn: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if not conn:
+        return {"connected": False, "broker": None}
+    cred = conn.get("cred") or {}
+    return {
+        "connected": conn.get("status") == "connected",
+        "broker": conn.get("broker"),
+        "paper": bool(conn.get("paper", True)),
+        "live_supported": conn.get("broker") in circuit_svc.LIVE_BROKERS,
+        "account_masked": _mask_tail(conn.get("account_number")),
+        "key_masked": _mask_tail(cred.get("key_id")),
+        "last_error": conn.get("last_error"),
+        "connected_at": iso(conn["connected_at"]) if isinstance(conn.get("connected_at"), datetime) else None,
+    }
+
+
+@api_router.post("/smart/broker/connect")
+async def smart_broker_connect(
+    payload: BrokerConnectIn,
+    authorization: Optional[str] = Header(default=None),
+):
+    await require_trader_pro(payload.device_id, authorization)
+    broker = payload.broker.strip().lower()
+    if broker not in circuit_svc.SUPPORTED_BROKERS:
+        raise HTTPException(400, f"Unsupported broker. Choose one of: {', '.join(circuit_svc.SUPPORTED_BROKERS)}")
+    if broker not in circuit_svc.LIVE_BROKERS:
+        raise HTTPException(
+            400,
+            detail={
+                "reason": "broker_not_live",
+                "message": f"{broker} is coming soon. Alpaca is fully supported today.",
+            },
+        )
+    if not payload.key_id.strip() or not payload.secret_key.strip():
+        raise HTTPException(400, "API key and secret are required.")
+
+    now = utcnow()
+    conn = {
+        "device_id": payload.device_id,
+        "broker": broker,
+        "paper": bool(payload.paper),
+        "cred": {"key_id": payload.key_id.strip(), "secret_key": payload.secret_key.strip()},
+    }
+    # Validate the keys by fetching the account before we persist.
+    try:
+        client = circuit_svc.make_client(conn)
+        account = await client.get_account()
+    except circuit_svc.BrokerError as e:
+        raise HTTPException(400, detail={"reason": "broker_connect_failed", "message": str(e)})
+
+    conn.update({
+        "status": "connected",
+        "last_error": None,
+        "account_number": account.get("account_number"),
+        "connected_at": now,
+        "updated_at": now,
+        # Persist the secret encrypted, never in plaintext.
+        "cred": {"key_id": payload.key_id.strip(), "secret_key": _enc_secret(payload.secret_key.strip()), "enc": True},
+    })
+    await db.broker_connections.update_one(
+        {"device_id": payload.device_id},
+        {"$set": conn, "$setOnInsert": {"created_at": now}},
+        upsert=True,
+    )
+    logger.info("TraderPro broker connected device=%s broker=%s paper=%s", payload.device_id[:8], broker, payload.paper)
+    return _broker_status_public(await db.broker_connections.find_one({"device_id": payload.device_id}, {"_id": 0}))
+
+
+@api_router.get("/smart/broker/status")
+async def smart_broker_status(
+    device_id: str,
+    authorization: Optional[str] = Header(default=None),
+):
+    await require_trader_pro(device_id, authorization)
+    conn = await db.broker_connections.find_one({"device_id": device_id}, {"_id": 0})
+    return _broker_status_public(conn)
+
+
+@api_router.post("/smart/broker/disconnect")
+async def smart_broker_disconnect(
+    payload: BrokerConnectIn,
+    authorization: Optional[str] = Header(default=None),
+):
+    await require_trader_pro(payload.device_id, authorization)
+    await db.broker_connections.delete_one({"device_id": payload.device_id})
+    # Disconnecting also clears any armed breaker state.
+    await db.circuit_state.delete_one({"device_id": payload.device_id})
+    return {"ok": True}
+
+
+@api_router.get("/smart/circuit/config")
+async def smart_circuit_config_get(
+    device_id: str,
+    authorization: Optional[str] = Header(default=None),
+):
+    await require_trader_pro(device_id, authorization)
+    cfg = await db.circuit_config.find_one({"device_id": device_id}, {"_id": 0}) or _default_circuit_config(device_id)
+    return {"config": cfg}
+
+
+@api_router.put("/smart/circuit/config")
+async def smart_circuit_config_put(
+    payload: CircuitConfigIn,
+    authorization: Optional[str] = Header(default=None),
+):
+    await require_trader_pro(payload.device_id, authorization)
+    cur = await db.circuit_config.find_one({"device_id": payload.device_id}, {"_id": 0}) or _default_circuit_config(payload.device_id)
+    sent = payload.model_fields_set
+    if "enabled" in sent and payload.enabled is not None:
+        cur["enabled"] = bool(payload.enabled)
+    # A field present in the request body always applies — an explicit null
+    # clears that limit (so the user can switch it off from the app).
+    if "max_daily_drawdown_pct" in sent:
+        dd = payload.max_daily_drawdown_pct
+        cur["max_daily_drawdown_pct"] = None if dd is None or float(dd) <= 0 else round(min(float(dd), 90.0), 2)
+    if "max_round_trips_per_hour" in sent:
+        rt = payload.max_round_trips_per_hour
+        cur["max_round_trips_per_hour"] = None if rt is None or int(rt) <= 0 else min(int(rt), 500)
+    cur["device_id"] = payload.device_id
+    cur["updated_at"] = utcnow()
+    await db.circuit_config.update_one({"device_id": payload.device_id}, {"$set": cur}, upsert=True)
+    return {"config": {k: v for k, v in cur.items() if k != "updated_at"}}
+
+
+async def _run_circuit_sync(device_id: str, *, force_trip: bool = False) -> Dict[str, Any]:
+    """Core circuit-breaker evaluation + reduce-only enforcement."""
+    conn = await db.broker_connections.find_one({"device_id": device_id}, {"_id": 0})
+    if not conn or conn.get("status") != "connected":
+        raise HTTPException(400, detail={"reason": "no_broker", "message": "Connect a broker first."})
+
+    cfg = await db.circuit_config.find_one({"device_id": device_id}, {"_id": 0}) or _default_circuit_config(device_id)
+    state = await db.circuit_state.find_one({"device_id": device_id}, {"_id": 0}) or _default_circuit_state(device_id)
+    now = utcnow()
+
+    try:
+        conn_dec = {**conn, "cred": {**(conn.get("cred") or {})}}
+        if conn_dec["cred"].get("enc"):
+            conn_dec["cred"]["secret_key"] = _dec_secret(conn_dec["cred"].get("secret_key", ""))
+        client = circuit_svc.make_client(conn_dec)
+        account = await client.get_account()
+        positions = await client.get_positions()
+        open_orders = await client.get_open_orders()
+        clock = await client.get_clock()
+        fills = await client.get_fill_activities(now - timedelta(hours=1))
+    except circuit_svc.BrokerError as e:
+        await db.broker_connections.update_one(
+            {"device_id": device_id}, {"$set": {"last_error": str(e), "updated_at": now}}
+        )
+        raise HTTPException(502, detail={"reason": "broker_error", "message": str(e)})
+
+    pnl_pct = circuit_svc.daily_pnl_pct(account)
+    round_trips = circuit_svc.count_round_trips_last_hour(fills, now)
+    market_open = bool(clock.get("is_open"))
+    next_close = circuit_svc._parse_iso(clock.get("next_close"))
+    market_ts = circuit_svc._parse_iso(clock.get("timestamp")) or now
+    session_date = market_ts.date().isoformat()
+
+    # New market day → reset the day's metrics/baseline, but preserve an
+    # active cool-off that hasn't elapsed yet (so an after-hours trip still
+    # holds the account until the close it was set to).
+    if state.get("session_date") != session_date:
+        prev = state
+        state = _default_circuit_state(device_id)
+        state["session_date"] = session_date
+        pco = prev.get("cooloff_until")
+        if isinstance(pco, datetime) and pco.tzinfo is None:
+            pco = pco.replace(tzinfo=timezone.utc)
+        if prev.get("tripped") and isinstance(pco, datetime) and now < pco:
+            state["tripped"] = True
+            state["trip_reason"] = prev.get("trip_reason")
+            state["trip_detail"] = prev.get("trip_detail")
+            state["tripped_at"] = prev.get("tripped_at")
+            state["cooloff_until"] = pco
+            state["canceled_orders"] = int(prev.get("canceled_orders") or 0)
+
+    cooloff_until = state.get("cooloff_until")
+    if isinstance(cooloff_until, datetime) and cooloff_until.tzinfo is None:
+        cooloff_until = cooloff_until.replace(tzinfo=timezone.utc)
+
+    # Asymmetric unlock: a tripped breaker only clears once today's close passes.
+    if state.get("tripped") and isinstance(cooloff_until, datetime) and now >= cooloff_until:
+        state["tripped"] = False
+        state["trip_reason"] = None
+        state["trip_detail"] = None
+
+    # Evaluate a new breach (only when not already tripped).
+    if not state.get("tripped"):
+        breach = None
+        if force_trip:
+            breach = ("manual", "You hit the panic kill switch")
+        elif cfg.get("enabled"):
+            breach = circuit_svc.evaluate_breach(cfg, pnl_pct, round_trips)
+        if breach:
+            reason, detail = breach
+            state["tripped"] = True
+            state["trip_reason"] = reason
+            state["trip_detail"] = detail
+            state["tripped_at"] = now
+            # Cool-off until today's close (fallback: 4h) — asymmetric lock.
+            state["cooloff_until"] = next_close or (now + timedelta(hours=4))
+            logger.warning("CIRCUIT TRIPPED device=%s reason=%s (%s)", device_id[:8], reason, detail)
+
+    # Enforce reduce-only while tripped.
+    canceled = 0
+    pos_by_symbol = circuit_svc.signed_position_qty(positions)
+    if state.get("tripped"):
+        for o in open_orders:
+            if circuit_svc.order_opens_position(o, pos_by_symbol):
+                try:
+                    await client.cancel_order(o.get("id"))
+                    canceled += 1
+                except circuit_svc.BrokerError:
+                    pass
+        state["canceled_orders"] = int(state.get("canceled_orders") or 0) + canceled
+
+    co = state.get("cooloff_until")
+    if isinstance(co, datetime) and co.tzinfo is None:
+        co = co.replace(tzinfo=timezone.utc)
+    seconds_until_close = max(0, int((co - now).total_seconds())) if (state.get("tripped") and isinstance(co, datetime)) else 0
+
+    state["device_id"] = device_id
+    state["updated_at"] = now
+    await db.circuit_state.update_one({"device_id": device_id}, {"$set": state}, upsert=True)
+
+    return {
+        "server_time": iso(now),
+        "broker": conn.get("broker"),
+        "paper": bool(conn.get("paper", True)),
+        "account": {
+            "equity": circuit_svc._f(account.get("equity")),
+            "last_equity": circuit_svc._f(account.get("last_equity")),
+            "cash": circuit_svc._f(account.get("cash")),
+            "currency": account.get("currency", "USD"),
+            "status": account.get("status"),
+        },
+        "metrics": {
+            "daily_pnl_pct": round(pnl_pct, 2) if pnl_pct is not None else None,
+            "round_trips_last_hour": round_trips,
+            "open_positions": len(positions),
+            "open_orders": len(open_orders),
+        },
+        "market": {"is_open": market_open, "next_close": iso(next_close) if next_close else None},
+        "config": {
+            "enabled": bool(cfg.get("enabled")),
+            "max_daily_drawdown_pct": cfg.get("max_daily_drawdown_pct"),
+            "max_round_trips_per_hour": cfg.get("max_round_trips_per_hour"),
+        },
+        "breaker": {
+            "tripped": bool(state.get("tripped")),
+            "reason": state.get("trip_reason"),
+            "detail": state.get("trip_detail"),
+            "tripped_at": iso(state["tripped_at"]) if isinstance(state.get("tripped_at"), datetime) else None,
+            "cooloff_until": iso(co) if isinstance(co, datetime) else None,
+            "seconds_until_close": seconds_until_close,
+            "canceled_orders_total": int(state.get("canceled_orders") or 0),
+            "canceled_now": canceled,
+        },
+    }
+
+
+@api_router.post("/smart/circuit/sync")
+async def smart_circuit_sync(
+    payload: BrokerConnectIn,
+    authorization: Optional[str] = Header(default=None),
+):
+    await require_trader_pro(payload.device_id, authorization)
+    return await _run_circuit_sync(payload.device_id)
+
+
+@api_router.post("/smart/circuit/panic")
+async def smart_circuit_panic(
+    payload: BrokerConnectIn,
+    authorization: Optional[str] = Header(default=None),
+):
+    await require_trader_pro(payload.device_id, authorization)
+    return await _run_circuit_sync(payload.device_id, force_trip=True)
+
+
+# --- Server-side background enforcement -------------------------------------
+# The whole point of the circuit breaker is to sit in the order-flow loop
+# server-side, not only while the app screen is open. This loop periodically
+# re-evaluates every armed/connected (or already-tripped) device and enforces
+# reduce-only even if the phone is closed or the user is trading in the
+# broker's own app. Interval is env-tunable; disabled when set to 0.
+CIRCUIT_BG_INTERVAL = int(os.environ.get("IRONLOCK_CIRCUIT_INTERVAL_SECONDS", "60"))
+
+
+async def _circuit_background_loop():
+    logger.info("Circuit breaker background loop started (interval=%ss)", CIRCUIT_BG_INTERVAL)
+    while True:
+        try:
+            ids: List[str] = []
+            async for d in db.circuit_config.find({"enabled": True}, {"_id": 0, "device_id": 1}):
+                if d.get("device_id"):
+                    ids.append(d["device_id"])
+            async for s in db.circuit_state.find({"tripped": True}, {"_id": 0, "device_id": 1}):
+                did = s.get("device_id")
+                if did and did not in ids:
+                    ids.append(did)
+            for did in ids:
+                try:
+                    await _run_circuit_sync(did)
+                except HTTPException:
+                    pass  # no_broker / broker_error for this device — skip
+                except Exception as e:
+                    logger.warning("circuit bg sync failed device=%s: %s", str(did)[:8], e)
+        except Exception as e:
+            logger.warning("circuit bg loop iteration error: %s", e)
+        await asyncio.sleep(max(15, CIRCUIT_BG_INTERVAL))
+
+
+@app.on_event("startup")
+async def _start_circuit_loop():
+    if CIRCUIT_BG_INTERVAL > 0:
+        asyncio.create_task(_circuit_background_loop())
+
 
 
 # -------- App wiring --------

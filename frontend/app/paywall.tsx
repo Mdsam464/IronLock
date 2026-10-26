@@ -67,7 +67,7 @@ type Plan = {
   badge?: string;
 };
 
-const TIER_ORDER: TierKey[] = ["annual", "monthly", "lifetime"];
+const TIER_ORDER: TierKey[] = ["annual", "monthly", "lifetime", "trader_pro"];
 
 // Auto-detect the user's currency from device locale/region. Indian users
 // see INR, everyone else sees USD. This is a display-only default — the
@@ -98,6 +98,7 @@ const TIER_TO_PRODUCT_ID: Record<TierKey, string> = {
   monthly: "ironlock_monthly",
   annual: "ironlock_annual",
   lifetime: "ironlock_lifetime",
+  trader_pro: "ironlock_trader_pro",
   day1: "ironlock_1d",
   day3: "ironlock_3d",
   day7: "ironlock_7d",
