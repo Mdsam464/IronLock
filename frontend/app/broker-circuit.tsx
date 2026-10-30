@@ -23,6 +23,8 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import * as WebBrowser from "expo-web-browser";
+import * as Linking from "expo-linking";
 
 import { colors, radii, space, typography } from "@/src/lib/theme";
 import { api, type BrokerStatus, type CircuitSnapshot } from "@/src/lib/api";
@@ -33,7 +35,7 @@ type Tab = "loading" | "locked" | "connect" | "dashboard";
 
 const BROKER_OPTIONS = [
   { id: "alpaca", name: "Alpaca", sub: "Stocks & crypto · live now", live: true },
-  { id: "zerodha", name: "Zerodha Kite", sub: "Coming soon", live: false },
+  { id: "zerodha", name: "Zerodha Kite", sub: "NSE/BSE · login with Zerodha", live: true },
   { id: "ibkr", name: "Interactive Brokers", sub: "Coming soon", live: false },
 ];
 
@@ -154,6 +156,19 @@ export default function BrokerCircuit() {
     return () => clearInterval(id);
   }, []);
 
+  const refreshAfterConnect = useCallback(async () => {
+    if (!deviceId) return;
+    const st = await api.smartBrokerStatus(deviceId);
+    setBroker(st);
+    if (st.connected) {
+      const cfg = await api.smartCircuitConfigGet(deviceId);
+      setEnabled(!!cfg.config.enabled);
+      setDdStr(cfg.config.max_daily_drawdown_pct != null ? String(cfg.config.max_daily_drawdown_pct) : "");
+      setRtStr(cfg.config.max_round_trips_per_hour != null ? String(cfg.config.max_round_trips_per_hour) : "");
+      setTab("dashboard");
+    }
+  }, [deviceId]);
+
   const doConnect = useCallback(async () => {
     if (!deviceId) return;
     const opt = BROKER_OPTIONS.find((b) => b.id === chosenBroker);
@@ -188,6 +203,30 @@ export default function BrokerCircuit() {
       setConnecting(false);
     }
   }, [deviceId, chosenBroker, keyId, secretKey, paper]);
+
+  const doZerodhaLogin = useCallback(async () => {
+    if (!deviceId) return;
+    setConnecting(true);
+    try {
+      const returnUrl = Linking.createURL("zerodha-done");
+      const { login_url } = await api.smartZerodhaLoginUrl(deviceId, returnUrl);
+      const res = await WebBrowser.openAuthSessionAsync(login_url, returnUrl);
+      if (res.type === "success" && res.url && res.url.includes("status=success")) {
+        await refreshAfterConnect();
+        if (tab !== "dashboard") {
+          Alert.alert("Almost there", "Zerodha login finished. Tap Refresh if your account doesn't show yet.");
+        }
+      } else if (res.type === "success") {
+        Alert.alert("Zerodha", "Login didn't complete. Please try again.");
+      }
+      // cancel/dismiss → do nothing
+    } catch (e: any) {
+      const msg = e?.detail?.message || e?.message || "Couldn't start Zerodha login.";
+      Alert.alert(e?.detail?.reason === "kite_not_configured" ? "Zerodha not set up yet" : "Zerodha login", msg);
+    } finally {
+      setConnecting(false);
+    }
+  }, [deviceId, refreshAfterConnect, tab]);
 
   const saveConfig = useCallback(
     async (patch: { enabled?: boolean; max_daily_drawdown_pct?: number | null; max_round_trips_per_hour?: number | null }) => {
@@ -307,7 +346,7 @@ export default function BrokerCircuit() {
             </Text>
           </View>
           <View style={styles.card}>
-            <FeatureRow icon="git-branch" text="Connect Alpaca (live now) · Zerodha & IBKR coming" />
+            <FeatureRow icon="git-branch" text="Connect Alpaca & Zerodha Kite (live) · IBKR coming" />
             <FeatureRow icon="trending-down" text="Daily drawdown kill switch" />
             <FeatureRow icon="repeat" text="Round-trips-per-hour limiter" />
             <FeatureRow icon="lock-closed" text="Reduce-only: only closing orders allowed" />
@@ -361,6 +400,7 @@ export default function BrokerCircuit() {
             </View>
 
             <Text style={styles.sectionLabel}>API KEYS</Text>
+            {chosenBroker === "alpaca" ? (
             <View style={styles.card}>
               <View style={styles.toggleRow}>
                 <View style={{ flex: 1, paddingRight: space.md }}>
@@ -402,15 +442,41 @@ export default function BrokerCircuit() {
                 Keys are stored securely on your account and never shown again. We recommend a key scoped to trading only.
               </Text>
             </View>
+            ) : (
+            <View style={styles.card}>
+              <View style={styles.featureRow}>
+                <Ionicons name="shield-checkmark" size={18} color={colors.brand} />
+                <Text style={styles.featureText}>Log in with your Zerodha account — no keys to copy</Text>
+              </View>
+              <View style={styles.featureRow}>
+                <Ionicons name="lock-closed" size={18} color={colors.brand} />
+                <Text style={styles.featureText}>IronLock never sees your password; access renews daily</Text>
+              </View>
+              <Text style={styles.cardHint}>
+                You&apos;ll be sent to Zerodha&apos;s secure login, then brought back here. Zerodha sessions expire every morning, so you&apos;ll re-login once a day.
+              </Text>
+            </View>
+            )}
 
-            <Pressable
-              onPress={doConnect}
-              disabled={connecting}
-              style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.85 }, connecting && { opacity: 0.6 }]}
-              testID="circuit-connect-btn"
-            >
-              {connecting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryBtnText}>CONNECT BROKER</Text>}
-            </Pressable>
+            {chosenBroker === "zerodha" ? (
+              <Pressable
+                onPress={doZerodhaLogin}
+                disabled={connecting}
+                style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.85 }, connecting && { opacity: 0.6 }]}
+                testID="circuit-zerodha-login"
+              >
+                {connecting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryBtnText}>LOGIN WITH ZERODHA</Text>}
+              </Pressable>
+            ) : (
+              <Pressable
+                onPress={doConnect}
+                disabled={connecting}
+                style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.85 }, connecting && { opacity: 0.6 }]}
+                testID="circuit-connect-btn"
+              >
+                {connecting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.primaryBtnText}>CONNECT BROKER</Text>}
+              </Pressable>
+            )}
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>

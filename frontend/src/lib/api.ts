@@ -523,6 +523,10 @@ export const api = {
     req<BrokerStatus>(`/smart/broker/status?device_id=${encodeURIComponent(device_id)}`),
   smartBrokerConnect: (body: { device_id: string; broker: string; key_id: string; secret_key: string; paper: boolean }) =>
     req<BrokerStatus>("/smart/broker/connect", { method: "POST", body: JSON.stringify(body) }),
+  smartZerodhaLoginUrl: (device_id: string, return_url: string) =>
+    req<{ login_url: string }>(
+      `/smart/broker/zerodha/login-url?device_id=${encodeURIComponent(device_id)}&return_url=${encodeURIComponent(return_url)}`,
+    ),
   smartBrokerDisconnect: (device_id: string) =>
     req<{ ok: boolean }>("/smart/broker/disconnect", {
       method: "POST",

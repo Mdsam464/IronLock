@@ -23,6 +23,14 @@
 - Fixed MEDIUM: broker secret now encrypted at rest (Fernet keyed off the JWT secret; legacy plaintext still decrypts); after-hours trip now preserved across the day boundary until its set close (no premature midnight clear); disconnect accepts a minimal `{device_id}` body.
 - STILL PENDING: live Alpaca end-to-end with a real paper account — user-provided keys failed Alpaca auth (401, placeholder-looking). Everything up to the real Alpaca HTTP boundary is validated; a valid connection will sync + enforce via the same code path. Low/backlog: two-closing-orders position-flip edge, paper-switch touch target, server.py/broker-circuit.tsx file-size refactor.
 
+### Zerodha Kite Connect added (2026-10-30)
+- Free Kite **Personal plan** covers order+portfolio mgmt (positions/orders/cancel) — enough for the breaker; only live WebSocket/historical data is paid.
+- Model: IronLock owns ONE Kite Connect app (`KITE_API_KEY`/`KITE_API_SECRET` in backend env, api_secret server-side only). Each user logs in via Kite to mint their own daily `access_token` (expires ~6am IST → status flips to `needs_relogin`).
+- `services/circuit.py`: uniform client interface (`get_account/get_positions/get_open_orders/cancel(order)/get_clock/get_fill_activities`) with `AlpacaClient` + new `KiteClient`. Kite account P&L from `/user/margins` (equity+commodity `m2m_realised+m2m_unrealised` over `opening_balance`); positions from `/portfolio/positions` net; open orders + round-trip fills from `/orders`; cancel `DELETE /orders/{variety}/{id}`; `nse_clock()` = 09:15–15:30 IST Mon–Fri for cool-off deadline. `LIVE_BROKERS=(alpaca,zerodha)`.
+- Endpoints: `GET /smart/broker/zerodha/login-url` (builds Kite login URL with `redirect_params=device_id,return_url`), `GET /smart/broker/zerodha/callback` (unauth; Kite redirects here, exchanges request_token via SHA256 checksum, stores encrypted access_token per device, bounces HTML→return_url). `POST /smart/broker/connect` with broker=zerodha → 400 `use_zerodha_login`. access_token stored encrypted (cred.access_token, enc flag); sync decrypts it; 403 TokenException → `needs_relogin`.
+- Frontend `broker-circuit.tsx`: Zerodha now a live picker option; connect view shows a "LOGIN WITH ZERODHA" button (uses `expo-web-browser` `openAuthSessionAsync` + `expo-linking` `createURL('zerodha-done')`) instead of key inputs.
+- Verified (curl/screenshot): connect-zerodha→use_zerodha_login, login-url→kite_not_configured (until keys set), callback error→HTML bounce, Alpaca refactor intact (bad keys→broker_connect_failed), Zerodha connect UI renders. PENDING: `KITE_API_KEY`/`KITE_API_SECRET` from user + Kite app Redirect URL set to `<backend>/api/smart/broker/zerodha/callback`; then real login→sync→reduce-only on a Zerodha account (native build; interactive login + daily token).
+
 ---
 
 

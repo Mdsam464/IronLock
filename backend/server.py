@@ -3616,6 +3616,10 @@ PUBSUB_OIDC_SERVICE_ACCOUNT_EMAIL = os.environ.get("PUBSUB_OIDC_SERVICE_ACCOUNT_
 
 # --- Debug RTDN Simulator (dev/CI only — env-gated + prefix-whitelisted) ---
 IRONLOCK_DEBUG_TOKEN = os.environ.get("IRONLOCK_DEBUG_TOKEN", "").strip()
+# Zerodha Kite Connect app credentials (IronLock owns one Kite app; each user
+# logs in to mint their own access_token). api_secret must stay server-side.
+KITE_API_KEY = os.environ.get("KITE_API_KEY", "").strip()
+KITE_API_SECRET = os.environ.get("KITE_API_SECRET", "").strip()
 SIMULATED_DEVICE_PREFIXES = ("sim-", "test-")
 
 
@@ -5046,6 +5050,11 @@ async def smart_broker_connect(
     broker = payload.broker.strip().lower()
     if broker not in circuit_svc.SUPPORTED_BROKERS:
         raise HTTPException(400, f"Unsupported broker. Choose one of: {', '.join(circuit_svc.SUPPORTED_BROKERS)}")
+    if broker == "zerodha":
+        raise HTTPException(
+            400,
+            detail={"reason": "use_zerodha_login", "message": "Connect Zerodha with the Login with Zerodha button."},
+        )
     if broker not in circuit_svc.LIVE_BROKERS:
         raise HTTPException(
             400,
@@ -5158,17 +5167,22 @@ async def _run_circuit_sync(device_id: str, *, force_trip: bool = False) -> Dict
     try:
         conn_dec = {**conn, "cred": {**(conn.get("cred") or {})}}
         if conn_dec["cred"].get("enc"):
-            conn_dec["cred"]["secret_key"] = _dec_secret(conn_dec["cred"].get("secret_key", ""))
-        client = circuit_svc.make_client(conn_dec)
+            if conn_dec["cred"].get("secret_key"):
+                conn_dec["cred"]["secret_key"] = _dec_secret(conn_dec["cred"]["secret_key"])
+            if conn_dec["cred"].get("access_token"):
+                conn_dec["cred"]["access_token"] = _dec_secret(conn_dec["cred"]["access_token"])
+        client = circuit_svc.make_client(conn_dec, kite_api_key=KITE_API_KEY)
         account = await client.get_account()
         positions = await client.get_positions()
         open_orders = await client.get_open_orders()
         clock = await client.get_clock()
         fills = await client.get_fill_activities(now - timedelta(hours=1))
     except circuit_svc.BrokerError as e:
-        await db.broker_connections.update_one(
-            {"device_id": device_id}, {"$set": {"last_error": str(e), "updated_at": now}}
-        )
+        upd = {"last_error": str(e), "updated_at": now}
+        # Zerodha access tokens expire ~6am daily — flag for re-login.
+        if e.status == 403 and conn.get("broker") == "zerodha":
+            upd["status"] = "needs_relogin"
+        await db.broker_connections.update_one({"device_id": device_id}, {"$set": upd})
         raise HTTPException(502, detail={"reason": "broker_error", "message": str(e)})
 
     pnl_pct = circuit_svc.daily_pnl_pct(account)
@@ -5230,7 +5244,7 @@ async def _run_circuit_sync(device_id: str, *, force_trip: bool = False) -> Dict
         for o in open_orders:
             if circuit_svc.order_opens_position(o, pos_by_symbol):
                 try:
-                    await client.cancel_order(o.get("id"))
+                    await client.cancel(o)
                     canceled += 1
                 except circuit_svc.BrokerError:
                     pass
@@ -5297,6 +5311,103 @@ async def smart_circuit_panic(
 ):
     await require_trader_pro(payload.device_id, authorization)
     return await _run_circuit_sync(payload.device_id, force_trip=True)
+
+
+# --- Zerodha Kite Connect login flow ---------------------------------------
+# IronLock owns one Kite Connect app. The user logs in via Kite; Kite redirects
+# to our callback with a request_token (plus the device_id we passed through
+# `redirect_params`). The callback exchanges it for a per-user access_token
+# using our server-side api_secret, stores it (encrypted), and bounces the
+# in-app browser back to the app via its return_url.
+
+@api_router.get("/smart/broker/zerodha/login-url")
+async def smart_zerodha_login_url(
+    device_id: str,
+    return_url: str,
+    authorization: Optional[str] = Header(default=None),
+):
+    await require_trader_pro(device_id, authorization)
+    if not KITE_API_KEY or not KITE_API_SECRET:
+        raise HTTPException(
+            400,
+            detail={"reason": "kite_not_configured", "message": "Zerodha isn't configured on the server yet."},
+        )
+    from urllib.parse import urlencode, quote
+    # These come back to our registered redirect URL as query params.
+    redirect_params = urlencode({"device_id": device_id, "return_url": return_url})
+    login_url = (
+        f"https://kite.zerodha.com/connect/login?v=3&api_key={KITE_API_KEY}"
+        f"&redirect_params={quote(redirect_params)}"
+    )
+    return {"login_url": login_url}
+
+
+def _kite_bounce_html(return_url: str, status: str, message: str = "") -> str:
+    from urllib.parse import urlencode
+    sep = "&" if "?" in return_url else "?"
+    target = f"{return_url}{sep}{urlencode({'broker': 'zerodha', 'status': status})}"
+    safe_target = target.replace("'", "%27")
+    return (
+        "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>IronLock</title></head>"
+        "<body style='font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:#0B0B0F;color:#fff;"
+        "display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:24px'>"
+        f"<h2 style='margin:0 0 8px'>{'Zerodha connected' if status == 'success' else 'Zerodha login failed'}</h2>"
+        f"<p style='color:#9CA3AF;margin:0 0 24px'>{message or 'Returning to IronLock…'}</p>"
+        f"<a href='{safe_target}' style='background:#F59E0B;color:#000;text-decoration:none;padding:14px 22px;border-radius:999px;font-weight:700'>Return to IronLock</a>"
+        f"<script>setTimeout(function(){{window.location.replace('{safe_target}')}},400);</script>"
+        "</body></html>"
+    )
+
+
+@api_router.get("/smart/broker/zerodha/callback")
+async def smart_zerodha_callback(
+    request: Request,
+    request_token: Optional[str] = None,
+    status: Optional[str] = None,
+    device_id: Optional[str] = None,
+    return_url: Optional[str] = None,
+):
+    # Kite hits this URL directly (no app auth header). Safety comes from the
+    # request_token being single-use, short-lived, and only exchangeable with
+    # our server-side api_secret.
+    from fastapi.responses import HTMLResponse
+    ret = return_url or "ironlock://zerodha"
+    if status != "success" or not request_token or not device_id:
+        return HTMLResponse(_kite_bounce_html(ret, "error", "Login was cancelled or failed."))
+    # Only bind to a real, entitled device.
+    tier, active = await _device_tier_active(device_id)
+    dev = await db.devices.find_one({"device_id": device_id}, {"_id": 1})
+    if not dev or tier != "trader_pro" or not active:
+        return HTMLResponse(_kite_bounce_html(ret, "error", "This device isn't on Trader Pro."))
+    try:
+        data = await circuit_svc.KiteClient.exchange_token(KITE_API_KEY, KITE_API_SECRET, request_token.strip())
+    except circuit_svc.BrokerError as e:
+        logger.warning("Kite exchange failed device=%s: %s", device_id[:8], e)
+        return HTMLResponse(_kite_bounce_html(ret, "error", str(e)))
+    now = utcnow()
+    access_token = data.get("access_token", "")
+    await db.broker_connections.update_one(
+        {"device_id": device_id},
+        {
+            "$set": {
+                "device_id": device_id,
+                "broker": "zerodha",
+                "paper": False,
+                "cred": {"access_token": _enc_secret(access_token), "enc": True},
+                "status": "connected",
+                "last_error": None,
+                "account_number": data.get("user_id"),
+                "connected_at": now,
+                "updated_at": now,
+            },
+            "$setOnInsert": {"created_at": now},
+        },
+        upsert=True,
+    )
+    logger.info("TraderPro Zerodha connected device=%s user=%s", device_id[:8], data.get("user_id"))
+    return HTMLResponse(_kite_bounce_html(ret, "success", "You can head back to IronLock."))
+
 
 
 # --- Server-side background enforcement -------------------------------------
