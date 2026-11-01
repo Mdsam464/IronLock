@@ -8,7 +8,7 @@ export const PRODUCT_IDS = {
   lifetime: "ironlock_lifetime",
   // Top tier — unlocks the Smart Features (broker circuit breaker). Yearly
   // subscription, verified/expired like the other subscriptions.
-  trader_pro: "ironlock_trader_pro",
+  trader_pro: "ironlock_traderpro",
   // Short-duration one-time CONSUMABLE passes. Users can re-buy the same
   // SKU once the timer expires (the backend enforces expiry via
   // `current_period_end`; Play Billing enforces the "consume before you

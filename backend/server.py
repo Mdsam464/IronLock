@@ -360,7 +360,7 @@ PRICING = {
     # Features: live broker integration + the tilt circuit breaker (daily
     # drawdown / round-trip kill switch with reduce-only enforcement).
     # Billed yearly; the standard time-based expiry check downgrades it.
-    "trader_pro": {"inr": 1499900, "usd": 14999, "label": "Trader Pro", "product_id": "ironlock_trader_pro", "trial_days": 0},
+    "trader_pro": {"inr": 1499900, "usd": 14999, "label": "Trader Pro", "product_id": "ironlock_traderpro", "trial_days": 0},
     # Short-duration one-time day passes — low-friction hook for
     # traders / occasional users who don't want to commit to a subscription.
     # These are Google Play CONSUMABLE products so the user can re-purchase
