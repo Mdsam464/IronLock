@@ -15,6 +15,7 @@ import { PrimaryGoal, AdditionalGoals } from "./onboarding/GoalScreens";
 import { FocusRulesScreen, RulesEditor, TradingRules, type Editor } from "./onboarding/RuleScreens";
 import { CommitmentScreen, FirstLockScreen, PERMISSIONS, ProtectionScreen, ReviewScreen } from "./onboarding/ProtectionScreens";
 import { CompleteScreen, WelcomeScreen } from "./onboarding/WelcomeComplete";
+import { AccessibilityGuideModal } from "@/src/components/onboarding/AccessibilityGuideModal";
 import PremiumOnboarding from "./premium/PremiumOnboarding";
 
 export default function IronLockOnboarding({ onComplete, onSignIn, onPremium, editOnly = false }: {
@@ -32,6 +33,7 @@ export default function IronLockOnboarding({ onComplete, onSignIn, onPremium, ed
   const [returnTo, setReturnTo] = useState<number | null>(null);
   const [accepted, setAccepted] = useState(false);
   const [permission, setPermission] = useState<PermissionKey | null>(null);
+  const [accGuideOpen, setAccGuideOpen] = useState(false);
   const [confirmLock, setConfirmLock] = useState(false);
   const [lockActivated, setLockActivated] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -121,7 +123,14 @@ export default function IronLockOnboarding({ onComplete, onSignIn, onPremium, ed
     await activateSetupLock(setup, accepted);
     setLockActivated(true); setSaved(true); await refresh(); go(10);
   });
-  const request = (key: PermissionKey) => { setError(""); setPermission(key); };
+  const request = (key: PermissionKey) => {
+    setError("");
+    // Accessibility uses the rich step-by-step guide modal (highlights the
+    // exact OEM path: Installed apps → IronLock → Toggle ON) instead of the
+    // plain disclosure sheet, because that submenu trips up most users.
+    if (key === "accessibility") { setAccGuideOpen(true); return; }
+    setPermission(key);
+  };
   const requestNextPermission = () => {
     const nextPermission = PERMISSIONS.find(p => ["usage", "accessibility", "overlay", "admin"].includes(p.key) && permissions[p.key] !== "enabled");
     if (nextPermission) request(nextPermission.key); else next();
@@ -160,6 +169,11 @@ export default function IronLockOnboarding({ onComplete, onSignIn, onPremium, ed
       <PrimaryButton testID="permission-open-settings" title="Open system settings" busy={busy} onPress={() => void run(async () => { const p = permission; setPermission(null); if (p) await requestProtectionPermission(p); await refresh(); })} />
       <TextAction testID="permission-not-now" title="Not now" onPress={() => setPermission(null)} />
     </Sheet>
+    <AccessibilityGuideModal
+      visible={accGuideOpen}
+      onClose={() => setAccGuideOpen(false)}
+      onGranted={() => { setAccGuideOpen(false); void refresh(); }}
+    />
     <Sheet title="Confirm your Nuclear Lock" visible={confirmLock} onClose={() => setConfirmLock(false)}>
       <Text testID="nuclear-confirmation-summary" style={styles.disclosure}>{`Commit to ${setup.lockMinutes} minutes of blocking? Your selected apps, external browsers, app stores and device Settings will be restricted. Nuclear Lock cannot be paused, shortened or ended early.`}</Text>
       <PrimaryButton testID="onboarding-confirm-lock" title="Confirm and activate" onPress={activate} busy={busy} />

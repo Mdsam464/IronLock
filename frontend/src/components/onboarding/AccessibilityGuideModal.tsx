@@ -75,7 +75,16 @@ const STEPS: Step[] = [
 
 export function AccessibilityGuideModal({ visible, onGranted, onClose }: Props) {
   const [awaitingGrant, setAwaitingGrant] = useState(false);
+  // Sequentially highlight the two hops users miss ("Installed apps" → then
+  // "IronLock") so the eye is drawn along the exact route.
+  const [pulse, setPulse] = useState(1);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    if (!visible) return;
+    const id = setInterval(() => setPulse((p) => (p === 1 ? 2 : 1)), 900);
+    return () => clearInterval(id);
+  }, [visible]);
 
   const stopPolling = () => {
     if (pollRef.current) {
@@ -164,14 +173,14 @@ export function AccessibilityGuideModal({ visible, onGranted, onClose }: Props) 
                 <Text style={styles.pathChipText}>Accessibility Services</Text>
               </View>
               <Ionicons name="chevron-forward" size={12} color={colors.textTertiary} />
-              <View style={styles.pathChip}>
-                <Ionicons name="apps-outline" size={12} color={colors.textPrimary} />
-                <Text style={styles.pathChipText}>Installed apps</Text>
+              <View style={[styles.pathChip, pulse === 1 && styles.pathChipActive]}>
+                <Ionicons name="apps-outline" size={12} color={pulse === 1 ? colors.brand : colors.textPrimary} />
+                <Text style={[styles.pathChipText, pulse === 1 && styles.pathChipTextActive]}>Installed apps</Text>
               </View>
               <Ionicons name="chevron-forward" size={12} color={colors.textTertiary} />
-              <View style={styles.pathChip}>
-                <Ionicons name="shield-checkmark-outline" size={12} color={colors.textPrimary} />
-                <Text style={styles.pathChipText}>IronLock</Text>
+              <View style={[styles.pathChip, pulse === 2 && styles.pathChipActive]}>
+                <Ionicons name="shield-checkmark-outline" size={12} color={pulse === 2 ? colors.brand : colors.textPrimary} />
+                <Text style={[styles.pathChipText, pulse === 2 && styles.pathChipTextActive]}>IronLock</Text>
               </View>
               <Ionicons name="chevron-forward" size={12} color={colors.textTertiary} />
               <View style={[styles.pathChip, styles.pathChipOn]}>
@@ -335,6 +344,13 @@ const styles = StyleSheet.create({
   pathChipOn: {
     backgroundColor: colors.brand,
     borderColor: colors.brand,
+  },
+  pathChipActive: {
+    borderColor: colors.brand,
+    backgroundColor: colors.brand + "1A",
+  },
+  pathChipTextActive: {
+    color: colors.brand,
   },
   pathChipText: {
     color: colors.textPrimary,

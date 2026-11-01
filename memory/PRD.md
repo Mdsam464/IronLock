@@ -1,6 +1,11 @@
 # IronLock — Product Requirements Document
 
-## Smart Features — Broker Integration & Circuit Breaker (Trader Pro) (2026-10-26)
+## Onboarding step 5/10 — Accessibility permission guide (2026-11-01)
+- On the permissions screen (step 5/10, `PermissionsScreen` in the 10-step `IronLockOnboarding` flow at `/onboarding-intro`), tapping the **Accessibility service** row now opens the rich `AccessibilityGuideModal` instead of the plain disclosure sheet (other permissions keep the sheet).
+- The modal shows the exact OEM path (Accessibility Services → Installed apps → IronLock → Toggle ON) as numbered steps + a breadcrumb; the two hops users miss — **Installed apps** and **IronLock** — now pulse-highlight in sequence (brand tint). Auto-detects the grant and closes.
+- Files: `src/screens/IronLockOnboarding.tsx` (route accessibility → `setAccGuideOpen`, render modal, `onGranted`→refresh) and `src/components/onboarding/AccessibilityGuideModal.tsx` (added `pulse` sequential highlight + `pathChipActive`/`pathChipTextActive` styles). Verified via screenshot at step 5/10.
+
+
 
 ### Request
 - Under Smart Features, available only to the highest tier, build: (1) API-level broker kill switches and (2) asymmetric cool-off locks. User choices: wire **Alpaca (paper+live)** live first, add **Zerodha Kite Connect** + **Interactive Brokers** as connectors; kill-switch = **reduce-only** (block orders that OPEN/INCREASE a position — new longs/new shorts — but ALLOW orders that CLOSE one: sells on open longs, buys on open shorts); cool-off lasts **until today's market close**; tilt thresholds **start off, user sets both** (daily loss % + round-trips/hour); gate behind a **new top "Trader Pro" tier**.
