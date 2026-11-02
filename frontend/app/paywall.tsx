@@ -163,7 +163,7 @@ export default function PaywallScreen() {
               <Pressable onPress={restore} disabled={working} style={styles.linkBtn} testID="paywall-restore-button"><Text style={styles.restoreText}>Restore Purchases</Text></Pressable>
               <Pressable onPress={confirmDismiss} disabled={working} style={styles.linkBtn} testID="paywall-continue-free-button"><Text style={styles.freeText}>Continue with free version (Soft Lock + ads)</Text></Pressable>
 
-              <Text style={styles.legal}>Cancel anytime in Google Play. By continuing you accept our <Text style={styles.link} onPress={() => router.push("/data-deletion")}>Terms & Privacy Policy</Text>.</Text>
+              <Text style={styles.legal}>Cancel anytime in Google Play. By continuing you accept our <Text style={styles.link} onPress={() => router.push("/terms-of-service")}>Terms</Text> & <Text style={styles.link} onPress={() => router.push("/privacy-policy")}>Privacy Policy</Text>.</Text>
             </View>
           </ScrollView>
         )}

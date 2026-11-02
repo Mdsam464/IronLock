@@ -71,7 +71,7 @@ export default function CreateAccount() {
             <Text style={styles.terms}>By continuing, you agree to our{"\n"}
               <Text style={styles.link} onPress={() => router.push("/privacy-policy" as any)}>Privacy Policy</Text>
               <Text> and </Text>
-              <Text style={styles.link} onPress={() => router.push("/privacy-policy" as any)}>Terms of Service.</Text>
+              <Text style={styles.link} onPress={() => router.push("/terms-of-service" as any)}>Terms of Service.</Text>
             </Text>
           </View>
         )}

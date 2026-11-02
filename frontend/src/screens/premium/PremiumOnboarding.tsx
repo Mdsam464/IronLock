@@ -40,7 +40,7 @@ export default function PremiumOnboarding({ setup, onBack, onDone }: { setup: Se
       {m.busy && <ActivityIndicator testID="premium-busy" color={C.blue} />}
       {m.page >= 6 && m.page < 10 && <TextAction testID="premium-purchase-or-restore" title="Purchase a plan / Restore purchases" onPress={checkout} disabled={m.busy} />}
       <TextAction testID="premium-continue-free" title={active ? "Continue with current access" : "Continue free — not now"} onPress={m.skip} disabled={m.busy} />
-      {m.page >= 6 && <View style={s.links}><TextAction testID="premium-privacy" title="Privacy" onPress={() => router.push("/privacy-policy")} /><TextAction testID="premium-terms" title="Terms" onPress={() => router.push("/data-deletion")} /></View>}
+      {m.page >= 6 && <View style={s.links}><TextAction testID="premium-privacy" title="Privacy" onPress={() => router.push("/privacy-policy")} /><TextAction testID="premium-terms" title="Terms" onPress={() => router.push("/terms-of-service")} /></View>}
     </ScrollView>}
     <Sheet title={faq === null ? "Question" : FAQS[faq][0]} visible={faq !== null} onClose={() => setFaq(null)}><Text testID="premium-faq-answer" style={s.answer}>{faq === null ? "" : FAQS[faq][1]}</Text><TextAction testID="premium-faq-close" title="Got it" onPress={() => setFaq(null)} /></Sheet>
   </SafeAreaView>;

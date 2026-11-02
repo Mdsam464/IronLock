@@ -759,6 +759,15 @@ export default function SettingsScreen() {
           />
           <View style={styles.separator} />
           <SettingsRow
+            icon={FileText}
+            title="Terms of Service"
+            subtitle="The rules for using IronLock, including trading and broker features."
+            plain
+            onPress={() => { mixpanel.track("terms_of_service_row_tapped"); router.push("/terms-of-service" as any); }}
+            testID="terms-of-service-row"
+          />
+          <View style={styles.separator} />
+          <SettingsRow
             icon={Trash2}
             title="Delete my data"
             subtitle="Permanently erase all data tied to this device from our servers."
