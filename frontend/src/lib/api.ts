@@ -382,6 +382,7 @@ export const api = {
       verified?: boolean;
       current_period_end?: string | null;
       is_trial?: boolean;
+      trial_available?: boolean;
       trial_consumed?: boolean;
       is_trial_expired?: boolean;
       trial_started_at?: string | null;

@@ -4264,7 +4264,7 @@ async def premium_status(
             _is_test = device_id.strip() in _excl["device_ids"]
         except Exception:
             _is_test = False
-        return {"active": False, "tier": None, "is_test_device": _is_test}
+        return {"active": False, "tier": None, "trial_available": True, "is_test_device": _is_test}
     status = doc.get("status")
     cpe = doc.get("current_period_end")
     if cpe:
@@ -4340,6 +4340,11 @@ async def premium_status(
         # Trial-mode fields — the client uses these to render the
         # countdown chip and to decide when to route to the paywall.
         "is_trial": is_trial,
+        # A fresh 7-day trial can only be granted when NO premium_users row
+        # exists yet (trial/start is idempotent — any existing trial/paid row
+        # blocks a new trial). The client uses this to show trial-first copy
+        # only when a trial is actually available.
+        "trial_available": False,
         # NOTE: `trial_consumed` retained for backwards compat with
         # older clients — same semantics as the new `is_trial_expired`.
         "trial_consumed": is_trial_expired,

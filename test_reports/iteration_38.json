@@ -1,0 +1,45 @@
+{
+  "summary": "Retest of the paywall entitlement fixes from iteration_37, covering backend and frontend at mobile size 390x844 with seeded TEST devices (paid-active annual, lapsed monthly, trader_pro, fresh/no-row). BOTH HIGH BUGS ARE FIXED. (1) Paid Premium user: /paywall renders, also when reached via /broker-circuit circuit-upgrade. It is not bounced, and the Trader Pro cards are visible and tappable. (2) Lapsed subscriber: /premium/status returns trial_available:false and the CTA reads 'Get Premium'. The cards have no '7-day no-card trial' line, show 'Cancel anytime in Google Play' and drop 'optional' from the price. The disclosures read 'Auto-renews until cancelled. / Full Premium access immediately.' and the trial note is hidden. Tapping the CTA on web shows the native-only error and the screen does not get stuck. On native the code path is premiumStatus → trial_available false → completePurchase(selected); this was code-verified, because web cannot reach it. A trader_pro device opening /paywall auto-redirects to '/'. New user: trial_available:true, CTA 'Start 7-day Free Trial', cards show '7-day no-card trial', '$X/year optional' and 'No automatic charge', disclosures say 'No card. No automatic renewal.', and the trial note is shown. Visiting the paywall does not create a premium row. Web confirm: close (x) and Continue-free raise window.confirm. Cancel stays on /paywall; accept goes to '/' (and to /onboarding-intro with context=onboarding). The Trader Pro annual and monthly cards raise a confirm with the correct price; accepting calls m.buy, which on web shows 'Purchase didn't complete'. Regression: the title, the Monthly/Annual tabs (Save 58%), the Trader Pro section and Restore ('No prior purchases found...') are all present. Lifetime and Day Pass are absent. Tab/card selection toggles aria-checked both ways. No page errors. No deprecated Expo packages were touched.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "tests/test_paywall_pricing.py", "issue": "5 pre-existing tests are stale and fail. They expect the old plan set (with lifetime/without day passes and trader_pro) and the old prices ($49.99 / ₹999). This reflects stale tests, not an API bug; update or delete them."},
+      {"endpoint": "GET /api/premium/status", "issue": "active = status in ('active','lifetime') but _PREMIUM_ACTIVE_STATUSES also includes 'grace'. A user in a Play grace period shows as inactive, and the paywall offers them 'Get Premium' (a re-purchase) although they are still entitled. This is pre-existing and low priority."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Onboarding page 9 (PremiumOnboarding.tsx:21,23)", "issue": "This page still uses status.trial_consumed rather than the new trial_available. A lapsed paid user (trial_consumed=false) going through the onboarding pager sees 'Start 7-day Free Trial' on page 9. Tapping it runs m.activate(), which now falls back to purchase, so the user is not stuck. But the label promises a free trial and a Play charge sheet appears instead. Switch both lines to trial_available === false.", "affected_testIDs": ["premium-onboarding"]}
+    ],
+    "design_issues": [
+      {"screen": "/paywall", "issues": [
+        "For a lapsed or paid user on web, the CTA error still says 'Start your free trial in the installed IronLock Android app...' (usePremiumOnboarding.ts:106). This is wrong copy when trial_available is false; use 'Subscribe in the installed IronLock Android app'.",
+        "The subtitle 'Pick your plan — start free.' is shown even when trial_available is false (lapsed or paid users).",
+        "Paid Premium users see their Premium plan cards with no 'Current plan' marker. The CTA just reads 'Continue', which is fine but makes the screen ambiguous.",
+        "The Trader Pro purchase error on web is the generic 'Purchase didn't complete. Please try again.', and the link below it reads 'Retry status and prices'. Consider the same native-only message used for the trial."
+      ]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_paywall_trial_available.py", "/app/backend/tests/seed_paywall_devices.py", "/app/test_reports/pytest/pytest_results_iter38.xml"],
+  "action_items": [
+    "MEDIUM: PremiumOnboarding.tsx:21,23 should use status.trial_available === false, not trial_consumed, so that page 9 matches the paywall copy and routing.",
+    "LOW: usePremiumOnboarding.ts:106 should make the web/native-only message depend on trial availability ('Subscribe in the Android app' when trial_available is false).",
+    "LOW: Make the paywall subtitle depend on trial availability, and consider a 'Current plan' badge for active paid users.",
+    "LOW: When trial_available is true but trialStart fails (fingerprint reuse), activate() silently falls back to the Play purchase sheet even though the button said 'Start 7-day Free Trial'. Consider showing a message or flipping the label first.",
+    "LOW: Update the stale tests/test_paywall_pricing.py to the current plan set and prices."
+  ],
+  "critical_code_review_comments": [
+    "paywall.tsx:59: the redirect condition (acted || tier==='trader_pro') is correct. The Continue CTA for an active paid user sets acted and redirects home, which was verified.",
+    "usePremiumOnboarding.activate: the fallback order is correct (active → finish; trial_available !== false → trialStart then refresh; still inactive → completePurchase(selected)). trialStart errors are swallowed so the code falls through to purchase. That is intended, but see the LOW item about the user's expectation.",
+    "Backend trial_available is a simple row-existence check: no row means true. A fingerprint-reused reinstall still reports true until trial/start rejects it; the client fallback covers this case."
+  ],
+  "updated_files": ["/app/backend/tests/seed_paywall_devices.py (added TEST_pw_trader_pro and TEST_pw_fresh_new)", "/app/backend/tests/test_paywall_trial_available.py (new, 5 tests)"],
+  "success_rate": {"backend": "100% (5/5 new trial_available tests; 17/22 including older suites, where the 5 failures are stale pricing tests)", "frontend": "100% of the requested retest checks pass"},
+  "seed_data_creation": "TEST_pw_paid_active, TEST_pw_lapsed_paid, TEST_pw_trader_pro and TEST_pw_fresh_new were seeded via seed_paywall_devices.py and removed with --cleanup. The pytest fixture seeds and cleans up automatically.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Set the web device with localStorage 'ironlock_device_id' = JSON.stringify(id) before going to /paywall. Use page.on('dialog') to accept or dismiss window.confirm. Run the backend tests with EXPO_PUBLIC_BACKEND_URL exported (frontend/.env uses the EXPO_PUBLIC_BACKEND_URL key). On web, the CTA and Trader Pro purchases always error, which is expected.",
+  "rca_of_issue": "Both iteration_37 HIGH bugs are verified fixed: the paywall redirect now considers tier, and the backend trial_available flag drives the CTA, card copy and purchase fallback."
+}

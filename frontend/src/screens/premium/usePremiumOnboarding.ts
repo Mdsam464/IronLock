@@ -75,27 +75,8 @@ export function usePremiumOnboarding(setup: Setup, onDone: () => void) {
     const id = await getOrCreateDeviceId(); await api.pushSettingsUpdate(id, { trial_reminders: true });
     setReminder(status?.is_trial ? await syncTrialReminders() : "Notifications enabled. Reminders will be scheduled after your trial starts.");
   });
-  const activate = () => void execute(async () => {
-    const id = await getOrCreateDeviceId(); await api.registerDevice(id);
-    let fresh = await api.premiumStatus(id);
-    if (!fresh.active) {
-      if (!NATIVE_AVAILABLE) throw new Error("Start your free trial in the installed IronLock Android app. No trial or charge was started here. You can continue free.");
-      const fp = await native.getInstallFingerprint();
-      if (!fp) throw new Error("Could not verify this installation. Please retry in the Android app.");
-      await api.trialStart(id, setupIntent(setup), fp, "onboarding_7d");
-      fresh = await api.premiumStatus(id);
-    }
-    if (!fresh.active) throw new Error("A free trial isn't available for this installation. Choose a subscription or continue free.");
-    setStatus(fresh);
-    await saveOnboarding({ premiumChoice: fresh.is_trial ? "trial" : "paid", premiumPage: 10, premiumPlan: selected, dismissedPaywall: true });
-    setReminder(await syncTrialReminders().catch(() => "Reminders couldn't be scheduled. Enable them in Settings; in-app reminders remain available."));
-    setPage(10);
-  });
-  const retry = () => { setError(""); setReady(false); setLoadVersion(v => v + 1); };
-  // Trader Pro is a real paid subscription (no trial) — purchase + verify,
-  // then jump to the success page. Only works on a native build.
-  const buy = (tier: "trader_pro" | "trader_pro_monthly") => void execute(async () => {
-    const id = await getOrCreateDeviceId(); await api.registerDevice(id);
+  // Verify + record a completed Google Play purchase, then jump to success.
+  const completePurchase = async (id: string, tier: PlanTier) => {
     const result = await purchaseTier(tier);
     if (!result?.productId || !result?.purchaseToken) throw new Error("Purchase didn't complete. Please try again.");
     await api.googlePlayVerify({
@@ -108,6 +89,42 @@ export function usePremiumOnboarding(setup: Setup, onDone: () => void) {
     setStatus(fresh);
     await saveOnboarding({ premiumChoice: "paid", premiumPage: 10, dismissedPaywall: true });
     setPage(10);
+  };
+  // Premium Annual/Monthly: start the 7-day free trial first. If a trial
+  // can't be granted (already active, lapsed/paid subscriber, or reinstall
+  // fingerprint block), fall back to purchasing the selected plan so the
+  // user is never stuck with no way to buy.
+  const activate = () => void execute(async () => {
+    const id = await getOrCreateDeviceId(); await api.registerDevice(id);
+    let fresh = await api.premiumStatus(id);
+    if (fresh.active) {
+      setStatus(fresh);
+      await saveOnboarding({ premiumChoice: fresh.is_trial ? "trial" : "paid", premiumPage: 10, premiumPlan: selected, dismissedPaywall: true });
+      setPage(10);
+      return;
+    }
+    if (!NATIVE_AVAILABLE) throw new Error("Open the installed IronLock Android app to start your trial or subscribe. Nothing was charged here. You can continue free.");
+    const fp = await native.getInstallFingerprint();
+    if (!fp) throw new Error("Could not verify this installation. Please retry in the Android app.");
+    if (fresh.trial_available !== false) {
+      try { await api.trialStart(id, setupIntent(setup), fp, "onboarding_7d"); } catch { /* fall through to purchase */ }
+      fresh = await api.premiumStatus(id);
+      setStatus(fresh);
+    }
+    if (fresh.active) {
+      await saveOnboarding({ premiumChoice: fresh.is_trial ? "trial" : "paid", premiumPage: 10, premiumPlan: selected, dismissedPaywall: true });
+      setReminder(await syncTrialReminders().catch(() => "Reminders couldn't be scheduled. Enable them in Settings; in-app reminders remain available."));
+      setPage(10);
+      return;
+    }
+    // Trial unavailable → buy the selected Premium plan instead.
+    await completePurchase(id, selected);
+  });
+  const retry = () => { setError(""); setReady(false); setLoadVersion(v => v + 1); };
+  // Trader Pro is a real paid subscription (no trial) — purchase + verify.
+  const buy = (tier: PlanTier) => void execute(async () => {
+    const id = await getOrCreateDeviceId(); await api.registerDevice(id);
+    await completePurchase(id, tier);
   });
   return { page, selected, plans, status, estimatedEnd, ready, busy, error, reminder, go, select, skip, activate, enableReminders, retry, buy };
 }

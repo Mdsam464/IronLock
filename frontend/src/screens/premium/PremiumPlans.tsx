@@ -1,4 +1,4 @@
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Body, CheckLine, P, u, type IconName } from "./premium-ui";
 import type { PremiumOnboardingModel } from "./usePremiumOnboarding";
@@ -6,6 +6,7 @@ import type { PremiumOnboardingModel } from "./usePremiumOnboarding";
 export function ChoosePlanPremium({ model: m }: { model: PremiumOnboardingModel }) {
   const annual = m.plans.find(p => p.tier === "annual"), monthly = m.plans.find(p => p.tier === "monthly");
   const savings = annual && monthly && monthly.amount > 0 ? Math.max(0, Math.round((1 - annual.amount / (monthly.amount * 12)) * 100)) : 0;
+  const trialAvail = m.status?.trial_available !== false;
   return <><View style={s.tabs} accessibilityRole="tablist">
     {(["monthly", "annual"] as const).map(tier => <Pressable key={tier} testID={`premium-tab-${tier}`} accessibilityRole="tab" aria-selected={m.selected === tier} accessibilityState={{ selected: m.selected === tier, disabled: m.busy }} disabled={m.busy} onPress={() => m.select(tier)} style={[s.tab, m.selected === tier && s.tabActive]}><Text testID={`premium-tab-${tier}-label`} style={[s.tabLabel, m.selected === tier && s.tabLabelActive]}>{tier === "annual" ? `Annual${savings ? `\nSave ${savings}%` : ""}` : "Monthly"}</Text></Pressable>)}
   </View><View style={u.stack}>
@@ -14,23 +15,22 @@ export function ChoosePlanPremium({ model: m }: { model: PremiumOnboardingModel 
       return <Pressable key={tier} testID={`premium-plan-${tier}`} accessibilityRole="radio" aria-checked={m.selected === tier} accessibilityLabel={`${tier}: ${plan?.price || "price unavailable"} per ${plan?.period || tier}. Optional after your no-card trial.`} accessibilityState={{ checked: m.selected === tier, disabled: m.busy }} disabled={m.busy} onPress={() => m.select(tier)} style={({ pressed }) => [s.plan, m.selected === tier && s.planSelected, pressed && s.pressed]}>
         {tier === "annual" && savings > 0 && <View style={s.badge}><Text testID="premium-annual-badge" style={s.badgeText}>Best value</Text></View>}
         <Ionicons name="ribbon" color="#F7B711" size={29} /><View style={u.flex}><Text testID={`premium-plan-${tier}-title`} style={u.cardTitle}>{tier === "annual" ? "Annual" : "Monthly"}</Text>
-          <View testID={`premium-plan-${tier}-terms`}><CheckLine id={`premium-plan-${tier}-trial`} text="7-day no-card trial" /><CheckLine id={`premium-plan-${tier}-price`} text={plan ? `${plan.price}/${plan.period} optional` : "Price unavailable"} /><CheckLine id={`premium-plan-${tier}-billing`} text="No automatic charge" /></View>
+          <View testID={`premium-plan-${tier}-terms`}>{trialAvail && <CheckLine id={`premium-plan-${tier}-trial`} text="7-day no-card trial" />}<CheckLine id={`premium-plan-${tier}-price`} text={plan ? `${plan.price}/${plan.period}${trialAvail ? " optional" : ""}` : "Price unavailable"} /><CheckLine id={`premium-plan-${tier}-billing`} text={trialAvail ? "No automatic charge" : "Cancel anytime in Google Play"} /></View>
         </View><Ionicons name={m.selected === tier ? "checkmark-circle" : "chevron-forward"} size={23} color={m.selected === tier ? P.blue : P.secondary} />
       </Pressable>;
     })}
-  </View><View testID="premium-plan-disclosures" style={s.disclosures}>{["No card. No automatic renewal.", "Full Premium access during trial.", "Android protection requires permissions."].map((text, i) => <CheckLine key={text} id={`premium-plan-disclosure-${i}`} text={text} />)}</View>
+  </View><View testID="premium-plan-disclosures" style={s.disclosures}>{(trialAvail ? ["No card. No automatic renewal.", "Full Premium access during trial.", "Android protection requires permissions."] : ["Auto-renews until cancelled.", "Full Premium access immediately.", "Android protection requires permissions."]).map((text, i) => <CheckLine key={text} id={`premium-plan-disclosure-${i}`} text={text} />)}</View>
   <SmartPlans model={m} /></>;
 }
 
 function SmartPlans({ model: m }: { model: PremiumOnboardingModel }) {
   const smart = m.plans.filter(p => p.smart);
   if (!smart.length) return null;
-  const confirmBuy = (tier: "trader_pro" | "trader_pro_monthly", price: string, period: string) =>
-    Alert.alert(
-      "Get Trader Pro",
-      `You'll be charged ${price}/${period} via Google Play (no free trial). Cancel anytime in Google Play.`,
-      [{ text: "Cancel", style: "cancel" }, { text: "Continue", onPress: () => m.buy(tier) }],
-    );
+  const confirmBuy = (tier: "trader_pro" | "trader_pro_monthly", price: string, period: string) => {
+    const body = `You'll be charged ${price}/${period} via Google Play (no free trial). Cancel anytime in Google Play.`;
+    if (Platform.OS === "web") { if (typeof window !== "undefined" && window.confirm(`Get Trader Pro\n\n${body}`)) m.buy(tier); return; }
+    Alert.alert("Get Trader Pro", body, [{ text: "Cancel", style: "cancel" }, { text: "Continue", onPress: () => m.buy(tier) }]);
+  };
   return <View style={s.smartWrap}>
     <View style={s.smartHead}><Ionicons name="flash" color={P.blue} size={18} /><Text testID="premium-smart-title" style={u.cardTitle}>Trader Pro · Smart Features</Text></View>
     <Body id="premium-smart-desc">Connect your broker and auto-cancel tilt trades with the circuit breaker. Billed as a subscription — no trial.</Body>

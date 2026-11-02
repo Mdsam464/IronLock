@@ -523,3 +523,12 @@ only activate in the production Android build.
 - Removed the `_maybe_consume_trial` per-lock hook — the timer is now purely wall-clock.
 - Vault chip is now a **live countdown** ("N days · Xh · Ym left") with a warn variant (< 24h) and an inline UPGRADE button.
 - `TRIAL_DURATION_DAYS` is env-tunable (default 7).
+
+## Update — Unified paywall (2026-11-02)
+- Replaced the old standalone `/paywall` UI app-wide with the page-6/10 premium plan picker (`ChoosePlanPremium`), so the paywall looks/behaves the same everywhere it opens.
+- Subscriptions only: Premium Annual, Premium Monthly, Trader Pro Annual, Trader Pro Monthly. Lifetime Freedom and Day Pass removed.
+- Premium Annual/Monthly = trial-first: starts the 7-day free trial; `usePremiumOnboarding.activate()` now falls back to purchasing the selected plan when a trial can't be granted (lapsed/paid subscriber or reinstall fingerprint block). Trader Pro = direct paid Google Play subscription (no trial).
+- Backend `GET /api/premium/status` now returns `trial_available` (true only when no premium_users row exists). UI copy (CTA label, card trial line, disclosures) switches on it. Onboarding page 9 CTA also uses `trial_available` instead of `trial_consumed`.
+- Preserved from old paywall: freemium-exit dialog (+ web window.confirm fallback), Android back handling, self-heal redirect (now only for top-tier `trader_pro` or after a completed action), Restore Purchases, analytics, interstitial, destination routing.
+- Live Google Play prices still drive display via `formattedPrice`; INR values are preview/web fallbacks. Real purchase/trial only testable on an Android Play build.
+- Tested: testing_agent iteration_38 — both prior HIGH bugs fixed; all paywall scenarios (new user, active-paid, lapsed, trader_pro, web confirms, regression) pass.

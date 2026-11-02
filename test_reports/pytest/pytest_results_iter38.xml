@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="5" skipped="0" tests="22" time="5.637" timestamp="2026-11-02T03:46:41.909773+00:00" hostname="agent-env-7c48c3a2-0f48-4ea5-9d5a-a476549954d7"><testcase classname="tests.test_paywall_trial_available" name="test_fresh_device_trial_available" time="1.026" /><testcase classname="tests.test_paywall_trial_available" name="test_lapsed_paid_trial_unavailable" time="0.165" /><testcase classname="tests.test_paywall_trial_available" name="test_paid_active_premium" time="0.145" /><testcase classname="tests.test_paywall_trial_available" name="test_trader_pro_active" time="0.129" /><testcase classname="tests.test_paywall_trial_available" name="test_unknown_device_trial_available" time="0.875" /><testcase classname="tests.test_paywall_pricing.TestPricingUSD" name="test_usd_shape_and_amounts" time="0.119"><failure message="AssertionError: assert {'annual', 'l..._pro_monthly'} == {'annual', 'l...e', 'monthly'}&#10;  &#10;  Extra items in the left set:&#10;  'trader_pro'&#10;  'trader_pro_monthly'&#10;  Use -v to get more diff">tests/test_paywall_pricing.py:35: in test_usd_shape_and_amounts
+    assert {p["tier"] for p in plans} == {"monthly", "annual", "lifetime"}
+E   AssertionError: assert {'annual', 'l..._pro_monthly'} == {'annual', 'l...e', 'monthly'}
+E     
+E     Extra items in the left set:
+E     'trader_pro'
+E     'trader_pro_monthly'
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_paywall_pricing.TestPricingUSD" name="test_annual_trial_fields_usd" time="0.168"><failure message="AssertionError: assert '1 month free...en $9.99/year' == '1 month free...n $49.99/year'&#10;  &#10;  - 1 month free, then $49.99/year&#10;  ?                     -&#10;  + 1 month free, then $9.99/year">tests/test_paywall_pricing.py:55: in test_annual_trial_fields_usd
+    assert a.get("trial_copy") == "1 month free, then $49.99/year"
+E   AssertionError: assert '1 month free...en $9.99/year' == '1 month free...n $49.99/year'
+E     
+E     - 1 month free, then $49.99/year
+E     ?                     -
+E     + 1 month free, then $9.99/year</failure></testcase><testcase classname="tests.test_paywall_pricing.TestPricingUSD" name="test_lifetime_badge_best_value" time="0.133" /><testcase classname="tests.test_paywall_pricing.TestPricingUSD" name="test_monthly_no_trial" time="0.112" /><testcase classname="tests.test_paywall_pricing.TestPricingINR" name="test_inr_shape_and_amounts" time="0.144"><failure message="assert 49900 == 99900">tests/test_paywall_pricing.py:80: in test_inr_shape_and_amounts
+    assert a["amount_minor"] == 99900
+E   assert 49900 == 99900</failure></testcase><testcase classname="tests.test_paywall_pricing.TestPricingINR" name="test_annual_trial_copy_inr" time="0.123"><failure message="AssertionError: assert '1 month free, then ₹499/year' == '1 month free, then ₹999/year'&#10;  &#10;  - 1 month free, then ₹999/year&#10;  ?                     ^&#10;  + 1 month free, then ₹499/year&#10;  ?                     ^">tests/test_paywall_pricing.py:90: in test_annual_trial_copy_inr
+    assert a.get("trial_copy") == "1 month free, then ₹999/year"
+E   AssertionError: assert '1 month free, then ₹499/year' == '1 month free, then ₹999/year'
+E     
+E     - 1 month free, then ₹999/year
+E     ?                     ^
+E     + 1 month free, then ₹499/year
+E     ?                     ^</failure></testcase><testcase classname="tests.test_paywall_pricing.TestPricingProductIds" name="test_currency_omitted_returns_raw_pricing_with_product_ids" time="0.166"><failure message="AssertionError: assert {'annual', 'd...monthly', ...} == {'annual', 'l...e', 'monthly'}&#10;  &#10;  Extra items in the left set:&#10;  'day7'&#10;  'day3'&#10;  'trader_pro_monthly'&#10;  'trader_pro'&#10;  'day1'&#10;  Use -v to get more diff">tests/test_paywall_pricing.py:101: in test_currency_omitted_returns_raw_pricing_with_product_ids
+    assert set(data.keys()) == {"monthly", "annual", "lifetime"}
+E   AssertionError: assert {'annual', 'd...monthly', ...} == {'annual', 'l...e', 'monthly'}
+E     
+E     Extra items in the left set:
+E     'day7'
+E     'day3'
+E     'trader_pro_monthly'
+E     'trader_pro'
+E     'day1'
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_paywall_pricing.TestPricingRegression" name="test_invalid_currency_falls_back_to_raw" time="0.118" /><testcase classname="tests.test_paywall_pricing.TestPricingRegression" name="test_google_play_verify_fails_closed_on_unsigned" time="0.129" /><testcase classname="tests.test_trial_onboarding_offer" name="test_trial_offer_returns_7_days_and_no_auto_renew" time="0.117" /><testcase classname="tests.test_trial_onboarding_offer" name="test_trial_start_refuses_missing_fingerprint" time="0.141" /><testcase classname="tests.test_trial_onboarding_offer" name="test_trial_start_invalid_offer_returns_422" time="0.132" /><testcase classname="tests.test_trial_onboarding_offer" name="test_trial_start_cross_device_token_rejected_403" time="0.213" /><testcase classname="tests.test_trial_onboarding_offer" name="test_onboarding_7d_fixed_trial_idempotent_and_not_auto_extended" time="0.276" /><testcase classname="tests.test_trial_onboarding_offer" name="test_same_fingerprint_mirrors_trial_on_new_device" time="0.631" /><testcase classname="tests.test_trial_onboarding_offer" name="test_legacy_offer_without_onboarding_flag_stays_configured_duration" time="0.237" /><testcase classname="tests.test_trial_onboarding_offer" name="test_existing_paid_row_untouched_when_trial_start_called" time="0.128" /></testsuite></testsuites>

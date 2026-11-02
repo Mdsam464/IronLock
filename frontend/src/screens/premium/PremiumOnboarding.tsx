@@ -18,9 +18,9 @@ export default function PremiumOnboarding({ setup, onBack, onDone }: { setup: Se
   useFocusEffect(useCallback(() => { const sub = BackHandler.addEventListener("hardwareBackPress", () => { back(); return true; }); return () => sub.remove(); }, [back]));
   const plan = m.plans.find(p => p.tier === m.selected);
   const active = !!m.status?.active;
-  const lastAction = active ? "Continue with Premium" : m.status?.trial_consumed ? "View subscription plans" : "Start 7-day Free Trial";
+  const lastAction = active ? "Continue with Premium" : m.status?.trial_available === false ? "View subscription plans" : "Start 7-day Free Trial";
   const checkout = () => router.push({ pathname: "/paywall", params: { context: "onboarding", plan: m.selected } });
-  const next = m.page === 10 ? m.skip : m.page === 9 ? m.status?.trial_consumed ? checkout : m.activate : () => m.go(m.page + 1);
+  const next = m.page === 10 ? m.skip : m.page === 9 ? m.status?.trial_available === false ? checkout : m.activate : () => m.go(m.page + 1);
   const label = m.page === 10 ? "Start Using IronLock" : m.page === 9 ? lastAction : m.page === 1 ? "Start 7-day Free Trial" : m.page === 5 ? "View Plans" : "Continue";
   return <SafeAreaView testID="premium-onboarding" style={[s.safe, m.page === 1 && s.dark]} edges={["top", "bottom"]}>
     <StatusBar style={m.page === 1 ? "light" : "dark"} />

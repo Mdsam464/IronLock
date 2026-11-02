@@ -1,0 +1,43 @@
+{
+  "summary": "Frontend-only test of the paywall swap (new ChoosePlanPremium design on /paywall), mobile viewport 390x844. PASS: /paywall shows 'Unlock IronLock Premium', the Monthly/Annual tabs ('Annual Save 58%'), Premium Annual ($9.99/year) and Monthly ($1.99/month) cards each with '7-day no-card trial', the 'Trader Pro · Smart Features' section with Annual $119.99/year and Monthly $11.99/month, the CTA 'Start 7-day Free Trial', Restore Purchases, and Continue with free version. None of Lifetime, Day Pass, 'OR SAVE WITH A PLAN', 'Beat FOMO', 'Coming soon for iOS', 'Unbreakable Discipline', Mastery or Momentum appear. Tabs and plan cards switch the selection correctly (aria-checked toggles both ways). Restore shows paywall-restore-msg 'No prior purchases found for this Google account.' The CTA shows the expected web message 'Start your free trial in the installed IronLock Android app...'. No page errors and no blank screen. Entry points: /lock-setup tier-banner-upgrade and /broker-circuit circuit-upgrade both land on the NEW paywall. /my-plan 'View Premium options' can't be reached on web: it only renders after a lock activation returns 402, and activation on web throws a native-only error first. Its code routes to /paywall, so that one is code-verified only. Close, Continue-free and the Trader Pro cards all use Alert.alert, which is a no-op in react-native-web. On web they do nothing (no dialog, no crash); on native they will work. With seeded TEST devices I found 2 HIGH entitlement-logic bugs, described in action_items. No deprecated Expo packages were checked as part of this swap (no new deps were added).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Paywall auto-redirect for paid Premium users", "issue": "VERIFIED with seeded device TEST_pw_paid_active (tier annual, active). Tapping 'UNLOCK WITH TRADER PRO' (circuit-upgrade) on /broker-circuit opens /paywall, which immediately router.replace()s to '/' because of the effect `st.active && !st.is_trial` (paywall.tsx:56-64). A paying Premium subscriber can therefore NEVER buy Trader Pro: the only Trader Pro purchase UI is on this screen. This was pre-existing logic, but it is now blocking because Trader Pro lives only on the paywall.", "testID": "circuit-upgrade / paywall-title", "priority": "HIGH"},
+      {"component": "Premium CTA fallback for lapsed / fingerprint-reused users", "issue": "premiumCTA (paywall.tsx:66) only buys when status.trial_consumed is true. The backend sets trial_consumed only when tier=='trial' && !active (server.py ~4325). VERIFIED with seeded TEST_pw_lapsed_paid (tier monthly, status expired): trial_consumed=false, so the CTA stays 'Start 7-day Free Trial' even after 'Retry status and prices'. On native, activate() calls trial/start. trial/start returns the existing non-active row (server.py ~4436), then activate throws 'A free trial isn't available...' without calling setStatus. Result: a lapsed subscriber can never resubscribe to Premium from the paywall. There is no other Premium buy control, because the plan cards only select. The same infinite-error loop hits fingerprint-reused reinstalls until the status refreshes.", "testID": "paywall-buy-button", "priority": "HIGH"},
+      {"component": "Dismiss / Trader Pro on web", "issue": "confirmDismiss (paywall.tsx:69-88) and the Trader Pro confirmBuy (PremiumPlans.tsx:28-33) use Alert.alert, which is a no-op stub in react-native-web. On web the close (x), 'Continue with free version' and Trader Pro cards do nothing, and the user can only leave via browser back. Native is fine. A Platform.OS==='web' window.confirm fallback would fix it; market-lock.tsx:231 already does this.", "testID": "paywall-close-button, paywall-continue-free-button, premium-smart-trader_pro", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Entry point /my-plan", "issue": "'View Premium options' (my-plan-premium) renders only after activateSetupLock fails with a 402. On web activation throws a native-only error before any API call, so this link could not be UI-tested. The code routes to /paywall correctly.", "affected_testIDs": ["my-plan-premium"]}
+    ],
+    "design_issues": [
+      {"screen": "/paywall", "issues": [
+        "Copy conflicts with the purchase fallback and the subscription billing. The Premium cards say 'No automatic charge' and '$X/year optional', and the disclosures say 'No card. No automatic renewal.'. Yet when the trial is consumed the CTA ('Get Premium') buys an auto-renewing Google Play subscription, and the legal line says 'Cancel anytime in Google Play'. The cards also still show '7-day no-card trial' when trial_consumed is true. This is a Play subscription-disclosure risk: render the trial copy only when the trial is available.",
+        "When the CTA trial error shows, the action link reads 'Retry status and prices', which is misleading for a trial-unavailable message.",
+        "Restore Purchases and Continue-free pressables are 40px tall (below the 44pt touch target).",
+        "Users arriving from /broker-circuit ('UNLOCK WITH TRADER PRO') land at the top on the Premium plans, and the Trader Pro section is below the fold. Consider a ?plan=trader_pro param that scrolls to or highlights it. params.plan is already read but unused."
+      ]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/seed_paywall_devices.py"],
+  "action_items": [
+    "HIGH: In paywall.tsx the auto-redirect effect must not bounce paid Premium users who came to buy Trader Pro. Only auto-redirect if the user already has the trader_pro entitlement, or pass a context (e.g. ?plan=trader_pro from broker-circuit) that disables the bypass and shows or scrolls to the Trader Pro section.",
+    "HIGH: Make premiumCTA fall back to m.buy(m.selected) whenever a trial is not obtainable: when status.tier is non-null and not active (lapsed paid), when trial_consumed is true, or when trialStart returns created:false or fingerprint_reused. Also call setStatus(fresh) in activate() before throwing, so the CTA label flips to 'Get Premium'.",
+    "MEDIUM: Add a web fallback (window.confirm) for confirmDismiss and the Trader Pro confirmBuy. Alert.alert is a no-op on react-native-web.",
+    "MEDIUM: Show the trial / no-auto-renew copy on the plan cards and disclosures only when the trial is available. When trial_consumed is true or the user lapsed, show subscription terms ('Renews automatically, cancel anytime in Google Play').",
+    "LOW: Give the Restore and Continue-free pressables a minimum height of 44."
+  ],
+  "critical_code_review_comments": [
+    "paywall.tsx:36: params.plan is read but never used. The onboarding checkout passes plan=m.selected, but the selection comes from the persisted premiumPlan, so this works by coincidence.",
+    "usePremiumOnboarding.activate/buy write premiumPage:10 into the onboarding store even when called from the standalone paywall. This is harmless now but couples the paywall to the onboarding pager state.",
+    "paywall.tsx confirmDismiss saves dismissedPaywall and the acknowledged flag before the ad and the routing. That is OK."
+  ],
+  "updated_files": ["/app/backend/tests/seed_paywall_devices.py (new test helper; seeded rows cleaned up)"],
+  "success_rate": {"backend": "N/A (frontend only)", "frontend": "85% - requested UI checks pass; 2 HIGH entitlement-state bugs + web Alert no-op"},
+  "seed_data_creation": "Temporarily seeded premium_users TEST_pw_paid_active (annual/active) and TEST_pw_lapsed_paid (monthly/expired) via tests/seed_paywall_devices.py. Both were removed with --cleanup.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Web device id is set via localStorage key 'ironlock_device_id' (value is JSON-stringified). Use seed_paywall_devices.py to create paid and lapsed states, then go to /broker-circuit, tap circuit-upgrade and inspect /paywall. Alert.alert does nothing on web. The CTA on web always shows the native-only trial message.",
+  "rca_of_issue": "Bounce: paywall.tsx:59 treats any active non-trial status as 'nothing to sell' and doesn't consider the trader_pro entitlement. Lapsed loop: the CTA branch keys on trial_consumed, which the backend only sets for tier=='trial'. Lapsed paid rows have tier monthly/annual, so the branch always picks activate(). trial/start then returns the existing inactive row and activate throws without updating status."
+}
