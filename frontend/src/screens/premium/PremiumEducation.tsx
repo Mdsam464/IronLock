@@ -16,10 +16,22 @@ export function BenefitsPremium() {
   return <><View style={u.intro}><Heading id="premium-benefits-title">Get the most{"\n"}out of IronLock</Heading><Body id="premium-benefits-description">Upgrade to Premium and unlock everything you need to stay focused and in control.</Body></View>
     <View style={u.stack}>
       <Feature id="premium-blocking-benefit" icon="shield-checkmark" title="Advanced app & website blocking" detail="Block apps, websites and categories with powerful rules." />
-      <Feature id="premium-trading-benefit" detailId="premium-trading-benefits" icon="bar-chart" title="Trading discipline tools" detail="Set trading limits, take impulse breaks, and follow your own rules." />
+      <Feature id="premium-trading-benefit" detailId="premium-trading-benefits" icon="bar-chart" title="Trading discipline tools" detail="Daily loss limits, impulse breaks and a broker circuit breaker that locks you out when you tilt." />
       <Feature id="premium-schedules-benefit" icon="calendar" title="Custom schedules" detail="Create time-based locks for work, study, or trading hours." />
       <Feature id="premium-nuclear-benefit" icon="lock-closed" title="Nuclear Lock" detail="One-tap deep lock to remove temptation anytime." />
-    </View></>;
+    </View>
+    <Card id="premium-emotional-trading-card" style={s.psych}>
+      <View style={s.psychHead}>
+        <IconBadge icon="pulse" color={P.white} background={P.red} round />
+        <Text testID="premium-emotional-title" style={u.cardTitle}>Beat emotional trading</Text>
+      </View>
+      {[
+        "Stop revenge trading after a red day",
+        "Block panic & FOMO entries",
+        "Forced cool-off breaks when you're on tilt",
+        "Daily loss & trade-count limits lock you out",
+      ].map((t, i) => <CheckLine key={t} id={`premium-emotional-${i}`} text={t} />)}
+    </Card></>;
 }
 const USE_CASES: { title: string; detail: string; icon: IconName; color: string; background: string }[] = [
   { title: "Trading discipline", detail: "Prevent overtrading and stick to your plan.", icon: "stats-chart", color: P.blue, background: P.ice },
@@ -62,4 +74,5 @@ const s = StyleSheet.create({
   timeline: { gap: 20, paddingBottom: 18 }, timelineRow: { flexDirection: "row", gap: 17, position: "relative" }, timelineLine: { position: "absolute", top: 40, bottom: -25, left: 22, width: 2, backgroundColor: "#B5D8FF" },
   info: { flexDirection: "row", gap: 10, backgroundColor: "#E3F2FF", padding: 12 }, infoText: { flex: 1, fontSize: 14, lineHeight: 20, color: P.secondary },
   reminderCard: { flexDirection: "row", alignItems: "center", gap: 15, padding: 15, borderRadius: 17, backgroundColor: P.white, marginTop: 19, minHeight: 44 }, hint: { textAlign: "center", fontSize: 12, lineHeight: 18, color: P.secondary, marginTop: 10 }, pressed: { opacity: 0.7 },
+  psych: { marginTop: 14, padding: 15, gap: 4 }, psychHead: { flexDirection: "row", alignItems: "center", gap: 11, marginBottom: 8 },
 });

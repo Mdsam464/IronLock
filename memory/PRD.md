@@ -1,5 +1,8 @@
 # IronLock — Product Requirements Document
 
+## Paywall (Premium onboarding) screen 2/10 — emotional-trading benefits (2026-11-02)
+- Added a "Beat emotional trading" card to `BenefitsPremium` (page 2/10 of the premium onboarding, `PremiumEducation.tsx`): CheckLines for "Stop revenge trading after a red day", "Block panic & FOMO entries", "Forced cool-off breaks when you're on tilt", "Daily loss & trade-count limits lock you out". Also sharpened the "Trading discipline tools" feature copy to mention the broker circuit breaker. Verified via a temporary preview route (now removed).
+
 ## Onboarding step 5/10 — Accessibility permission guide (2026-11-01)
 - On the permissions screen (step 5/10, `PermissionsScreen` in the 10-step `IronLockOnboarding` flow at `/onboarding-intro`), tapping the **Accessibility service** row now opens the rich `AccessibilityGuideModal` instead of the plain disclosure sheet (other permissions keep the sheet).
 - The modal shows the exact OEM path (Accessibility Services → Installed apps → IronLock → Toggle ON) as numbered steps + a breadcrumb; the two hops users miss — **Installed apps** and **IronLock** — now pulse-highlight in sequence (brand tint). Auto-detects the grant and closes.
