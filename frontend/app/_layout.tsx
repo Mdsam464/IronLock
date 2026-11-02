@@ -16,6 +16,7 @@ import {
   getOnboardingMeta,
   ONBOARDING_TOTAL_STEPS,
 } from "@/src/lib/analytics/onboarding-steps";
+import { resolveScreenName } from "@/src/lib/analytics/screen-names";
 import {
   crashlyticsEnable,
   crashlyticsSetUserId,
@@ -130,7 +131,7 @@ export default function RootLayout() {
   // Track dwell time on the currently-visible screen so we can compute
   // where in the funnel users drop off. On every route change we fire a
   // screen_exit with the elapsed ms on the *previous* screen.
-  const prevScreenRef = useRef<{ name: string; enteredAt: number } | null>(null);
+  const prevScreenRef = useRef<{ name: string; friendly: string; enteredAt: number } | null>(null);
   // Track session start + a pending "session_ended" timer that fires 30s
   // after the app is backgrounded and NOT resumed. Cleared on foreground.
   const sessionStartRef = useRef<number>(Date.now());
@@ -150,18 +151,22 @@ export default function RootLayout() {
     try {
       // Normalize `/blocklist` → `blocklist`, `/(tabs)/settings` → `tabs_settings`.
       const clean = pathname.replace(/^\/+/, "").replace(/[()/]+/g, "_") || "root";
+      // Human-readable analytics name for this screen (e.g. "Settings",
+      // "Broker Circuit Breaker", "Onboarding: Intent Picker").
+      const friendly = resolveScreenName(pathname);
 
       // ----- Mixpanel drop-off tracking -----
       // Fire a screen_exit for the previous screen (with dwell time) BEFORE
       // logging the new screen_enter. That way funnels can slice by dwell.
       const now = Date.now();
       const prev = prevScreenRef.current;
-      const previousScreenName = prev?.name ?? null;
+      const previousScreenName = prev?.friendly ?? null;
       if (prev && prev.name !== clean) {
         mixpanel.track("screen_exit", {
-          screen: prev.name,
+          screen: prev.friendly,
+          screen_key: prev.name,
           dwell_ms: now - prev.enteredAt,
-          next_screen: clean,
+          next_screen: friendly,
         });
 
         // Onboarding step completion — fire when leaving an onboarding
@@ -183,16 +188,17 @@ export default function RootLayout() {
             total_steps: ONBOARDING_TOTAL_STEPS,
             total_steps_in_flow: prevMeta?.totalStepsInFlow ?? ONBOARDING_TOTAL_STEPS,
             dwell_ms: now - prev.enteredAt,
-            next_screen: clean,
+            next_screen: friendly,
             // "advanced" = moved forward in onboarding; false = went to
             // paywall / dashboard / back-button (still useful signal).
             advanced_to_next_step: nextStepKey != null,
           });
         }
       }
-      prevScreenRef.current = { name: clean, enteredAt: now };
+      prevScreenRef.current = { name: clean, friendly, enteredAt: now };
       mixpanel.track("screen_enter", {
-        screen: clean,
+        screen: friendly,
+        screen_key: clean,
         previous_screen: previousScreenName,
       });
 
@@ -227,7 +233,7 @@ export default function RootLayout() {
         mixpanel.track(`Onboarding: ${meta.displayName}`, commonParams);
       }
 
-      analytics.logScreenView(clean, undefined, { previous_screen: previousScreenName });
+      analytics.logScreenView(friendly, undefined, { previous_screen: previousScreenName });
       addBreadcrumb(`nav ${pathname}`);
     } catch { /* analytics must never crash the app */ }
   }, [pathname]);
@@ -251,7 +257,7 @@ export default function RootLayout() {
         if (state === "background" || state === "inactive") {
           const now = Date.now();
           mixpanel.track("app_backgrounded", {
-            screen: prev.name,
+            screen: prev.friendly,
             dwell_ms: now - prev.enteredAt,
             is_onboarding: prev.name.includes("onboarding"),
             is_paywall: prev.name.includes("paywall"),
@@ -266,7 +272,7 @@ export default function RootLayout() {
             try {
               const p = prevScreenRef.current;
               mixpanel.track("session_ended", {
-                last_screen: p?.name ?? prev.name,
+                last_screen: p?.friendly ?? prev.friendly,
                 session_duration_ms: Date.now() - sessionStartRef.current,
                 background_dwell_ms: SESSION_END_DELAY_MS,
                 is_onboarding_exit: (p?.name ?? prev.name).includes("onboarding"),
@@ -289,7 +295,7 @@ export default function RootLayout() {
           if (Date.now() - sessionStartRef.current > 30 * 60_000) {
             sessionStartRef.current = Date.now();
           }
-          mixpanel.track("app_foregrounded", { screen: prev.name });
+          mixpanel.track("app_foregrounded", { screen: prev.friendly });
           // Also re-run trial lifecycle so the once-per-UTC-day
           // `trial_active_ping` fires if we just crossed midnight while
           // the app was in the background. Fire-and-forget.
