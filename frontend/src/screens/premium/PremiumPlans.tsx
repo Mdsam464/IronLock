@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Body, CheckLine, P, u, type IconName } from "./premium-ui";
 import type { PremiumOnboardingModel } from "./usePremiumOnboarding";
@@ -18,7 +18,35 @@ export function ChoosePlanPremium({ model: m }: { model: PremiumOnboardingModel 
         </View><Ionicons name={m.selected === tier ? "checkmark-circle" : "chevron-forward"} size={23} color={m.selected === tier ? P.blue : P.secondary} />
       </Pressable>;
     })}
-  </View><View testID="premium-plan-disclosures" style={s.disclosures}>{["No card. No automatic renewal.", "Full Premium access during trial.", "Android protection requires permissions."].map((text, i) => <CheckLine key={text} id={`premium-plan-disclosure-${i}`} text={text} />)}</View></>;
+  </View><View testID="premium-plan-disclosures" style={s.disclosures}>{["No card. No automatic renewal.", "Full Premium access during trial.", "Android protection requires permissions."].map((text, i) => <CheckLine key={text} id={`premium-plan-disclosure-${i}`} text={text} />)}</View>
+  <SmartPlans model={m} /></>;
+}
+
+function SmartPlans({ model: m }: { model: PremiumOnboardingModel }) {
+  const smart = m.plans.filter(p => p.smart);
+  if (!smart.length) return null;
+  const confirmBuy = (tier: "trader_pro" | "trader_pro_monthly", price: string, period: string) =>
+    Alert.alert(
+      "Get Trader Pro",
+      `You'll be charged ${price}/${period} via Google Play (no free trial). Cancel anytime in Google Play.`,
+      [{ text: "Cancel", style: "cancel" }, { text: "Continue", onPress: () => m.buy(tier) }],
+    );
+  return <View style={s.smartWrap}>
+    <View style={s.smartHead}><Ionicons name="flash" color={P.blue} size={18} /><Text testID="premium-smart-title" style={u.cardTitle}>Trader Pro · Smart Features</Text></View>
+    <Body id="premium-smart-desc">Connect your broker and auto-cancel tilt trades with the circuit breaker. Billed as a subscription — no trial.</Body>
+    <View style={[u.stack, { marginTop: 14 }]}>
+      {smart.map(plan => {
+        const t = plan.tier as "trader_pro" | "trader_pro_monthly";
+        const annual = t === "trader_pro";
+        return <Pressable key={t} testID={`premium-smart-${t}`} accessibilityRole="button" accessibilityLabel={`Trader Pro ${annual ? "annual" : "monthly"}: ${plan.price} per ${plan.period}`} disabled={m.busy} onPress={() => confirmBuy(t, plan.price, plan.period)} style={({ pressed }) => [s.plan, s.smartPlan, pressed && s.pressed]}>
+          {annual && <View style={s.badge}><Text style={s.badgeText}>Best value</Text></View>}
+          <Ionicons name="flash" color={P.blue} size={27} /><View style={u.flex}><Text testID={`premium-smart-${t}-title`} style={u.cardTitle}>{annual ? "Annual" : "Monthly"}</Text>
+            <View><CheckLine id={`premium-smart-${t}-price`} text={`${plan.price}/${plan.period}`} /><CheckLine id={`premium-smart-${t}-feat`} text="Broker circuit breaker + kill switch" /><CheckLine id={`premium-smart-${t}-cancel`} text="Cancel anytime in Google Play" /></View>
+          </View><Ionicons name="chevron-forward" size={23} color={P.blue} />
+        </Pressable>;
+      })}
+    </View>
+  </View>;
 }
 const FEATURES: { label: string; free: string; icon: IconName }[] = [
   { label: "Apps & websites", free: "Soft lock", icon: "shield-checkmark" }, { label: "Trading limits", free: "Included", icon: "bar-chart" },
@@ -37,6 +65,9 @@ const s = StyleSheet.create({
   plan: { borderWidth: 1.5, borderColor: P.border, borderRadius: 19, padding: 17, backgroundColor: P.white, flexDirection: "row", alignItems: "flex-start", gap: 10 }, planSelected: { borderColor: P.blue, backgroundColor: "#F9FDFF" },
   badge: { position: "absolute", top: -10, right: 15, borderRadius: 10, backgroundColor: P.blue, paddingHorizontal: 10, paddingVertical: 4 }, badgeText: { color: P.white, fontSize: 11, fontWeight: "600" },
   disclosures: { padding: 12, marginTop: 12 }, pressed: { opacity: 0.75 },
+  smartWrap: { marginTop: 22, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: P.border, paddingTop: 20 },
+  smartHead: { flexDirection: "row", alignItems: "center", gap: 9, marginBottom: 8 },
+  smartPlan: { borderColor: P.blue + "55", backgroundColor: "#F9FDFF" },
   table: { borderWidth: 1, borderColor: P.border, borderRadius: 15, overflow: "hidden", backgroundColor: P.white }, tableRow: { flexDirection: "row", alignItems: "stretch", minHeight: 53, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: P.border },
   featureCell: { width: "52%", paddingHorizontal: 8, paddingVertical: 12, flexDirection: "row", alignItems: "center", gap: 6 }, featureText: { flex: 1, fontSize: 13, lineHeight: 18, color: P.ink },
   columnTitle: { width: "24%", textAlign: "center", paddingVertical: 16, fontSize: 12, fontWeight: "700", color: P.ink }, premiumHeader: { color: P.blue, backgroundColor: "#DFF0FF" },

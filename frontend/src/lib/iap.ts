@@ -6,9 +6,10 @@ export const PRODUCT_IDS = {
   monthly: "ironlock_monthly",
   annual: "ironlock_annual",
   lifetime: "ironlock_lifetime",
-  // Top tier — unlocks the Smart Features (broker circuit breaker). Yearly
-  // subscription, verified/expired like the other subscriptions.
+  // Top tier — unlocks the Smart Features (broker circuit breaker). Two
+  // billing options, both grant the same "trader_pro" entitlement server-side.
   trader_pro: "ironlock_traderpro",
+  trader_pro_monthly: "traderpro_monthly",
   // Short-duration one-time CONSUMABLE passes. Users can re-buy the same
   // SKU once the timer expires (the backend enforces expiry via
   // `current_period_end`; Play Billing enforces the "consume before you
@@ -202,7 +203,7 @@ export async function fetchLivePrices(): Promise<Record<string, LivePrice>> {
       try { await conn(); } catch {}
     }
   } catch {}
-  const subsIds = [PRODUCT_IDS.monthly, PRODUCT_IDS.annual, PRODUCT_IDS.trader_pro];
+  const subsIds = [PRODUCT_IDS.monthly, PRODUCT_IDS.annual, PRODUCT_IDS.trader_pro, PRODUCT_IDS.trader_pro_monthly];
   const inappIds = [
     PRODUCT_IDS.lifetime,
     // Day passes are also `inapp` (one-time) products in Play Console —

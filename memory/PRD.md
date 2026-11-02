@@ -1,6 +1,13 @@
 # IronLock — Product Requirements Document
 
-## Paywall (Premium onboarding) screen 2/10 — emotional-trading benefits (2026-11-02)
+## Paywall page 6/10 — Trader Pro monthly + annual plans, live Play prices (2026-11-02)
+- Reorganized Trader Pro into TWO plans, both granting the same `trader_pro` entitlement: **Annual** (`ironlock_traderpro`, base plan `ironlock-traderpro`, ₹9,999/yr fallback) and **Monthly** (`traderpro_monthly`, base plan `traderpro-monthly`, ₹999/mo fallback).
+- Backend: `PRICING` now has `trader_pro` (annual, ₹9999) + `trader_pro_monthly` (₹999) with a `grants: "trader_pro"` field; `PRODUCT_ID_TO_TIER` honors `grants` so both products store/grant `trader_pro`. `/premium/pricing` emits both (`per year` / `per month`).
+- Frontend iap.ts: added `PRODUCT_IDS.trader_pro_monthly="traderpro_monthly"` + included in `subsIds`/`fetchLivePrices`. Prices are live-synced from Google Play via `extractLivePrice` (subscriptionOfferDetails→formattedPrice); paywall + onboarding use `live?.display || fallback`, so changing the price in Play Console updates the app automatically (one base plan per product → auto-selected).
+- Premium onboarding page 6/10 (`ChoosePlanPremium` in `PremiumPlans.tsx`): added a "Trader Pro · Smart Features" section with Annual + Monthly cards; `usePremiumOnboarding` builds the smart plans (live price) and adds a real `buy(tier)` action (purchaseTier → googlePlayVerify → premiumStatus → success page; no trial). Standalone `/paywall` also lists both (TIER_ORDER + TIER_TO_PRODUCT_ID). Verified via temporary harness route (removed): both cards render with prices.
+- Testing note: real purchase/verify only works on a native Play build (license-test purchases for whitelisted testers). Play Console: create subscription `traderpro_monthly` (base plan `traderpro-monthly`) and ensure `ironlock_traderpro` base plan `ironlock-traderpro` is active.
+
+
 - Added a "Beat emotional trading" card to `BenefitsPremium` (page 2/10 of the premium onboarding, `PremiumEducation.tsx`): CheckLines for "Stop revenge trading after a red day", "Block panic & FOMO entries", "Forced cool-off breaks when you're on tilt", "Daily loss & trade-count limits lock you out". Also sharpened the "Trading discipline tools" feature copy to mention the broker circuit breaker. Verified via a temporary preview route (now removed).
 
 ## Onboarding step 5/10 — Accessibility permission guide (2026-11-01)

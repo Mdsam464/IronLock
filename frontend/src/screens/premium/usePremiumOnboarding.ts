@@ -5,13 +5,14 @@ import { api } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 import { loadOnboarding, saveOnboarding } from "@/src/lib/onboarding-store";
-import { fetchLivePrices, PRODUCT_IDS, type LivePrice } from "@/src/lib/iap";
+import { fetchLivePrices, PRODUCT_IDS, purchaseTier, type LivePrice } from "@/src/lib/iap";
 import { setupIntent, type Setup } from "@/src/lib/setup-model";
 import { ensurePermission } from "@/src/lib/push";
 import { syncTrialReminders } from "@/src/lib/trial-reminders";
 
 export type PremiumStatus = Awaited<ReturnType<typeof api.premiumStatus>>;
-export type Plan = { tier: "annual" | "monthly"; price: string; amount: number; period: string; live: boolean };
+export type PlanTier = "annual" | "monthly" | "trader_pro" | "trader_pro_monthly";
+export type Plan = { tier: PlanTier; label?: string; price: string; amount: number; period: string; live: boolean; smart?: boolean };
 export type PremiumOnboardingModel = ReturnType<typeof usePremiumOnboarding>;
 export function formatTrialDate(value?: string | null) {
   const date = new Date(value || "");
@@ -46,11 +47,20 @@ export function usePremiumOnboarding(setup: Setup, onDone: () => void) {
         if (!alive) return;
         setStatus(st); setEstimatedEnd(offer.estimated_end); setSelected(ob.premiumPlan || "annual");
         setPage(Math.max(1, Math.min(st.active ? 10 : 9, ob.premiumPage || 1)));
-        setPlans((["annual", "monthly"] as const).flatMap(tier => {
-          const plan = prices.plans.find(p => p.tier === tier); if (!plan) return [];
-          const local = live[PRODUCT_IDS[tier]];
-          return [{ tier, price: local?.display || plan.amount_display, amount: local?.amountMicros ? local.amountMicros / 1000000 : plan.amount_minor / 100, period: tier === "annual" ? "year" : "month", live: !!local }];
-        }));
+        setPlans([
+          ...(["annual", "monthly"] as const).flatMap(tier => {
+            const plan = prices.plans.find(p => p.tier === tier); if (!plan) return [];
+            const local = live[PRODUCT_IDS[tier]];
+            return [{ tier, price: local?.display || plan.amount_display, amount: local?.amountMicros ? local.amountMicros / 1000000 : plan.amount_minor / 100, period: tier === "annual" ? "year" : "month", live: !!local }];
+          }),
+          // Trader Pro — Smart Features. Real paid subscriptions (no trial);
+          // prices shown live from Google Play when available.
+          ...(["trader_pro", "trader_pro_monthly"] as const).flatMap(tier => {
+            const plan = prices.plans.find(p => p.tier === tier); if (!plan) return [];
+            const local = live[PRODUCT_IDS[tier]];
+            return [{ tier, label: plan.label, price: local?.display || plan.amount_display, amount: local?.amountMicros ? local.amountMicros / 1000000 : plan.amount_minor / 100, period: tier === "trader_pro" ? "year" : "month", live: !!local, smart: true }];
+          }),
+        ]);
       } catch { if (alive) setError("Couldn't load trial status and prices. Check your connection and retry."); }
       finally { if (alive) setReady(true); }
     })();
@@ -82,5 +92,22 @@ export function usePremiumOnboarding(setup: Setup, onDone: () => void) {
     setPage(10);
   });
   const retry = () => { setError(""); setReady(false); setLoadVersion(v => v + 1); };
-  return { page, selected, plans, status, estimatedEnd, ready, busy, error, reminder, go, select, skip, activate, enableReminders, retry };
+  // Trader Pro is a real paid subscription (no trial) — purchase + verify,
+  // then jump to the success page. Only works on a native build.
+  const buy = (tier: "trader_pro" | "trader_pro_monthly") => void execute(async () => {
+    const id = await getOrCreateDeviceId(); await api.registerDevice(id);
+    const result = await purchaseTier(tier);
+    if (!result?.productId || !result?.purchaseToken) throw new Error("Purchase didn't complete. Please try again.");
+    await api.googlePlayVerify({
+      device_id: id, product_id: result.productId, purchase_token: result.purchaseToken,
+      is_subscription: !!result.isSubscription, receipt_dump: result.raw,
+      original_json: result.originalJson, signature: result.signature,
+    });
+    const fresh = await api.premiumStatus(id);
+    if (!fresh.active) throw new Error("We couldn't confirm the purchase. If you were charged, use Restore in Settings.");
+    setStatus(fresh);
+    await saveOnboarding({ premiumChoice: "paid", premiumPage: 10, dismissedPaywall: true });
+    setPage(10);
+  });
+  return { page, selected, plans, status, estimatedEnd, ready, busy, error, reminder, go, select, skip, activate, enableReminders, retry, buy };
 }

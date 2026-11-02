@@ -359,8 +359,11 @@ PRICING = {
     # Trader Pro — the top tier. Everything in Lifetime PLUS the Smart
     # Features: live broker integration + the tilt circuit breaker (daily
     # drawdown / round-trip kill switch with reduce-only enforcement).
-    # Billed yearly; the standard time-based expiry check downgrades it.
-    "trader_pro": {"inr": 1499900, "usd": 14999, "label": "Trader Pro", "product_id": "ironlock_traderpro", "trial_days": 0},
+    # Two billing options, both grant the SAME "trader_pro" entitlement.
+    # Prices here are only fallbacks — the paywall shows live Google Play
+    # prices when running on a real build.
+    "trader_pro": {"inr": 999900, "usd": 11999, "label": "Trader Pro (Annual)", "product_id": "ironlock_traderpro", "grants": "trader_pro", "trial_days": 0},
+    "trader_pro_monthly": {"inr": 99900, "usd": 1199, "label": "Trader Pro (Monthly)", "product_id": "traderpro_monthly", "grants": "trader_pro", "trial_days": 0},
     # Short-duration one-time day passes — low-friction hook for
     # traders / occasional users who don't want to commit to a subscription.
     # These are Google Play CONSUMABLE products so the user can re-purchase
@@ -371,8 +374,10 @@ PRICING = {
     "day7": {"inr": 3000, "usd": 75,  "label": "7-Day Pass",  "product_id": "ironlock_7d", "duration_days": 7,  "is_pass": True},
 }
 
-# Map Play Store product IDs back to internal tiers
-PRODUCT_ID_TO_TIER = {v["product_id"]: tier for tier, v in PRICING.items()}
+# Map Play Store product IDs back to the entitlement tier they grant. Some
+# plans (e.g. monthly/annual Trader Pro) are separate products/prices but
+# grant the same entitlement, so honor an explicit "grants" override.
+PRODUCT_ID_TO_TIER = {v["product_id"]: v.get("grants", tier) for tier, v in PRICING.items()}
 # Tiers that come from a one-time CONSUMABLE product (not subscription, not
 # lifetime). Server grants a fixed duration and lets the standard time-based
 # expiration check downgrade them once `current_period_end` passes.
@@ -3004,6 +3009,14 @@ async def get_pricing(currency: Optional[str] = None):
                     "amount_minor": PRICING["trader_pro"][c],
                     "amount_display": _format_amount(PRICING["trader_pro"][c], c),
                     "billing": "per year",
+                    "badge": "Smart Features",
+                },
+                {
+                    "tier": "trader_pro_monthly",
+                    "label": PRICING["trader_pro_monthly"]["label"],
+                    "amount_minor": PRICING["trader_pro_monthly"][c],
+                    "amount_display": _format_amount(PRICING["trader_pro_monthly"][c], c),
+                    "billing": "per month",
                     "badge": "Smart Features",
                 },
             ],
