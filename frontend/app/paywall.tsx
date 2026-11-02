@@ -75,7 +75,7 @@ export default function PaywallScreen() {
   const confirmDismiss = useCallback(() => {
     analytics.logEvent("paywall_dismiss_prompted");
     const title = "Continue with free version?";
-    const body = "The free version includes Soft Lock (up to 1 hour per session) with rewarded ads. Premium unlocks unlimited Hard Lock, anti-uninstall, and removes all ads.";
+    const body = "The free version includes Soft Lock (up to 1 hour per session) with rewarded ads. It does NOT include the Trader Pro trading features — no broker connection, circuit breaker, or kill switch. Premium unlocks unlimited Hard Lock, anti-uninstall, and removes all ads; Trader Pro adds the broker circuit breaker.";
     if (Platform.OS === "web") {
       if (typeof window !== "undefined" && window.confirm(`${title}\n\n${body}`)) doContinueFree();
       else analytics.logEvent("paywall_dismissed_stay");
@@ -161,7 +161,7 @@ export default function PaywallScreen() {
               </Pressable>
 
               <Pressable onPress={restore} disabled={working} style={styles.linkBtn} testID="paywall-restore-button"><Text style={styles.restoreText}>Restore Purchases</Text></Pressable>
-              <Pressable onPress={confirmDismiss} disabled={working} style={styles.linkBtn} testID="paywall-continue-free-button"><Text style={styles.freeText}>Continue with free version (Soft Lock + ads)</Text></Pressable>
+              <Pressable onPress={confirmDismiss} disabled={working} style={styles.linkBtn} testID="paywall-continue-free-button"><Text style={styles.freeText}>Continue with free version (Soft Lock + ads · no trading features)</Text></Pressable>
 
               <Text style={styles.legal}>Cancel anytime in Google Play. By continuing you accept our <Text style={styles.link} onPress={() => router.push("/terms-of-service")}>Terms</Text> & <Text style={styles.link} onPress={() => router.push("/privacy-policy")}>Privacy Policy</Text>.</Text>
             </View>
