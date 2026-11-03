@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { getLocales } from "expo-localization";
 import { api } from "@/src/lib/api";
@@ -6,6 +7,7 @@ import { getOrCreateDeviceId } from "@/src/lib/device";
 import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 import { loadOnboarding, saveOnboarding } from "@/src/lib/onboarding-store";
 import { fetchLivePrices, PRODUCT_IDS, purchaseTier, type LivePrice } from "@/src/lib/iap";
+import { rcEnabled, rcPrices, rcPurchaseTier } from "@/src/lib/revenuecat";
 import { setupIntent, type Setup } from "@/src/lib/setup-model";
 import { ensurePermission } from "@/src/lib/push";
 import { syncTrialReminders } from "@/src/lib/trial-reminders";
@@ -30,6 +32,8 @@ export function usePremiumOnboarding(setup: Setup, onDone: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [reminder, setReminder] = useState("Notifications are optional. In-app reminders show before your trial ends.");
+  const [needsSignIn, setNeedsSignIn] = useState(false);
+  const ackSignIn = () => setNeedsSignIn(false);
   const running = useRef(false);
   const execute = async (action: () => Promise<void>) => {
     if (running.current) return;
@@ -44,6 +48,8 @@ export function usePremiumOnboarding(setup: Setup, onDone: () => void) {
         const id = await getOrCreateDeviceId(); await api.registerDevice(id);
         const currency = getLocales()[0]?.regionCode === "IN" ? "inr" : "usd";
         const [ob, st, prices, offer, live] = await Promise.all([loadOnboarding(), api.premiumStatus(id), api.pricing(currency), api.trialOffer(), NATIVE_AVAILABLE ? fetchLivePrices() : Promise.resolve({} as Record<string, LivePrice>)]);
+        // iOS prices come from RevenueCat/App Store (StoreKit), not Google Play.
+        const rc = Platform.OS === "ios" && rcEnabled ? await rcPrices() : {};
         if (!alive) return;
         setStatus(st); setEstimatedEnd(offer.estimated_end); setSelected(ob.premiumPlan || "annual");
         setPage(Math.max(1, Math.min(st.active ? 10 : 9, ob.premiumPage || 1)));
@@ -51,14 +57,14 @@ export function usePremiumOnboarding(setup: Setup, onDone: () => void) {
           ...(["annual", "monthly"] as const).flatMap(tier => {
             const plan = prices.plans.find(p => p.tier === tier); if (!plan) return [];
             const local = live[PRODUCT_IDS[tier]];
-            return [{ tier, price: local?.display || plan.amount_display, amount: local?.amountMicros ? local.amountMicros / 1000000 : plan.amount_minor / 100, period: tier === "annual" ? "year" : "month", live: !!local }];
+            return [{ tier, price: rc[tier]?.display || local?.display || plan.amount_display, amount: local?.amountMicros ? local.amountMicros / 1000000 : plan.amount_minor / 100, period: tier === "annual" ? "year" : "month", live: !!(rc[tier] || local) }];
           }),
           // Trader Pro — Smart Features. Real paid subscriptions (no trial);
-          // prices shown live from Google Play when available.
+          // prices shown live from the store (Google Play / App Store) when available.
           ...(["trader_pro", "trader_pro_monthly"] as const).flatMap(tier => {
             const plan = prices.plans.find(p => p.tier === tier); if (!plan) return [];
             const local = live[PRODUCT_IDS[tier]];
-            return [{ tier, label: plan.label, price: local?.display || plan.amount_display, amount: local?.amountMicros ? local.amountMicros / 1000000 : plan.amount_minor / 100, period: tier === "trader_pro" ? "year" : "month", live: !!local, smart: true }];
+            return [{ tier, label: plan.label, price: rc[tier]?.display || local?.display || plan.amount_display, amount: local?.amountMicros ? local.amountMicros / 1000000 : plan.amount_minor / 100, period: tier === "trader_pro" ? "year" : "month", live: !!(rc[tier] || local), smart: true }];
           }),
         ]);
       } catch { if (alive) setError("Couldn't load trial status and prices. Check your connection and retry."); }
@@ -75,8 +81,28 @@ export function usePremiumOnboarding(setup: Setup, onDone: () => void) {
     const id = await getOrCreateDeviceId(); await api.pushSettingsUpdate(id, { trial_reminders: true });
     setReminder(status?.is_trial ? await syncTrialReminders() : "Notifications enabled. Reminders will be scheduled after your trial starts.");
   });
-  // Verify + record a completed Google Play purchase, then jump to success.
+  // iOS: purchase via RevenueCat (StoreKit), then record the entitlement
+  // server-side so Trader Pro's broker kill-switch stays server-enforced.
+  const completeApplePurchase = async (id: string, tier: PlanTier) => {
+    const res = await rcPurchaseTier(tier as RcTier);
+    if (!res.ok) {
+      if (res.code === "SIGN_IN_REQUIRED") { setNeedsSignIn(true); throw new Error("Sign in with Google to subscribe on iPhone."); }
+      if (res.code === "USER_CANCELLED") throw new Error("Purchase canceled.");
+      throw new Error(res.error);
+    }
+    await api.appleEntitlement({
+      device_id: id, tier: res.tier, product_id: res.productId,
+      is_trial: res.isTrial, expires_at: res.expiresAt ?? null, rc_app_user_id: res.rcUserId ?? null,
+    });
+    const fresh = await api.premiumStatus(id);
+    if (!fresh.active) throw new Error("We couldn't confirm the purchase. If you were charged, use Restore in Settings.");
+    setStatus(fresh);
+    await saveOnboarding({ premiumChoice: res.isTrial ? "trial" : "paid", premiumPage: 10, dismissedPaywall: true });
+    setPage(10);
+  };
+  // Verify + record a completed purchase, then jump to success.
   const completePurchase = async (id: string, tier: PlanTier) => {
+    if (Platform.OS === "ios") { await completeApplePurchase(id, tier); return; }
     const result = await purchaseTier(tier);
     if (!result?.productId || !result?.purchaseToken) throw new Error("Purchase didn't complete. Please try again.");
     await api.googlePlayVerify({
@@ -103,6 +129,10 @@ export function usePremiumOnboarding(setup: Setup, onDone: () => void) {
       setPage(10);
       return;
     }
+    // iOS: the 7-day free trial is Apple's introductory offer on the Premium
+    // package, so "start trial" == purchase the selected Premium plan (the
+    // App Store shows "7 days free, then …"). No fingerprint trial on iOS.
+    if (Platform.OS === "ios") { await completeApplePurchase(id, selected); return; }
     if (!NATIVE_AVAILABLE) throw new Error("Open the installed IronLock Android app to start your trial or subscribe. Nothing was charged here. You can continue free.");
     const fp = await native.getInstallFingerprint();
     if (!fp) throw new Error("Could not verify this installation. Please retry in the Android app.");
@@ -126,5 +156,5 @@ export function usePremiumOnboarding(setup: Setup, onDone: () => void) {
     const id = await getOrCreateDeviceId(); await api.registerDevice(id);
     await completePurchase(id, tier);
   });
-  return { page, selected, plans, status, estimatedEnd, ready, busy, error, reminder, go, select, skip, activate, enableReminders, retry, buy };
+  return { page, selected, plans, status, estimatedEnd, ready, busy, error, reminder, needsSignIn, ackSignIn, go, select, skip, activate, enableReminders, retry, buy };
 }

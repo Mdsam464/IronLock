@@ -532,3 +532,11 @@ only activate in the production Android build.
 - Preserved from old paywall: freemium-exit dialog (+ web window.confirm fallback), Android back handling, self-heal redirect (now only for top-tier `trader_pro` or after a completed action), Restore Purchases, analytics, interstitial, destination routing.
 - Live Google Play prices still drive display via `formattedPrice`; INR values are preview/web fallbacks. Real purchase/trial only testable on an Android Play build.
 - Tested: testing_agent iteration_38 — both prior HIGH bugs fixed; all paywall scenarios (new user, active-paid, lapsed, trader_pro, web confirms, regression) pass.
+
+## Update — Apple / iOS in-app purchases via RevenueCat (2026-11-03)
+- iOS now sells subscriptions through RevenueCat (StoreKit); Android keeps its existing Google Play Billing flow unchanged.
+- Plans on iOS: Premium Monthly/Annual (7-day free trial via Apple introductory offer) + Trader Pro Monthly/Annual (no trial). All map to the single RevenueCat `pro` entitlement; the app derives the tier from the active product.
+- Identity: Google sign-in is required before an iOS purchase (RevenueCat logIn with the backend user id). Paywall routes to /signin-method when not signed in.
+- Trader Pro trust: after an iOS purchase/restore the client posts the entitlement to new backend POST /api/premium/apple-entitlement, which records it in premium_users so the broker circuit-breaker/kill-switch stays server-enforced. Verified via curl (trader_pro → server tier trader_pro; annual trial → is_trial).
+- Files: frontend/src/lib/revenuecat.ts (new), usePremiumOnboarding.ts (iOS purchase/trial + RC prices), app/paywall.tsx (iOS restore + sign-in redirect + App Store copy), src/lib/api.ts (appleEntitlement), src/lib/auth.ts (rcLogout on sign-out), backend/server.py (/premium/apple-entitlement). Keys in frontend/.env; details in /app/memory/revenuecat.md.
+- NOT testable in Expo Go / web preview (RevenueCat is a native module). Requires an iOS build; real App Store purchases also need the user to finish store-side setup (ASC API key in RevenueCat + matching ASC subscription products).

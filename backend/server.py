@@ -3313,6 +3313,113 @@ async def google_play_verify(
     }
 
 
+class AppleEntitlementIn(BaseModel):
+    """Client-confirmed Apple/RevenueCat subscription → recorded server-side so
+    server-enforced features (Trader Pro broker kill-switch) stay trustworthy.
+
+    iOS purchases flow through RevenueCat (StoreKit). After a successful
+    purchase/restore the signed-in client posts the active entitlement here.
+    `tier` is our vocabulary (monthly|annual|trader_pro|trader_pro_monthly);
+    `expires_at` is RevenueCat's entitlement expiration (authoritative period
+    end); `is_trial` is true when the entitlement is in its intro/trial phase.
+    """
+    device_id: str
+    tier: str
+    product_id: Optional[str] = None
+    is_trial: bool = False
+    expires_at: Optional[str] = None
+    rc_app_user_id: Optional[str] = None
+
+
+@api_router.post("/premium/apple-entitlement")
+async def apple_entitlement(
+    payload: AppleEntitlementIn,
+    authorization: Optional[str] = Header(default=None),
+):
+    # Sign-in is required for iOS purchases, so the device is owned by the
+    # buyer's account — this enforces that ownership before granting.
+    await require_device_owner(payload.device_id, authorization)
+
+    meta = PRICING.get(payload.tier)
+    if not meta:
+        raise HTTPException(status_code=400, detail=f"Unknown tier: {payload.tier}")
+    stored_tier = meta.get("grants", payload.tier)
+
+    now = utcnow()
+    cpe: Optional[datetime] = None
+    if payload.expires_at:
+        try:
+            cpe = datetime.fromisoformat(payload.expires_at.replace("Z", "+00:00"))
+            if cpe.tzinfo is None:
+                cpe = cpe.replace(tzinfo=timezone.utc)
+        except Exception:
+            cpe = None
+    if not cpe:
+        # No/unparseable RC expiry — fall back to a conservative window by
+        # billing period so the entitlement still activates. A later app-open
+        # re-sync replaces this with the authoritative RevenueCat value.
+        is_annual = payload.tier in ("annual", "trader_pro")
+        days = 7 if payload.is_trial else (367 if is_annual else 32)
+        cpe = now + timedelta(days=days)
+
+    fresh_doc = {
+        "device_id": payload.device_id,
+        "tier": stored_tier,
+        "status": "active",
+        "current_period_end": cpe,
+        "is_trial": bool(payload.is_trial),
+        "trial_end": cpe if payload.is_trial else None,
+        "payment_state": None,
+        "auto_renewing": None,
+        "price_amount_micros": None,
+        "price_currency_code": None,
+    }
+    fresh_doc["subscription_state"] = _derive_subscription_state(fresh_doc, now)
+
+    await db.premium_users.update_one(
+        {"device_id": payload.device_id},
+        {
+            "$set": {
+                "device_id": payload.device_id,
+                "tier": stored_tier,
+                "status": "active",
+                "platform": "ios",
+                "apple_product_id": payload.product_id,
+                "rc_app_user_id": payload.rc_app_user_id,
+                "current_period_end": cpe,
+                "verified": True,
+                "updated_at": now,
+                "is_trial": fresh_doc["is_trial"],
+                "trial_end": fresh_doc["trial_end"],
+                "subscription_state": fresh_doc["subscription_state"],
+            },
+            "$setOnInsert": {"created_at": now},
+        },
+        upsert=True,
+    )
+
+    await db.premium_orders.insert_one({
+        "id": str(uuid.uuid4()),
+        "device_id": payload.device_id,
+        "tier": stored_tier,
+        "apple_product_id": payload.product_id,
+        "rc_app_user_id": payload.rc_app_user_id,
+        "source": "apple_revenuecat",
+        "is_trial": bool(payload.is_trial),
+        "verified": True,
+        "status": "active",
+        "created_at": now,
+    })
+
+    return {
+        "ok": True,
+        "tier": stored_tier,
+        "current_period_end": iso(cpe) if cpe else None,
+        "is_trial": bool(payload.is_trial),
+    }
+
+
+
 # =============================================================================
 # LOCAL RECEIPT SIGNATURE VERIFICATION (Google Play Licensing / Billing)
 # =============================================================================

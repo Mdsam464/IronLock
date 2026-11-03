@@ -25,6 +25,7 @@ import { getOrCreateDeviceId } from "@/src/lib/device";
 import { saveOnboarding } from "@/src/lib/onboarding-store";
 import { trackTrialLifecycle } from "@/src/lib/trial-analytics";
 import { finishPurchase, restorePurchases } from "@/src/lib/iap";
+import { rcRestore } from "@/src/lib/revenuecat";
 import { defaultSetup } from "@/src/lib/setup-model";
 import { useInterstitialAd } from "@/src/ads/useInterstitialAd";
 import { ChoosePlanPremium } from "@/src/screens/premium/PremiumPlans";
@@ -63,6 +64,13 @@ export default function PaywallScreen() {
     }
   }, [m.ready, m.status, router, destination]);
 
+  // iOS: a purchase attempt with no signed-in account asks the hook to route
+  // to sign-in (RevenueCat needs a stable account to tie the subscription to).
+  useEffect(() => {
+    if (m.needsSignIn) { m.ackSignIn(); router.push("/signin-method" as any); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [m.needsSignIn]);
+
   const premiumCTA = () => { acted.current = true; m.activate(); };
 
   // Freemium exit — route into the free Soft Lock experience.
@@ -94,6 +102,35 @@ export default function PaywallScreen() {
 
   const restore = async () => {
     if (busy) return;
+    // iOS restore flows through RevenueCat (StoreKit), then records the
+    // entitlement server-side (same path as an iOS purchase).
+    if (Platform.OS === "ios") {
+      setBusy(true); setBusyLabel("Restoring…"); setRestoreMsg(null);
+      analytics.logEvent("paywall_restore_started");
+      try {
+        const deviceId = await getOrCreateDeviceId();
+        const ent = await rcRestore();
+        if ("error" in ent) {
+          if (ent.code === "SIGN_IN_REQUIRED") { router.push("/signin-method" as any); return; }
+          analytics.logEvent("paywall_restore_none");
+          setRestoreMsg(ent.error); return;
+        }
+        if (ent.active && ent.tier) {
+          await api.appleEntitlement({ device_id: deviceId, tier: ent.tier, product_id: ent.productId, is_trial: ent.isTrial, expires_at: ent.expiresAt ?? null, rc_app_user_id: ent.rcUserId ?? null });
+          analytics.logEvent("paywall_restore_success");
+          try { const fresh = await api.premiumStatus(deviceId); void trackTrialLifecycle(fresh); } catch { /* noop */ }
+          redirected.current = true;
+          router.replace(destination as any);
+        } else {
+          analytics.logEvent("paywall_restore_none");
+          setRestoreMsg("We couldn't find an active IronLock subscription on your Apple account.");
+        }
+      } catch (e: any) {
+        analytics.logEvent("paywall_restore_error");
+        setRestoreMsg(e?.message || "Restore failed. Please try again.");
+      } finally { setBusy(false); setBusyLabel(""); }
+      return;
+    }
     setBusy(true); setBusyLabel("Restoring…"); setRestoreMsg(null);
     analytics.logEvent("paywall_restore_started");
     try {
@@ -163,7 +200,7 @@ export default function PaywallScreen() {
               <Pressable onPress={restore} disabled={working} style={styles.linkBtn} testID="paywall-restore-button"><Text style={styles.restoreText}>Restore Purchases</Text></Pressable>
               <Pressable onPress={confirmDismiss} disabled={working} style={styles.linkBtn} testID="paywall-continue-free-button"><Text style={styles.freeText}>Continue with free version (Soft Lock + ads · no trading features)</Text></Pressable>
 
-              <Text style={styles.legal}>Cancel anytime in Google Play. By continuing you accept our <Text style={styles.link} onPress={() => router.push("/terms-of-service")}>Terms</Text> & <Text style={styles.link} onPress={() => router.push("/privacy-policy")}>Privacy Policy</Text>.</Text>
+              <Text style={styles.legal}>Cancel anytime in {Platform.OS === "ios" ? "the App Store" : "Google Play"}. By continuing you accept our <Text style={styles.link} onPress={() => router.push("/terms-of-service")}>Terms</Text> & <Text style={styles.link} onPress={() => router.push("/privacy-policy")}>Privacy Policy</Text>.</Text>
             </View>
           </ScrollView>
         )}

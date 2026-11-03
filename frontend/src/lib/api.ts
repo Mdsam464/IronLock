@@ -428,6 +428,20 @@ export const api = {
       "/premium/google-play-verify",
       { method: "POST", body: JSON.stringify(body) },
     ),
+  // Record a client-confirmed Apple/RevenueCat subscription server-side
+  // (iOS). Requires auth (sign-in is enforced before iOS purchases).
+  appleEntitlement: (body: {
+    device_id: string;
+    tier: string;
+    product_id?: string;
+    is_trial?: boolean;
+    expires_at?: string | null;
+    rc_app_user_id?: string | null;
+  }) =>
+    req<{ ok: boolean; tier: string; current_period_end: string | null; is_trial: boolean }>(
+      "/premium/apple-entitlement",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
   linkAccount: (device_id: string, email: string) =>
     req<{ ok: boolean; email: string }>("/account/link", {
       method: "POST",

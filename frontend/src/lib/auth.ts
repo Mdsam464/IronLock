@@ -128,6 +128,12 @@ export async function signOut(): Promise<void> {
   }
   await SecureStore.deleteItemAsync(SESSION_KEY);
 
+  // Clear the RevenueCat identity (iOS) so a new anonymous RC session starts.
+  try {
+    const { rcLogout } = await import("@/src/lib/revenuecat");
+    await rcLogout();
+  } catch { /* noop */ }
+
   // Analytics — reset Mixpanel identity so a new anonymous session starts.
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
