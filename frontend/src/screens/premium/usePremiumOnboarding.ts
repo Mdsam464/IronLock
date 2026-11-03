@@ -57,14 +57,14 @@ export function usePremiumOnboarding(setup: Setup, onDone: () => void) {
           ...(["annual", "monthly"] as const).flatMap(tier => {
             const plan = prices.plans.find(p => p.tier === tier); if (!plan) return [];
             const local = live[PRODUCT_IDS[tier]];
-            return [{ tier, price: rc[tier]?.display || local?.display || plan.amount_display, amount: local?.amountMicros ? local.amountMicros / 1000000 : plan.amount_minor / 100, period: tier === "annual" ? "year" : "month", live: !!(rc[tier] || local) }];
+            return [{ tier, price: rc[tier]?.display || local?.display || plan.amount_display, amount: rc[tier]?.amount ?? (local?.amountMicros ? local.amountMicros / 1000000 : plan.amount_minor / 100), period: tier === "annual" ? "year" : "month", live: !!(rc[tier] || local) }];
           }),
           // Trader Pro — Smart Features. Real paid subscriptions (no trial);
           // prices shown live from the store (Google Play / App Store) when available.
           ...(["trader_pro", "trader_pro_monthly"] as const).flatMap(tier => {
             const plan = prices.plans.find(p => p.tier === tier); if (!plan) return [];
             const local = live[PRODUCT_IDS[tier]];
-            return [{ tier, label: plan.label, price: rc[tier]?.display || local?.display || plan.amount_display, amount: local?.amountMicros ? local.amountMicros / 1000000 : plan.amount_minor / 100, period: tier === "trader_pro" ? "year" : "month", live: !!(rc[tier] || local), smart: true }];
+            return [{ tier, label: plan.label, price: rc[tier]?.display || local?.display || plan.amount_display, amount: rc[tier]?.amount ?? (local?.amountMicros ? local.amountMicros / 1000000 : plan.amount_minor / 100), period: tier === "trader_pro" ? "year" : "month", live: !!(rc[tier] || local), smart: true }];
           }),
         ]);
       } catch { if (alive) setError("Couldn't load trial status and prices. Check your connection and retry."); }

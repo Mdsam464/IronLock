@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { Platform } from "react-native";
 import { useRouter } from "expo-router";
 
 import { getOrCreateDeviceId } from "@/src/lib/device";
@@ -61,7 +62,10 @@ export default function Index() {
           router.replace("/(tabs)");
           return;
         }
-        if (ob.dismissedPaywall) {
+        // iOS has no free tier — a non-subscribed user always lands on the
+        // paywall (they can start the 7-day free trial there). Android keeps
+        // freemium: respect a prior "continue free" choice.
+        if (ob.dismissedPaywall && Platform.OS !== "ios") {
           router.replace("/(tabs)");
           return;
         }

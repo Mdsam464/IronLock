@@ -96,9 +96,14 @@ export default function PaywallScreen() {
   }, [doContinueFree]);
 
   useFocusEffect(useCallback(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => { analytics.logEvent("paywall_back_pressed"); confirmDismiss(); return true; });
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      // iOS has no free tier: block back until the user starts the trial /
+      // subscribes (or is already active). Android keeps the freemium exit.
+      if (Platform.OS === "ios" && !m.status?.active) { analytics.logEvent("paywall_back_blocked_ios"); return true; }
+      analytics.logEvent("paywall_back_pressed"); confirmDismiss(); return true;
+    });
     return () => sub.remove();
-  }, [confirmDismiss]));
+  }, [confirmDismiss, m.status?.active]));
 
   const restore = async () => {
     if (busy) return;
@@ -171,9 +176,11 @@ export default function PaywallScreen() {
       <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <View style={styles.header}>
           <Text style={styles.headerStage}>PREMIUM</Text>
-          <Pressable onPress={confirmDismiss} hitSlop={20} style={styles.close} accessibilityLabel="Close paywall" accessibilityRole="button" testID="paywall-close-button">
-            <Text style={styles.closeText}>×</Text>
-          </Pressable>
+          {!(Platform.OS === "ios" && !m.status?.active) && (
+            <Pressable onPress={confirmDismiss} hitSlop={20} style={styles.close} accessibilityLabel="Close paywall" accessibilityRole="button" testID="paywall-close-button">
+              <Text style={styles.closeText}>×</Text>
+            </Pressable>
+          )}
         </View>
 
         {!m.ready ? (
@@ -198,7 +205,9 @@ export default function PaywallScreen() {
               </Pressable>
 
               <Pressable onPress={restore} disabled={working} style={styles.linkBtn} testID="paywall-restore-button"><Text style={styles.restoreText}>Restore Purchases</Text></Pressable>
-              <Pressable onPress={confirmDismiss} disabled={working} style={styles.linkBtn} testID="paywall-continue-free-button"><Text style={styles.freeText}>Continue with free version (Soft Lock + ads · no trading features)</Text></Pressable>
+              {Platform.OS !== "ios" && (
+                <Pressable onPress={confirmDismiss} disabled={working} style={styles.linkBtn} testID="paywall-continue-free-button"><Text style={styles.freeText}>Continue with free version (Soft Lock + ads · no trading features)</Text></Pressable>
+              )}
 
               <Text style={styles.legal}>Cancel anytime in {Platform.OS === "ios" ? "the App Store" : "Google Play"}. By continuing you accept our <Text style={styles.link} onPress={() => router.push("/terms-of-service")}>Terms</Text> & <Text style={styles.link} onPress={() => router.push("/privacy-policy")}>Privacy Policy</Text>.</Text>
             </View>

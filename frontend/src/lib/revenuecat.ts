@@ -146,8 +146,8 @@ function deriveFromCustomerInfo(info: any, pidMap: Record<string, RcTier>): RcEn
 }
 
 /** Localized price strings per tier for the iOS paywall (e.g. "₹999.00"). */
-export async function rcPrices(): Promise<Partial<Record<RcTier, { display: string; isTrial: boolean }>>> {
-  const out: Partial<Record<RcTier, { display: string; isTrial: boolean }>> = {};
+export async function rcPrices(): Promise<Partial<Record<RcTier, { display: string; isTrial: boolean; amount?: number }>>> {
+  const out: Partial<Record<RcTier, { display: string; isTrial: boolean; amount?: number }>> = {};
   if (!rcEnabled) return out;
   try {
     const mod = await loadRc();
@@ -161,8 +161,9 @@ export async function rcPrices(): Promise<Partial<Record<RcTier, { display: stri
       const tier = PACKAGE_TIER[pkg.identifier];
       if (!tier) continue;
       const display = pkg?.product?.priceString;
+      const amount = Number(pkg?.product?.price) || undefined;
       const hasTrial = !!(pkg?.product?.introPrice && Number(pkg.product.introPrice.price) === 0);
-      if (display) out[tier] = { display, isTrial: hasTrial };
+      if (display) out[tier] = { display, isTrial: hasTrial, amount };
     }
   } catch { /* ignore */ }
   return out;

@@ -547,3 +547,12 @@ only activate in the production Android build.
 - Config: backend/.env APPLE_AUDIENCES="com.ironlock.app,host.exp.Exponent"; app.json ios.usesAppleSignIn=true; dep expo-apple-authentication ~8.0.8. PyJWT[crypto] already present.
 - Files: backend/server.py (auth_apple + globals + /auth/me), frontend src/lib/auth.ts (signInWithApple, isAppleAuthAvailable), src/lib/auth-actions.ts (doApple), app/signin-method.tsx (button). Verified: forged token → 401; lint clean; screen renders.
 - Testable only on a real iOS build (Apple sign-in is native). The "Sign in with Apple" capability is added automatically by Expo prebuild via usesAppleSignIn.
+
+## Update — iOS: no freemium + new subscription prices (2026-11-03)
+- iOS has NO free tier now: index.tsx always routes a non-subscribed iOS user to /paywall (Android keeps freemium). On iOS the paywall hides "Continue with free version" and the × close, and blocks hardware back until the user starts the 7-day free trial / subscribes (or is already active). The only path in is Start 7-day Free Trial → Apple intro offer.
+- New iOS prices set in RevenueCat (USD base + INR):
+  - Premium Monthly $9.99 / ₹199 (7-day trial), Annual $99.99 / ₹1999 (7-day trial)
+  - Trader Pro Monthly $19.99 / ₹999 (no trial), Annual $199.99 / ₹9999 (no trial)
+- rcPrices now returns numeric amount too, so the iOS paywall's price strings AND savings badge use the real App Store prices.
+- Android prices (backend PRICING) intentionally UNCHANGED — this request was scoped to the iOS build, so iOS and Android prices now differ. Flagged to user.
+- Only verifiable on a real iOS build (RevenueCat native; real App Store prices are set store-side by the user in App Store Connect to match).

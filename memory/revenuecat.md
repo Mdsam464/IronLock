@@ -11,10 +11,10 @@ existing Google Play Billing (expo-iap + /premium/google-play-verify) flow untou
 - offering_lookup_key: default
 - bundle_id / package_name: com.ironlock.app
 - Packages (package -> product_id, price, trial):
-  - $rc_monthly        -> prodf6182cf844   ($1.99 / P1M, trial P1W)   → tier "monthly" (Premium)
-  - $rc_annual         -> prod0966867eca   ($9.99 / P1Y, trial P1W)   → tier "annual" (Premium)
-  - trader_pro_monthly -> prod71938ed5d8   ($11.99 / P1M, no trial)   → tier "trader_pro_monthly"
-  - trader_pro_annual  -> prod14d9b80611   ($119.99 / P1Y, no trial)  → tier "trader_pro"
+  - $rc_monthly        -> prodf6182cf844   ($9.99 / P1M, ₹199, trial P1W)   → tier "monthly" (Premium)
+  - $rc_annual         -> prod0966867eca   ($99.99 / P1Y, ₹1999, trial P1W)   → tier "annual" (Premium)
+  - trader_pro_monthly -> prod71938ed5d8   ($19.99 / P1M, ₹999, no trial)   → tier "trader_pro_monthly"
+  - trader_pro_annual  -> prod14d9b80611   ($199.99 / P1Y, ₹9999, no trial)  → tier "trader_pro"
 - All products are attached to the single `pro` entitlement. App distinguishes Premium vs
   Trader Pro by mapping the active entitlement's store productIdentifier → package → tier
   (see frontend/src/lib/revenuecat.ts PACKAGE_TIER).
