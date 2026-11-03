@@ -618,6 +618,37 @@ class GoogleAuthIn(BaseModel):
 JWT_ISSUER = "ironlock"
 JWT_AUDIENCE = "ironlock-app"
 
+# ----- Sign in with Apple (iOS) -----
+# Verify Apple's identity JWT against Apple's JWKS, then reuse the SAME
+# google_sub-keyed user model (like email auth uses "email:<addr>"): Apple
+# users are keyed "apple:<apple_sub>" so every existing query, migration and
+# premium gate works unchanged.
+APPLE_AUDIENCES = [a.strip() for a in os.environ.get("APPLE_AUDIENCES", "").split(",") if a.strip()]
+APPLE_ISSUER = "https://appleid.apple.com"
+_apple_jwk_client = None
+
+
+def _get_apple_jwks():
+    global _apple_jwk_client
+    if _apple_jwk_client is None:
+        _apple_jwk_client = _jwt.PyJWKClient("https://appleid.apple.com/auth/keys")
+    return _apple_jwk_client
+
+
+def _apple_sub(sub: str) -> str:
+    return f"apple:{sub}"
+
+
+class AppleAuthIn(BaseModel):
+    identity_token: str
+    device_id: Optional[str] = None
+    # Apple returns name/email ONLY on the first authorization — the client
+    # forwards them then; null on subsequent sign-ins.
+    full_name: Optional[str] = None
+    email: Optional[str] = None
+
+
+
 
 def _issue_session_jwt(google_sub: str, user_id: str) -> str:
     now = utcnow()
@@ -722,6 +753,100 @@ async def auth_google(body: GoogleAuthIn):
             "email": email,
             "name": name,
             "picture": picture,
+        },
+        "migration": migration_summary,
+    }
+
+
+@api_router.post("/auth/apple")
+async def auth_apple(body: AppleAuthIn):
+    """Verify a Sign in with Apple identity token and issue an IronLock session.
+
+    The identity token is a JWT signed by Apple; we validate it against Apple's
+    JWKS (RS256), checking audience (our bundle id / Expo Go) and issuer. The
+    client CANNOT forge it. Users are keyed "apple:<sub>" to reuse the existing
+    google_sub user model, so premium status / device migration work unchanged.
+    """
+    if not IRONLOCK_JWT_SECRET or IRONLOCK_JWT_SECRET.startswith("change-me"):
+        raise HTTPException(500, "IRONLOCK_JWT_SECRET not configured on server")
+    if not APPLE_AUDIENCES:
+        raise HTTPException(500, "APPLE_AUDIENCES not configured on server")
+
+    try:
+        signing_key = _get_apple_jwks().get_signing_key_from_jwt(body.identity_token)
+        claims = _jwt.decode(
+            body.identity_token,
+            signing_key.key,
+            algorithms=["RS256"],
+            audience=APPLE_AUDIENCES,
+            issuer=APPLE_ISSUER,
+        )
+    except Exception as e:
+        raise HTTPException(401, f"Invalid Apple identity token: {e}")
+
+    apple_sub = claims.get("sub")
+    if not apple_sub:
+        raise HTTPException(401, "Apple token missing subject")
+    user_sub = _apple_sub(apple_sub)
+
+    # Apple only returns email in the token on the first authorization; after
+    # that the client forwards what it cached (if anything).
+    email = claims.get("email") or (body.email or None)
+    name = (body.full_name or "").strip() or None
+
+    now = utcnow()
+    existing = await db.users.find_one({"google_sub": user_sub}, {"_id": 0})
+    if existing:
+        set_fields = {
+            "last_login_at": now,
+            "updated_at": now,
+            "auth_provider": "apple",
+            "apple_sub": apple_sub,
+        }
+        # Never overwrite a saved email/name with a later null.
+        if email and not existing.get("email"):
+            set_fields["email"] = email
+        if name and not existing.get("name"):
+            set_fields["name"] = name
+        update_ops: Dict[str, Any] = {"$set": set_fields}
+        if body.device_id:
+            update_ops["$addToSet"] = {"device_ids": body.device_id}
+        await db.users.update_one({"google_sub": user_sub}, update_ops)
+        user_id = existing["id"]
+        email = existing.get("email") or email
+        name = existing.get("name") or name
+    else:
+        user_id = str(uuid.uuid4())
+        await db.users.insert_one({
+            "id": user_id,
+            "google_sub": user_sub,
+            "apple_sub": apple_sub,
+            "auth_provider": "apple",
+            "email": email,
+            "name": name,
+            "picture": None,
+            "device_ids": [body.device_id] if body.device_id else [],
+            "created_at": now,
+            "updated_at": now,
+            "last_login_at": now,
+        })
+
+    migration_summary: Dict[str, int] = {}
+    if body.device_id:
+        migration_summary = await _migrate_device_to_user(body.device_id, user_sub)
+
+    session_token = _issue_session_jwt(user_sub, user_id)
+
+    return {
+        "access_token": session_token,
+        "token_type": "bearer",
+        "user": {
+            "id": user_id,
+            "google_sub": user_sub,
+            "email": email,
+            "name": name,
+            "picture": None,
+            "auth_provider": "apple",
         },
         "migration": migration_summary,
     }
@@ -1430,7 +1555,9 @@ async def auth_me(user: Dict[str, Any] = Depends(get_current_user)):
         "name": user.get("name"),
         "picture": user.get("picture"),
         "auth_provider": user.get("auth_provider") or (
-            "email" if (user.get("google_sub") or "").startswith("email:") else "google"
+            "apple" if (user.get("google_sub") or "").startswith("apple:")
+            else "email" if (user.get("google_sub") or "").startswith("email:")
+            else "google"
         ),
     }
 

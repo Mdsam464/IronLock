@@ -1,17 +1,24 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View, Text, StyleSheet, Pressable, ActivityIndicator } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import * as AppleAuthentication from "expo-apple-authentication";
 
 import { AUTH } from "@/src/lib/auth-theme";
 import { GoogleG } from "@/src/components/GoogleG";
-import { doGoogle } from "@/src/lib/auth-actions";
+import { doGoogle, doApple } from "@/src/lib/auth-actions";
+import { isAppleAuthAvailable } from "@/src/lib/auth";
 
 export default function SigninMethod() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [appleAvailable, setAppleAvailable] = useState(false);
+
+  useEffect(() => {
+    void isAppleAuthAvailable().then(setAppleAvailable);
+  }, []);
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + 8 }]}>
@@ -23,6 +30,18 @@ export default function SigninMethod() {
       <Text style={styles.sub}>For better security, please verify your identity.</Text>
 
       <View style={{ height: 22 }} />
+
+      {appleAvailable && (
+        <AppleAuthentication.AppleAuthenticationButton
+          buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+          buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+          cornerRadius={16}
+          style={styles.appleBtn}
+          onPress={() => doApple(router, setBusy)}
+          testID="apple-row"
+        />
+      )}
+
 
       <Pressable onPress={() => doGoogle(router, setBusy)} disabled={busy} testID="google-row" style={({ pressed }) => [styles.row, styles.rowActive, pressed && { opacity: 0.92 }]}>
         <GoogleG size={26} />
@@ -61,6 +80,7 @@ export default function SigninMethod() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: AUTH.bg, paddingHorizontal: 24 },
+  appleBtn: { height: 56, marginBottom: 16 },
   heading: { fontSize: 27, fontWeight: "800", color: AUTH.navy, marginTop: 22 },
   sub: { fontSize: 15, color: AUTH.text, marginTop: 10, lineHeight: 22 },
   row: { flexDirection: "row", alignItems: "center", gap: 14, backgroundColor: AUTH.card, borderWidth: 1, borderColor: AUTH.border, borderRadius: 16, paddingHorizontal: 16, height: 78, marginBottom: 16 },

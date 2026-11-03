@@ -4,6 +4,7 @@
 // / `getSession()` API.
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
+import * as AppleAuthentication from "expo-apple-authentication";
 import {
   GoogleSignin,
   statusCodes,
@@ -21,7 +22,7 @@ export interface AuthUser {
   email?: string;
   name?: string;
   picture?: string;
-  auth_provider?: "google" | "email";
+  auth_provider?: "google" | "email" | "apple";
 }
 
 export interface Session {
@@ -96,6 +97,69 @@ export async function signInWithGoogle(): Promise<Session> {
   } catch { /* noop */ }
   return session;
 }
+
+/** Is Sign in with Apple usable on this device? (iOS 13+ only.) */
+export async function isAppleAuthAvailable(): Promise<boolean> {
+  if (Platform.OS !== "ios") return false;
+  try {
+    return await AppleAuthentication.isAvailableAsync();
+  } catch {
+    return false;
+  }
+}
+
+/** Native Sign in with Apple → exchange identity token with backend → store session. */
+export async function signInWithApple(): Promise<Session> {
+  if (Platform.OS !== "ios") {
+    throw new Error("Sign in with Apple is only available on iOS.");
+  }
+  const credential = await AppleAuthentication.signInAsync({
+    requestedScopes: [
+      AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+      AppleAuthentication.AppleAuthenticationScope.EMAIL,
+    ],
+  });
+  const identityToken = credential.identityToken;
+  if (!identityToken) {
+    throw new Error("Apple did not return an identity token");
+  }
+  // Name/email come back ONLY on the first authorization — forward them now.
+  const fullName = [credential.fullName?.givenName, credential.fullName?.familyName]
+    .filter(Boolean)
+    .join(" ")
+    .trim() || undefined;
+
+  const deviceId = await getOrCreateDeviceId();
+  const res = await fetch(`${BACKEND}/api/auth/apple`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      identity_token: identityToken,
+      device_id: deviceId,
+      full_name: fullName,
+      email: credential.email ?? undefined,
+    }),
+  });
+  if (!res.ok) {
+    const t = await res.text();
+    throw new Error(`Backend rejected token: ${res.status} ${t}`);
+  }
+  const json = await res.json();
+  const session: Session = { access_token: json.access_token, user: json.user };
+  await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(session));
+
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { mixpanel } = require("@/src/lib/mixpanel");
+    if (session.user?.google_sub) {
+      await mixpanel.aliasToGoogle(session.user.google_sub);
+      mixpanel.track("auth_apple_linked", { has_email: !!session.user.email });
+      mixpanel.peopleSet({ apple_linked: true });
+    }
+  } catch { /* noop */ }
+  return session;
+}
+
 
 /** Get the currently stored session (or null). */
 export async function getSession(): Promise<Session | null> {
