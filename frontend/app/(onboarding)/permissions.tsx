@@ -37,7 +37,7 @@ const PERMS: PermItem[] = [
     hint: "Accessibility services > Installed apps > IronLock > Toggle ON",
     primerTitle: "Enable Accessibility for IronLock",
     primerBody:
-      "We'll walk you through the exact path:\n\nAccessibility Services  →  Installed apps  →  IronLock  →  Toggle ON\n\nAndroid may open the Accessibility page directly for you. We only detect which app is in the foreground — never read your screen content, text or form fields.",
+      "We'll walk you through the exact path:\n\nAccessibility Services  →  Installed apps  →  IronLock  →  Toggle ON\n\nIronLock uses the Accessibility Service only to detect which app is in the foreground, so it can show a lock screen and enforce the app-blocking, focus and trading limits you set. We never read your screen content, text or form fields, and it is never used to collect, store or share personal or sensitive data. You can turn it off anytime in Android settings.",
     primerCta: "Open Accessibility Settings",
     check: () => native.isAccessibilityEnabled(),
     request: () => native.openAccessibilitySettings(),
