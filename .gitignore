@@ -99,3 +99,6 @@ backend/**/gcp-*.json
 # NOTE: frontend/google-services.json IS committed so EAS builds and the
 # Emergent deploy container can access it. Firebase clients (not admin
 # credentials) are safe to commit — they're app-facing config, not secrets.
+.env
+.env.*
+*.env
