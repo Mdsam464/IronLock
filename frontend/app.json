@@ -67,7 +67,14 @@
         }
       ],
       "@react-native-firebase/app",
-      "@react-native-firebase/analytics",
+      [
+        "@react-native-firebase/analytics",
+        {
+          "ios": {
+            "withoutAdIdSupport": true
+          }
+        }
+      ],
       "expo-localization",
       "@react-native-firebase/messaging",
       [
