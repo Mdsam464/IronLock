@@ -556,3 +556,14 @@ only activate in the production Android build.
 - rcPrices now returns numeric amount too, so the iOS paywall's price strings AND savings badge use the real App Store prices.
 - Android prices (backend PRICING) intentionally UNCHANGED — this request was scoped to the iOS build, so iOS and Android prices now differ. Flagged to user.
 - Only verifiable on a real iOS build (RevenueCat native; real App Store prices are set store-side by the user in App Store Connect to match).
+
+## Update — iOS: AdMob removed + Firebase/Apple wiring for new bundle id (2026-11-23)
+- Bundle id is com.ironlockus.app (Android package unchanged: com.ironlock.app).
+- iOS AdMob fully removed: ads init gated to Android in src/ads/bootstrap.ts; removed iOS AdMob app id + NSUserTrackingUsageDescription from app.json (Android androidAppId kept). Resolves App Store test-AdMob-id + ATT review items.
+- Firebase: GoogleService-Info.plist wired via ios.googleServicesFile; analytics plugin set to ios.withoutAdIdSupport=true (IDFA-free Analytics; consistent with no ads/ATT). ios.config.usesNonExemptEncryption=false.
+- Google Sign-In iOS: iosUrlScheme updated to new OAuth client com.googleusercontent.apps.1007819390325-ta429d9udb9giet32hkm6s3ba3tmhkis (plist BUNDLE_ID matched com.ironlockus.app). Code uses webClientId only.
+- Apple Sign-In token revocation on account deletion (App Store 5.1.1(v)):
+  - Frontend auth.ts now sends credential.authorizationCode to /api/auth/apple.
+  - Backend: AppleAuthIn.authorization_code; _apple_client_secret() (ES256 .p8), _apple_exchange_code() stores apple_refresh_token at sign-in, _apple_revoke_token() called on /account/delete for apple users; delete endpoint now also deletes the users row and returns apple_revoked. All best-effort/no-op until keys set.
+  - Needs secrets (user skipped for now): APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY (APPLE_SIGNIN_CLIENT_ID defaults to com.ironlockus.app). Revocation activates automatically once added.
+- All native config changes require a fresh build (Publish); not testable in Expo Go.

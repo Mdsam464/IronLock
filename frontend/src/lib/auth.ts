@@ -138,6 +138,7 @@ export async function signInWithApple(): Promise<Session> {
       device_id: deviceId,
       full_name: fullName,
       email: credential.email ?? undefined,
+      authorization_code: credential.authorizationCode ?? undefined,
     }),
   });
   if (!res.ok) {

@@ -627,6 +627,89 @@ APPLE_AUDIENCES = [a.strip() for a in os.environ.get("APPLE_AUDIENCES", "").spli
 APPLE_ISSUER = "https://appleid.apple.com"
 _apple_jwk_client = None
 
+# ----- Apple server-to-server credentials (for refresh-token revocation) -----
+# Needed so we can call Apple's /auth/revoke when a user deletes their account
+# (Apple App Store Review Guideline 5.1.1(v)). Build a client-secret JWT
+# (ES256) signed with the Sign in with Apple private key (.p8).
+APPLE_TEAM_ID = os.environ.get("APPLE_TEAM_ID", "").strip()
+APPLE_KEY_ID = os.environ.get("APPLE_KEY_ID", "").strip()
+# .p8 contents; tolerate "\n"-escaped single-line form from env.
+APPLE_PRIVATE_KEY = os.environ.get("APPLE_PRIVATE_KEY", "").strip().replace("\\n", "\n")
+# For a native iOS app the Sign in with Apple client_id is the app bundle id.
+APPLE_SIGNIN_CLIENT_ID = (
+    os.environ.get("APPLE_SIGNIN_CLIENT_ID", "").strip() or "com.ironlockus.app"
+)
+APPLE_TOKEN_URL = "https://appleid.apple.com/auth/token"
+APPLE_REVOKE_URL = "https://appleid.apple.com/auth/revoke"
+
+
+def _apple_signin_configured() -> bool:
+    return bool(APPLE_TEAM_ID and APPLE_KEY_ID and APPLE_PRIVATE_KEY)
+
+
+def _apple_client_secret() -> str:
+    """Build the short-lived ES256 client-secret JWT Apple requires for the
+    /auth/token and /auth/revoke endpoints."""
+    now = utcnow()
+    return _jwt.encode(
+        {
+            "iss": APPLE_TEAM_ID,
+            "iat": int(now.timestamp()),
+            "exp": int((now + timedelta(minutes=30)).timestamp()),
+            "aud": "https://appleid.apple.com",
+            "sub": APPLE_SIGNIN_CLIENT_ID,
+        },
+        APPLE_PRIVATE_KEY,
+        algorithm="ES256",
+        headers={"kid": APPLE_KEY_ID, "alg": "ES256"},
+    )
+
+
+async def _apple_exchange_code(code: str) -> Optional[str]:
+    """Exchange the one-time authorization code for a refresh_token we can
+    store and later revoke. Returns None (best-effort) if not configured or
+    the exchange fails — sign-in must still succeed."""
+    if not _apple_signin_configured():
+        return None
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            r = await client.post(APPLE_TOKEN_URL, data={
+                "client_id": APPLE_SIGNIN_CLIENT_ID,
+                "client_secret": _apple_client_secret(),
+                "grant_type": "authorization_code",
+                "code": code,
+            })
+        if r.status_code == 200:
+            return r.json().get("refresh_token")
+        logger.warning("Apple token exchange failed: %s %s", r.status_code, r.text[:300])
+    except Exception as e:
+        logger.warning("Apple token exchange error: %s", e)
+    return None
+
+
+async def _apple_revoke_token(refresh_token: str) -> bool:
+    """Revoke the Apple refresh token (and thus the user's Sign in with Apple
+    grant). Returns True on HTTP 200."""
+    if not (_apple_signin_configured() and refresh_token):
+        return False
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            r = await client.post(APPLE_REVOKE_URL, data={
+                "client_id": APPLE_SIGNIN_CLIENT_ID,
+                "client_secret": _apple_client_secret(),
+                "token": refresh_token,
+                "token_type_hint": "refresh_token",
+            })
+        if r.status_code == 200:
+            return True
+        logger.warning("Apple token revoke failed: %s %s", r.status_code, r.text[:300])
+    except Exception as e:
+        logger.warning("Apple token revoke error: %s", e)
+    return False
+
+
 
 def _get_apple_jwks():
     global _apple_jwk_client
@@ -646,6 +729,10 @@ class AppleAuthIn(BaseModel):
     # forwards them then; null on subsequent sign-ins.
     full_name: Optional[str] = None
     email: Optional[str] = None
+    # Short-lived authorization code (also only on the first authorization).
+    # Exchanged server-side for a refresh_token so we can REVOKE the Apple
+    # grant when the user deletes their account (App Store requirement).
+    authorization_code: Optional[str] = None
 
 
 
@@ -834,6 +921,17 @@ async def auth_apple(body: AppleAuthIn):
     migration_summary: Dict[str, int] = {}
     if body.device_id:
         migration_summary = await _migrate_device_to_user(body.device_id, user_sub)
+
+    # Exchange the one-time authorization code for a refresh_token and store it
+    # so account deletion can revoke the Apple grant (best-effort; never blocks
+    # sign-in). Apple only returns the code on the first authorization.
+    if body.authorization_code:
+        refresh_token = await _apple_exchange_code(body.authorization_code)
+        if refresh_token:
+            await db.users.update_one(
+                {"google_sub": user_sub},
+                {"$set": {"apple_refresh_token": refresh_token}},
+            )
 
     session_token = _issue_session_jwt(user_sub, user_id)
 
@@ -4812,11 +4910,24 @@ async def delete_account(
         raise HTTPException(status_code=400, detail="Confirmation phrase mismatch — type DELETE")
     did = payload.device_id
 
+    # If this device belongs to a Sign in with Apple account, revoke the Apple
+    # grant first (App Store Review Guideline 5.1.1(v)) and delete the user row.
+    apple_revoked: Optional[bool] = None
+    user_doc = await db.users.find_one({"device_ids": did})
+    if user_doc:
+        if (user_doc.get("google_sub") or "").startswith("apple:"):
+            rt = user_doc.get("apple_refresh_token")
+            if rt:
+                apple_revoked = await _apple_revoke_token(rt)
+        await db.users.delete_one({"id": user_doc["id"]})
+
     deleted = {}
     for coll in ("devices", "lock_sessions", "focus_stats", "premium_users",
                  "whitelist", "blocklist", "premium_orders"):
         res = await getattr(db, coll).delete_many({"device_id": did})
         deleted[coll] = res.deleted_count
+    if user_doc:
+        deleted["users"] = 1
 
     # audit trail (no PII — only timestamp + counts + optional anonymous reason).
     # Use a keyed hash so the device_id can't be brute-force reversed from the log.
@@ -4828,10 +4939,11 @@ async def delete_account(
         "device_id_hash": _did_hash,
         "reason": (payload.reason or "")[:200],
         "deleted": deleted,
+        "apple_revoked": apple_revoked,
         "deleted_at": utcnow(),
     })
 
-    return {"ok": True, "deleted": deleted}
+    return {"ok": True, "deleted": deleted, "apple_revoked": apple_revoked}
 
 
 @api_router.post("/account/web-delete-request")
