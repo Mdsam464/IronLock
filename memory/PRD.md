@@ -567,3 +567,10 @@ only activate in the production Android build.
   - Backend: AppleAuthIn.authorization_code; _apple_client_secret() (ES256 .p8), _apple_exchange_code() stores apple_refresh_token at sign-in, _apple_revoke_token() called on /account/delete for apple users; delete endpoint now also deletes the users row and returns apple_revoked. All best-effort/no-op until keys set.
   - Needs secrets (user skipped for now): APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY (APPLE_SIGNIN_CLIENT_ID defaults to com.ironlockus.app). Revocation activates automatically once added.
 - All native config changes require a fresh build (Publish); not testable in Expo Go.
+
+## Fix — iOS EAS build pod install failure (2026-11-23)
+- Symptom: EAS iOS build failed in INSTALL_PODS: "The following Swift pods cannot yet be integrated as static libraries" (FirebaseAuth/AppCheckCore/FirebaseCrashlytics/FirebaseSessions depend on GoogleUtilities/RecaptchaInterop/nanopb which don't define modules) → pod install exit 1.
+- Root cause: adding @react-native-firebase/auth (+appcheck/crashlytics/sessions Swift pods) under default CocoaPods static-library linkage; those transitive deps don't define module maps. RNFirebase v25 (CocoaPods flow, Firebase 12.15.0).
+- Fix: expo-build-properties → ios.useFrameworks:"static" in app.json. Static frameworks define module maps (resolves Firebase error) and is the official google-mobile-ads Expo guidance for the firebase+use_frameworks case. No Podfile global needed in managed Expo. Android build props untouched.
+- iOS AdMob SDK still linked (shared package) but never initialized on iOS (bootstrap gated to Android), so the "no iosAppId" warning is non-fatal.
+- Verify on next redeploy's EAS iOS build (pod install must pass).
