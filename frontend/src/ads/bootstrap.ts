@@ -20,7 +20,9 @@ let _ready: Promise<boolean> | undefined;
 export function initializeAds(): Promise<boolean> {
   if (_ready) return _ready;
   _ready = (async () => {
-    if (Platform.OS === "web") return false;
+    // Ads run on Android only. iOS has no free tier (trial → paid), so no
+    // AdMob on iOS — never initialize the SDK there.
+    if (Platform.OS !== "android") return false;
     const allowed = await ensureAdConsent();
     if (!allowed) {
       recordEvent("init_blocked_no_consent");

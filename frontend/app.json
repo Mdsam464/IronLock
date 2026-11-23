@@ -16,9 +16,7 @@
       "config": {
         "usesNonExemptEncryption": false
       },
-      "infoPlist": {
-        "NSUserTrackingUsageDescription": "Allow tracking to show ads relevant to you and support the app"
-      }
+      "infoPlist": {}
     },
     "android": {
       "package": "com.ironlock.app",
@@ -84,8 +82,7 @@
       [
         "react-native-google-mobile-ads",
         {
-          "androidAppId": "ca-app-pub-6740674974745080~8659317665",
-          "iosAppId": "ca-app-pub-3940256099942544~1458002511"
+          "androidAppId": "ca-app-pub-6740674974745080~8659317665"
         }
       ],
       [
