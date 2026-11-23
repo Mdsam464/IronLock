@@ -592,3 +592,8 @@ only activate in the production Android build.
   2. Strips the old CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES post_install loop if present.
   Idempotent + cleanup verified by unit tests of the transform.
 - Android untouched. This is a native iOS change — only verifiable via a fresh EAS iOS build (not Expo Go / web preview). Next step: redeploy and confirm Xcode archive passes.
+
+## iOS build fix (RNFB non-modular headers, Xcode 26 / SDK 54)
+- Root cause: Expo SDK 54 + useFrameworks "static" builds RNFB pods as framework modules; React-Core headers are non-modular → -Werror.
+- Fix: expo-build-properties `ios.forceStaticLinking: [RNFBApp, RNFBAnalytics, RNFBAuth, RNFBCrashlytics, RNFBMessaging]` (official Expo fix, expo/expo#39607).
+- Removed the `$RNFirebaseAsStaticFramework` Podfile mod and all CLANG non-modular workarounds from with-ironlock-native plugin. Android untouched.
