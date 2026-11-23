@@ -9,7 +9,7 @@ existing Google Play Billing (expo-iap + /premium/google-play-verify) flow untou
 - play_app_id: app0e50c79158
 - entitlement_lookup_key: pro  (single entitlement; TIER is derived from the product/package)
 - offering_lookup_key: default
-- bundle_id / package_name: com.ironlock.app
+- bundle_id (iOS): com.ironlockus.app  |  package_name (Android): com.ironlock.app  (iOS bundle changed 2026-11-03; RevenueCat Apple app + App Store Connect must use com.ironlockus.app)
 - Packages (package -> product_id, price, trial):
   - $rc_monthly        -> prodf6182cf844   ($9.99 / P1M, ₹199, trial P1W)   → tier "monthly" (Premium)
   - $rc_annual         -> prod0966867eca   ($99.99 / P1Y, ₹1999, trial P1W)   → tier "annual" (Premium)
