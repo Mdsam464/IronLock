@@ -12,6 +12,10 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.ironlockus.app",
       "usesAppleSignIn": true,
+      "googleServicesFile": "./GoogleService-Info.plist",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
       "infoPlist": {
         "NSUserTrackingUsageDescription": "Allow tracking to show ads relevant to you and support the app"
       }
