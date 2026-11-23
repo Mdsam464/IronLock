@@ -581,3 +581,14 @@ only activate in the production Android build.
 - Root cause: under static frameworks, @react-native-firebase/app ObjC headers #import <React/...> which are non-modular; Clang errors.
 - Fix: plugins/with-ironlock-native/index.js now adds withIronLockIosModularHeaders — a withPodfile mod injecting a loop into the existing post_install that sets CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES='YES' on all Pod targets. Idempotent (skips if flag already present).
 - Verify on next redeploy's EAS iOS build (archive must pass).
+
+## iOS Firebase static-framework compile fix (chosen: keep Firebase on iOS, fix root cause)
+- That next EAS build FAILED again in @react-native-firebase/messaging (RNFBMessagingModule.m):
+  "declaration of 'RCTPromiseRejectBlock' must be imported from module 'RNFBApp.RNFBAppModule' before it is required",
+  plus missing RCT_EXPORT_MODULE / RCT_EXPORT_METHOD / RCT_EXTERN. The CLANG_ALLOW_NON_MODULAR flag only MASKED the producer-side modularity problem and caused this cascading failure.
+- Root cause: with use_frameworks! :linkage => :static, RNFB pods need to be built as static frameworks with proper module maps so React-Core symbols resolve as module imports. Confirmed via react-native-firebase docs + PR invertase#9024.
+- FINAL FIX: plugins/with-ironlock-native/index.js now uses withIronLockIosStaticFramework (replaces withIronLockIosModularHeaders). It:
+  1. Prepends `$RNFirebaseAsStaticFramework = true` as the first line of the Podfile (defined before use_frameworks!/target).
+  2. Strips the old CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES post_install loop if present.
+  Idempotent + cleanup verified by unit tests of the transform.
+- Android untouched. This is a native iOS change — only verifiable via a fresh EAS iOS build (not Expo Go / web preview). Next step: redeploy and confirm Xcode archive passes.

@@ -348,42 +348,47 @@ module.exports = function withIronLockNative(config) {
   config = withIronLockMainApplication(config);
   config = withIronLockSources(config);
   config = withIronLockManifestPostPatch(config);
-  config = withIronLockIosModularHeaders(config);
+  config = withIronLockIosStaticFramework(config);
   return config;
 };
 
 /**
- * iOS: when the project builds with static frameworks (required by
- * @react-native-firebase/* on iOS), RNFirebase's Objective-C headers do
- *   #import <React/RCTConvert.h>, <React/RCTBridgeModule.h>, etc.
- * Those React-Core headers are NOT modular, so Clang fails the archive with
- *   "include of non-modular header inside framework module 'RNFBApp...'
- *    [-Werror,-Wnon-modular-include-in-framework-module]".
+ * iOS: the project builds with static frameworks (required by
+ * @react-native-firebase/* on iOS — see expo-build-properties useFrameworks:
+ * "static"). Without extra config this fails Xcode archive with cascading
+ * module errors inside RNFirebase, e.g.
+ *   "declaration of 'RCTPromiseRejectBlock' must be imported from module
+ *    'RNFBApp.RNFBAppModule' before it is required"
+ * and missing RCT_EXPORT_MODULE / RCT_EXPORT_METHOD / RCT_EXTERN.
  *
- * The accepted fix is to allow non-modular includes in framework modules for
- * every Pod target via a Podfile post_install build setting. We inject the
- * loop INTO the existing `post_install do |installer|` block (Expo's template
- * already defines one — a Podfile may only have a single post_install).
+ * The canonical fix (react-native-firebase docs + PR invertase#9024) is to
+ * set the global `$RNFirebaseAsStaticFramework = true` at the TOP of the
+ * Podfile. This makes every RNFB pod build as a static framework with a
+ * proper module map, so React-Core symbols resolve as module imports.
+ *
+ * We DELIBERATELY do NOT inject
+ *   CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES = YES
+ * anymore. That flag only hides the producer-side modularity problem and
+ * leads to the deeper RNFBMessaging compile failures observed previously.
  */
-function withIronLockIosModularHeaders(config) {
+function withIronLockIosStaticFramework(config) {
   return withPodfile(config, (cfg) => {
     let contents = cfg.modResults.contents;
-    const FLAG = "CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES";
-    if (contents.includes(FLAG)) return cfg;
+    const DECL = "$RNFirebaseAsStaticFramework = true";
 
-    const inject =
-      "\n    installer.pods_project.targets.each do |__ironlock_t|\n" +
-      "      __ironlock_t.build_configurations.each do |__ironlock_c|\n" +
-      `        __ironlock_c.build_settings['${FLAG}'] = 'YES'\n` +
-      "      end\n" +
-      "    end\n";
+    // Remove any stale CLANG non-modular workaround we injected earlier so we
+    // don't keep two conflicting strategies in the same Podfile.
+    contents = contents.replace(
+      /\n\s*installer\.pods_project\.targets\.each do \|__ironlock_t\|[\s\S]*?__ironlock_t\.build_configurations\.each do \|__ironlock_c\|[\s\S]*?end\n\s*end\n/,
+      "\n",
+    );
 
-    const re = /(post_install do \|installer\|\n)/;
-    if (re.test(contents)) {
-      contents = contents.replace(re, `$1${inject}`);
-    } else {
-      contents += `\npost_install do |installer|${inject}end\n`;
+    if (!contents.includes(DECL)) {
+      // Inject the global as the very first line of the Podfile so it is
+      // defined before `use_frameworks!` and the target block evaluate.
+      contents = `${DECL}\n${contents}`;
     }
+
     cfg.modResults.contents = contents;
     return cfg;
   });
