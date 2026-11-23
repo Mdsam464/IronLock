@@ -63,7 +63,7 @@
       [
         "@react-native-google-signin/google-signin",
         {
-          "iosUrlScheme": "com.googleusercontent.apps.227562147839-fmlnjb5fl18unole5ao6r23nce9394fh"
+          "iosUrlScheme": "com.googleusercontent.apps.1007819390325-ta429d9udb9giet32hkm6s3ba3tmhkis"
         }
       ],
       "@react-native-firebase/app",
