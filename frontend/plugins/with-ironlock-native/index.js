@@ -19,6 +19,7 @@ const {
   withDangerousMod,
   withStringsXml,
   withMainApplication,
+  withPodfile,
   AndroidConfig,
 } = require("@expo/config-plugins");
 const fs = require("fs");
@@ -347,8 +348,46 @@ module.exports = function withIronLockNative(config) {
   config = withIronLockMainApplication(config);
   config = withIronLockSources(config);
   config = withIronLockManifestPostPatch(config);
+  config = withIronLockIosModularHeaders(config);
   return config;
 };
+
+/**
+ * iOS: when the project builds with static frameworks (required by
+ * @react-native-firebase/* on iOS), RNFirebase's Objective-C headers do
+ *   #import <React/RCTConvert.h>, <React/RCTBridgeModule.h>, etc.
+ * Those React-Core headers are NOT modular, so Clang fails the archive with
+ *   "include of non-modular header inside framework module 'RNFBApp...'
+ *    [-Werror,-Wnon-modular-include-in-framework-module]".
+ *
+ * The accepted fix is to allow non-modular includes in framework modules for
+ * every Pod target via a Podfile post_install build setting. We inject the
+ * loop INTO the existing `post_install do |installer|` block (Expo's template
+ * already defines one — a Podfile may only have a single post_install).
+ */
+function withIronLockIosModularHeaders(config) {
+  return withPodfile(config, (cfg) => {
+    let contents = cfg.modResults.contents;
+    const FLAG = "CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES";
+    if (contents.includes(FLAG)) return cfg;
+
+    const inject =
+      "\n    installer.pods_project.targets.each do |__ironlock_t|\n" +
+      "      __ironlock_t.build_configurations.each do |__ironlock_c|\n" +
+      `        __ironlock_c.build_settings['${FLAG}'] = 'YES'\n` +
+      "      end\n" +
+      "    end\n";
+
+    const re = /(post_install do \|installer\|\n)/;
+    if (re.test(contents)) {
+      contents = contents.replace(re, `$1${inject}`);
+    } else {
+      contents += `\npost_install do |installer|${inject}end\n`;
+    }
+    cfg.modResults.contents = contents;
+    return cfg;
+  });
+}
 
 /**
  * Belt-and-suspenders: after ALL withAndroidManifest mods (including

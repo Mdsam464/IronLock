@@ -574,3 +574,10 @@ only activate in the production Android build.
 - Fix: expo-build-properties → ios.useFrameworks:"static" in app.json. Static frameworks define module maps (resolves Firebase error) and is the official google-mobile-ads Expo guidance for the firebase+use_frameworks case. No Podfile global needed in managed Expo. Android build props untouched.
 - iOS AdMob SDK still linked (shared package) but never initialized on iOS (bootstrap gated to Android), so the "no iosAppId" warning is non-fatal.
 - Verify on next redeploy's EAS iOS build (pod install must pass).
+
+## Fix 2 — iOS EAS build Xcode archive failure (2026-11-23)
+- After useFrameworks:static fixed pod install, Xcode archive failed (RUN_FASTLANE) with:
+  "include of non-modular header inside framework module 'RNFBApp...': React/RCTConvert.h (and RCTBridgeModule.h, RCTEventEmitter.h) [-Werror,-Wnon-modular-include-in-framework-module]".
+- Root cause: under static frameworks, @react-native-firebase/app ObjC headers #import <React/...> which are non-modular; Clang errors.
+- Fix: plugins/with-ironlock-native/index.js now adds withIronLockIosModularHeaders — a withPodfile mod injecting a loop into the existing post_install that sets CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES='YES' on all Pod targets. Idempotent (skips if flag already present).
+- Verify on next redeploy's EAS iOS build (archive must pass).
