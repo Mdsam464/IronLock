@@ -353,8 +353,8 @@ PRESET_BLOCKLIST = {
 }
 
 PRICING = {
-    "monthly": {"inr": 9900, "usd": 199, "label": "Monthly Momentum", "product_id": "ironlock_monthly"},
-    "annual": {"inr": 49900, "usd": 999, "label": "Annual Mastery", "product_id": "ironlock_annual", "trial_days": 30},
+    "monthly": {"inr": 34900, "usd": 399, "label": "Monthly Momentum", "product_id": "ironlock_monthly"},
+    "annual": {"inr": 349900, "usd": 3999, "label": "Annual Mastery", "product_id": "ironlock_annual", "trial_days": 7},
     "lifetime": {"inr": 999900, "usd": 9999, "label": "Lifetime Freedom", "product_id": "ironlock_lifetime"},
     # Trader Pro — the top tier. Everything in Lifetime PLUS the Smart
     # Features: live broker integration + the tilt circuit breaker (daily
@@ -3197,7 +3197,7 @@ async def get_pricing(currency: Optional[str] = None):
         if monthly_annualized > 0 and annual_price < monthly_annualized:
             savings_pct = round((monthly_annualized - annual_price) * 100 / monthly_annualized)
         annual_badge = (
-            f"Save {savings_pct}% · 1 month free" if savings_pct > 0 else "1 month free"
+            f"Save {savings_pct}% · 7 days free" if savings_pct > 0 else "7 days free"
         )
         return {
             "currency": c,
@@ -3217,7 +3217,7 @@ async def get_pricing(currency: Optional[str] = None):
                     "amount_display": _format_amount(PRICING["annual"][c], c),
                     "billing": "per year",
                     "trial_days": PRICING["annual"].get("trial_days", 0),
-                    "trial_copy": "1 month free, then " + _format_amount(PRICING["annual"][c], c) + "/year",
+                    "trial_copy": "7 days free, then " + _format_amount(PRICING["annual"][c], c) + "/year",
                     "badge": annual_badge,
                 },
                 {

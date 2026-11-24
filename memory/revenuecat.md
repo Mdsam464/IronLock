@@ -9,8 +9,12 @@ IMPORTANT finding: proxy /products API does NOT accept a custom store product id
 the monthly product to `pro.monthly.discipline` and the annual product to `pro.annual.discipline`
 so they match the App Store Connect subscriptions the user already created. (Could not read the
 generated ids via proxy — GET /products returns empty; verify in dashboard.)
-Web preview shows backend-fallback prices ($9.99/yr, $1.99/mo) because rcPrices() runs only on
+Web preview shows backend-fallback prices because rcPrices() runs only on
 real iOS (Platform.OS==='ios'); real iOS build shows the live RevenueCat/App Store price.
+Backend fallback prices ALIGNED 2026-11-24: PRICING monthly usd 399/inr 34900 ($3.99/₹349),
+annual usd 3999/inr 349900 ($39.99/₹3,499), annual trial_days 7. Pricing endpoint trial_copy
++ badge now say "7 days free". Paywall (app/paywall.tsx) shows a "7-day free trial, then
+$3.99/mo or $39.99/yr" callout; Restore Purchases button already present. test_paywall_pricing.py updated.
 
 # RevenueCat — integrated (iOS only) (2026-11-03)
 Memory for interacting with the user's RevenueCat account via the integration proxy later.

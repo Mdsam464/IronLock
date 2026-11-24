@@ -35,13 +35,13 @@ class TestPricingUSD:
         assert {p["tier"] for p in plans} == {"monthly", "annual", "lifetime"}
 
         m = _find(plans, "monthly")
-        assert m["amount_minor"] == 699
-        assert m["amount_display"] == "$6.99"
+        assert m["amount_minor"] == 399
+        assert m["amount_display"] == "$3.99"
         assert m["billing"] == "per month"
 
         a = _find(plans, "annual")
-        assert a["amount_minor"] == 4999
-        assert a["amount_display"] == "$49.99"
+        assert a["amount_minor"] == 3999
+        assert a["amount_display"] == "$39.99"
         assert a["billing"] == "per year"
 
         l = _find(plans, "lifetime")
@@ -51,9 +51,9 @@ class TestPricingUSD:
 
     def test_annual_trial_fields_usd(self):
         a = _find(_get("usd")["plans"], "annual")
-        assert a.get("trial_days") == 30
-        assert a.get("trial_copy") == "1 month free, then $49.99/year"
-        assert a.get("badge") == "Save 50% · 1 month free"
+        assert a.get("trial_days") == 7
+        assert a.get("trial_copy") == "7 days free, then $39.99/year"
+        assert a.get("badge") == "Save 16% · 7 days free"
 
     def test_lifetime_badge_best_value(self):
         l = _find(_get("usd")["plans"], "lifetime")
@@ -73,12 +73,12 @@ class TestPricingINR:
         plans = data["plans"]
 
         m = _find(plans, "monthly")
-        assert m["amount_minor"] == 9900
-        assert m["amount_display"] == "₹99"
+        assert m["amount_minor"] == 34900
+        assert m["amount_display"] == "₹349"
 
         a = _find(plans, "annual")
-        assert a["amount_minor"] == 99900
-        assert a["amount_display"] == "₹999"
+        assert a["amount_minor"] == 349900
+        assert a["amount_display"] == "₹3,499"
 
         l = _find(plans, "lifetime")
         assert l["amount_minor"] == 999900
@@ -86,9 +86,9 @@ class TestPricingINR:
 
     def test_annual_trial_copy_inr(self):
         a = _find(_get("inr")["plans"], "annual")
-        assert a.get("trial_days") == 30
-        assert a.get("trial_copy") == "1 month free, then ₹999/year"
-        assert a.get("badge") == "Save 50% · 1 month free"
+        assert a.get("trial_days") == 7
+        assert a.get("trial_copy") == "7 days free, then ₹3,499/year"
+        assert a.get("badge") == "Save 16% · 7 days free"
 
 
 class TestPricingProductIds:
@@ -103,10 +103,10 @@ class TestPricingProductIds:
         assert data["annual"]["product_id"] == "ironlock_annual"
         assert data["lifetime"]["product_id"] == "ironlock_lifetime"
         # Annual carries trial_days at the raw level as well
-        assert data["annual"].get("trial_days") == 30
+        assert data["annual"].get("trial_days") == 7
         # USD amounts (raw minor units) match spec
-        assert data["monthly"]["usd"] == 699
-        assert data["annual"]["usd"] == 4999
+        assert data["monthly"]["usd"] == 399
+        assert data["annual"]["usd"] == 3999
         assert data["lifetime"]["usd"] == 9999
 
 

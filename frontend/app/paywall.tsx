@@ -169,6 +169,17 @@ export default function PaywallScreen() {
   const ctaLabel = m.status?.active ? "Continue" : trialAvail ? "Start 7-day Free Trial" : "Get Premium";
   const working = m.busy || busy;
 
+  // Clear, never-stale price summary built from live plan prices (RevenueCat
+  // on iOS, store price on Android, backend fallback otherwise).
+  const monthlyPlan = m.plans.find((p) => p.tier === "monthly");
+  const annualPlan = m.plans.find((p) => p.tier === "annual");
+  const trialPriceLine =
+    monthlyPlan && annualPlan
+      ? (trialAvail
+          ? `7-day free trial, then ${monthlyPlan.price}/mo or ${annualPlan.price}/yr`
+          : `${monthlyPlan.price}/mo or ${annualPlan.price}/yr`)
+      : null;
+
   return (
     <>
       <Stack.Screen options={{ headerShown: false, gestureEnabled: false, animation: "fade" }} />
@@ -189,6 +200,12 @@ export default function PaywallScreen() {
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
             <Text style={styles.title} testID="paywall-title">Unlock IronLock Premium</Text>
             <Text style={styles.subtitle}>{trialAvail ? "Discipline that can't be bypassed. Pick your plan — start free." : "Discipline that can't be bypassed. Pick your plan to unlock Premium."}</Text>
+
+            {trialPriceLine && !m.status?.active && (
+              <View style={styles.trialPriceWrap}>
+                <Text style={styles.trialPriceText} testID="paywall-trial-price">{trialPriceLine}</Text>
+              </View>
+            )}
 
             <ChoosePlanPremium model={m} />
 
@@ -226,7 +243,9 @@ const styles = StyleSheet.create({
   closeText: { fontSize: 32, lineHeight: 34, fontWeight: "300", color: P.ink, marginTop: -3 },
   scroll: { paddingHorizontal: 20, paddingBottom: 36 },
   title: { fontSize: 27, lineHeight: 32, fontWeight: "800", color: P.ink, letterSpacing: -0.6, marginTop: 4 },
-  subtitle: { fontSize: 15, lineHeight: 22, color: P.secondary, marginTop: 8, marginBottom: 22 },
+  subtitle: { fontSize: 15, lineHeight: 22, color: P.secondary, marginTop: 8, marginBottom: 16 },
+  trialPriceWrap: { alignSelf: "flex-start", backgroundColor: "#DFF0FF", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 20 },
+  trialPriceText: { fontSize: 13, lineHeight: 18, fontWeight: "700", color: P.blue },
   trialNote: { fontSize: 12, lineHeight: 18, color: P.secondary, textAlign: "center", marginTop: 16, paddingHorizontal: 8 },
   msgWrap: { marginTop: 16, alignItems: "center", gap: 6 },
   error: { color: "#E94B4B", textAlign: "center", fontSize: 13 },
