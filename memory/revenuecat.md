@@ -1,10 +1,16 @@
-# ⏳ PENDING TASK (2026-11-24) — BLOCKED on revoked connection
-User wants the monthly/annual Premium subscriptions to map to App Store Connect product IDs:
-- $rc_monthly -> store product id **pro.monthly.discipline**, price **$3.99 / P1M**, trial **P1W** (7 days)
-- $rc_annual  -> store product id **pro.annual.discipline**, price **$39.99 / P1Y**, trial **P1W** (7 days)
-User confirmed BOTH already exist in App Store Connect with those exact IDs (reference names: "pro monthly discipline", "pro annual discipline").
-BLOCKER: connection_state=revoked. Cannot write via proxy until user reconnects RevenueCat in payments panel.
-When reconnected (integration_confirmation: revenue_cat_connected), run /setup then POST /products to set these prices/trials. NOTE: verify whether the proxy /products API accepts a custom store product identifier field; if it only auto-generates IDs, user must set the store identifier to pro.monthly.discipline / pro.annual.discipline in the RevenueCat dashboard product settings so ASC matches.
+# ✅ DONE (2026-11-24) — monthly/annual prices + trials updated
+Reconnected OK. Ran /setup (idempotent) + POST /products:
+- $rc_monthly -> prodf6182cf844  ->  **$3.99 / P1M, trial P1W (7 days)**  → tier "monthly" (Premium)
+- $rc_annual  -> prod0966867eca  ->  **$39.99 / P1Y, trial P1W (7 days)** → tier "annual" (Premium)
+Both attached to `pro` entitlement. Frontend reads prices/trial dynamically (no code change).
+IMPORTANT finding: proxy /products API does NOT accept a custom store product identifier
+(adding store_identifier/product_id fields → 400 bad_request). It auto-generates store ids.
+=> USER must open RevenueCat dashboard → Apple app → products, and set the STORE IDENTIFIER of
+the monthly product to `pro.monthly.discipline` and the annual product to `pro.annual.discipline`
+so they match the App Store Connect subscriptions the user already created. (Could not read the
+generated ids via proxy — GET /products returns empty; verify in dashboard.)
+Web preview shows backend-fallback prices ($9.99/yr, $1.99/mo) because rcPrices() runs only on
+real iOS (Platform.OS==='ios'); real iOS build shows the live RevenueCat/App Store price.
 
 # RevenueCat — integrated (iOS only) (2026-11-03)
 Memory for interacting with the user's RevenueCat account via the integration proxy later.
@@ -19,8 +25,8 @@ existing Google Play Billing (expo-iap + /premium/google-play-verify) flow untou
 - offering_lookup_key: default
 - bundle_id (iOS): com.ironlockus.app  |  package_name (Android): com.ironlock.app  (iOS bundle changed 2026-11-03; RevenueCat Apple app + App Store Connect must use com.ironlockus.app)
 - Packages (package -> product_id, price, trial):
-  - $rc_monthly        -> prodf6182cf844   ($9.99 / P1M, ₹199, trial P1W)   → tier "monthly" (Premium)
-  - $rc_annual         -> prod0966867eca   ($99.99 / P1Y, ₹1999, trial P1W)   → tier "annual" (Premium)
+  - $rc_monthly        -> prodf6182cf844   ($3.99 / P1M, trial P1W)   → tier "monthly" (Premium)
+  - $rc_annual         -> prod0966867eca   ($39.99 / P1Y, trial P1W)   → tier "annual" (Premium)
   - trader_pro_monthly -> prod71938ed5d8   ($19.99 / P1M, ₹999, no trial)   → tier "trader_pro_monthly"
   - trader_pro_annual  -> prod14d9b80611   ($199.99 / P1Y, ₹9999, no trial)  → tier "trader_pro"
 - All products are attached to the single `pro` entitlement. App distinguishes Premium vs
