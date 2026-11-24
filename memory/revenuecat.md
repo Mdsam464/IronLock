@@ -1,3 +1,11 @@
+# ⏳ PENDING TASK (2026-11-24) — BLOCKED on revoked connection
+User wants the monthly/annual Premium subscriptions to map to App Store Connect product IDs:
+- $rc_monthly -> store product id **pro.monthly.discipline**, price **$3.99 / P1M**, trial **P1W** (7 days)
+- $rc_annual  -> store product id **pro.annual.discipline**, price **$39.99 / P1Y**, trial **P1W** (7 days)
+User confirmed BOTH already exist in App Store Connect with those exact IDs (reference names: "pro monthly discipline", "pro annual discipline").
+BLOCKER: connection_state=revoked. Cannot write via proxy until user reconnects RevenueCat in payments panel.
+When reconnected (integration_confirmation: revenue_cat_connected), run /setup then POST /products to set these prices/trials. NOTE: verify whether the proxy /products API accepts a custom store product identifier field; if it only auto-generates IDs, user must set the store identifier to pro.monthly.discipline / pro.annual.discipline in the RevenueCat dashboard product settings so ASC matches.
+
 # RevenueCat — integrated (iOS only) (2026-11-03)
 Memory for interacting with the user's RevenueCat account via the integration proxy later.
 Scope decision: RevenueCat powers **iOS** in-app subscriptions only. **Android keeps its
