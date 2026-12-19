@@ -9,12 +9,14 @@ import { AUTH } from "@/src/lib/auth-theme";
 import { GoogleG } from "@/src/components/GoogleG";
 import { doGoogle, doApple } from "@/src/lib/auth-actions";
 import { isAppleAuthAvailable } from "@/src/lib/auth";
+import { isIndianRegion } from "@/src/lib/phone-auth";
 
 export default function SigninMethod() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [appleAvailable, setAppleAvailable] = useState(false);
+  const showPhoneOption = isIndianRegion();
 
   useEffect(() => {
     void isAppleAuthAvailable().then(setAppleAvailable);
@@ -52,23 +54,16 @@ export default function SigninMethod() {
         {busy ? <ActivityIndicator color={AUTH.brand} /> : <Ionicons name="chevron-forward" size={20} color={AUTH.muted} />}
       </Pressable>
 
-      <Pressable onPress={() => router.push("/welcome-back" as any)} testID="email-row" style={({ pressed }) => [styles.row, pressed && { opacity: 0.92 }]}>
-        <View style={[styles.iconBox, { backgroundColor: AUTH.brand }]}><Ionicons name="mail" size={20} color="#FFFFFF" /></View>
-        <View style={styles.rowBody}>
-          <Text style={styles.rowTitle}>Continue with Email</Text>
-          <Text style={styles.rowSub}>Use your email and password</Text>
-        </View>
-        <Ionicons name="chevron-forward" size={20} color={AUTH.muted} />
-      </Pressable>
-
-      <Pressable onPress={() => router.push("/create-account" as any)} testID="phone-row" style={({ pressed }) => [styles.row, pressed && { opacity: 0.92 }]}>
-        <View style={[styles.iconBox, { backgroundColor: AUTH.brand }]}><Ionicons name="phone-portrait" size={20} color="#FFFFFF" /></View>
-        <View style={styles.rowBody}>
-          <Text style={styles.rowTitle}>Continue with Phone</Text>
-          <Text style={styles.rowSub}>We&apos;ll send a verification code</Text>
-        </View>
-        <Ionicons name="chevron-forward" size={20} color={AUTH.muted} />
-      </Pressable>
+      {showPhoneOption && (
+        <Pressable onPress={() => router.push("/create-account" as any)} testID="phone-row" style={({ pressed }) => [styles.row, pressed && { opacity: 0.92 }]}>
+          <View style={[styles.iconBox, { backgroundColor: AUTH.brand }]}><Ionicons name="phone-portrait" size={20} color="#FFFFFF" /></View>
+          <View style={styles.rowBody}>
+            <Text style={styles.rowTitle}>Continue with Phone (India)</Text>
+            <Text style={styles.rowSub}>We&apos;ll send an SMS verification code</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={AUTH.muted} />
+        </Pressable>
+      )}
 
       <View style={styles.secureRow}>
         <Ionicons name="lock-closed" size={14} color={AUTH.muted} />

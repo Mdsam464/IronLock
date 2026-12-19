@@ -2,7 +2,7 @@
   "expo": {
     "name": "IronLock",
     "slug": "ironlock",
-    "version": "1.0.27",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "ironlock",
@@ -20,7 +20,7 @@
     },
     "android": {
       "package": "com.ironlock.app",
-      "versionCode": 27,
+      "versionCode": 250,
       "googleServicesFile": "./google-services.json",
       "allowBackup": false,
       "adaptiveIcon": {
@@ -124,7 +124,11 @@
       "typedRoutes": true
     },
     "extra": {
-      "mixpanelToken": "1e2e6084918faa15f92503c650365452"
+      "mixpanelToken": "1e2e6084918faa15f92503c650365452",
+      "router": {},
+      "eas": {
+        "projectId": "f9f656dc-365f-494b-ac48-83488226a68f"
+      }
     },
     "runtimeVersion": {
       "policy": "appVersion"
@@ -133,6 +137,7 @@
       "enabled": false,
       "fallbackToCacheTimeout": 0,
       "checkAutomatically": "ON_LOAD"
-    }
+    },
+    "owner": "mdsam464"
   }
 }

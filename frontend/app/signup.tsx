@@ -1,6 +1,6 @@
 // Signup screen — skippable. Shown once after onboarding OR opened from
 // Settings → "Create account". White background, IronLock-blue buttons,
-// two providers only: Google Sign-In and Email + 6-digit OTP.
+// Google Sign-In and Indian (+91) Phone SMS OTP.
 //
 // Skipping is the same as "continue as guest" — the local device_id keeps
 // working, guest lock limits still apply, and the user can sign in later
@@ -22,7 +22,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 
-import { signInWithGoogle, requestEmailOtp, verifyEmailOtp } from "@/src/lib/auth";
+import { signInWithGoogle } from "@/src/lib/auth";
 import {
   requestPhoneOtp,
   verifyPhoneOtp,
@@ -44,7 +44,7 @@ const TEXT_LIGHT = "#94A3B8";
 const BORDER = "#E2E8F0";
 const SURFACE = "#F8FAFC";
 
-type Step = "provider" | "email" | "code" | "phone" | "phoneCode";
+type Step = "provider" | "phone" | "phoneCode";
 
 export default function SignupScreen() {
   const router = useRouter();
@@ -52,10 +52,6 @@ export default function SignupScreen() {
   const fromOnboarding = params.from === "onboarding";
 
   const [step, setStep] = useState<Step>("provider");
-  const [email, setEmail] = useState("");
-  const [otp, setOtp] = useState("");
-  // Phone-auth state — separate from email state so the two flows
-  // can be entered independently without stomping each other.
   const [phoneInput, setPhoneInput] = useState("");
   const [phoneE164, setPhoneE164] = useState<string | null>(null);
   const [phoneOtp, setPhoneOtp] = useState("");
@@ -63,7 +59,6 @@ export default function SignupScreen() {
   const [error, setError] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
   const cooldownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const otpInputRef = useRef<TextInput>(null);
   const phoneOtpInputRef = useRef<TextInput>(null);
   // India-only gate — computed ONCE on mount. Users outside India
   // (e.g. a US region setting) never see the "Sign in with Phone"
@@ -123,7 +118,7 @@ export default function SignupScreen() {
       if (msg.toLowerCase().includes("cancel")) {
         // user canceled — silent
       } else if (msg.toLowerCase().includes("native build") || msg.toLowerCase().includes("web preview")) {
-        setError("Google Sign-In requires the Android app. Try Email instead.");
+        setError("Google Sign-In requires the installed mobile app.");
       } else {
         setError(msg);
       }
@@ -132,63 +127,7 @@ export default function SignupScreen() {
     }
   }, [params.from, routeAfterSignIn]);
 
-  const doRequestOtp = useCallback(async () => {
-    const trimmed = email.trim().toLowerCase();
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(trimmed)) {
-      setError("Please enter a valid email address");
-      return;
-    }
-    setError(null);
-    setBusy(true);
-    try {
-      const r = await requestEmailOtp(trimmed);
-      startCooldown(r.cooldown_sec ?? 60);
-      mixpanel.track("signup_otp_requested", { from: params.from ?? "settings" });
-      setStep("code");
-      setTimeout(() => otpInputRef.current?.focus(), 250);
-    } catch (e: any) {
-      setError(e?.message || "Failed to send code");
-    } finally {
-      setBusy(false);
-    }
-  }, [email, params.from, startCooldown]);
-
-  const doVerifyOtp = useCallback(async () => {
-    const code = otp.trim();
-    if (!/^\d{6}$/.test(code)) {
-      setError("Enter the 6-digit code");
-      return;
-    }
-    setError(null);
-    setBusy(true);
-    try {
-      const s = await verifyEmailOtp(email.trim().toLowerCase(), code);
-      mixpanel.track("signup_success", { provider: "email", from: params.from ?? "settings" });
-      Alert.alert("Welcome!", `Signed in as ${s.user.email}.`);
-      await routeAfterSignIn();
-    } catch (e: any) {
-      setError(e?.message || "Verification failed");
-    } finally {
-      setBusy(false);
-    }
-  }, [email, otp, params.from, routeAfterSignIn]);
-
-  const doResend = useCallback(() => {
-    if (cooldown > 0) return;
-    setOtp("");
-    doRequestOtp();
-  }, [cooldown, doRequestOtp]);
-
-  const changeEmail = useCallback(() => {
-    setStep("email");
-    setOtp("");
-    setError(null);
-  }, []);
-
   // ---- Phone OTP handlers ----
-  // The `busy` / `cooldown` / `error` state is SHARED with the email
-  // flow because only one flow can be active at a time (the two paths
-  // don't visually coexist — they alternate via `step`).
   const doRequestPhoneOtp = useCallback(async () => {
     const e164 = normalizeIndianPhone(phoneInput);
     if (!e164) {
@@ -307,37 +246,29 @@ export default function SignupScreen() {
                 )}
               </Pressable>
 
-              <View style={styles.dividerRow}>
-                <View style={styles.dividerLine} />
-                <Text style={styles.dividerText}>or</Text>
-                <View style={styles.dividerLine} />
-              </View>
-
-              <Pressable
-                onPress={() => setStep("email")}
-                disabled={busy}
-                style={({ pressed }) => [styles.secondaryBtn, pressed && styles.secondaryBtnPressed]}
-                testID="signup-email-btn"
-              >
-                <Text style={styles.secondaryBtnText}>Continue with Email</Text>
-              </Pressable>
-
               {/* Phone sign-in — India only. Hidden entirely for
                   users whose device region is not IN so we don't
                   advertise a feature they can't use. */}
               {showPhoneOption && (
-                <Pressable
-                  onPress={() => { setStep("phone"); setError(null); }}
-                  disabled={busy}
-                  style={({ pressed }) => [
-                    styles.secondaryBtn,
-                    { marginTop: 12 },
-                    pressed && styles.secondaryBtnPressed,
-                  ]}
-                  testID="signup-phone-btn"
-                >
-                  <Text style={styles.secondaryBtnText}>Continue with Phone (India)</Text>
-                </Pressable>
+                <>
+                  <View style={styles.dividerRow}>
+                    <View style={styles.dividerLine} />
+                    <Text style={styles.dividerText}>or</Text>
+                    <View style={styles.dividerLine} />
+                  </View>
+
+                  <Pressable
+                    onPress={() => { setStep("phone"); setError(null); }}
+                    disabled={busy}
+                    style={({ pressed }) => [
+                      styles.secondaryBtn,
+                      pressed && styles.secondaryBtnPressed,
+                    ]}
+                    testID="signup-phone-btn"
+                  >
+                    <Text style={styles.secondaryBtnText}>Continue with Phone (India)</Text>
+                  </Pressable>
+                </>
               )}
 
               {error && <Text style={styles.errorText}>{error}</Text>}
@@ -345,130 +276,6 @@ export default function SignupScreen() {
               <Text style={styles.footNote}>
                 By continuing you agree to our privacy-first policy. IronLock never sells your data.
               </Text>
-            </View>
-          )}
-
-          {step === "email" && (
-            <View>
-              <Text style={styles.title}>What&apos;s your email?</Text>
-              <Text style={styles.subtitle}>
-                We&apos;ll send a 6-digit code to sign you in. No password needed.
-              </Text>
-
-              <TextInput
-                value={email}
-                onChangeText={(t) => { setEmail(t); if (error) setError(null); }}
-                placeholder="you@example.com"
-                placeholderTextColor={TEXT_LIGHT}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="email"
-                textContentType="emailAddress"
-                editable={!busy}
-                style={styles.input}
-                testID="signup-email-input"
-                onSubmitEditing={doRequestOtp}
-                returnKeyType="send"
-              />
-
-              <Pressable
-                onPress={doRequestOtp}
-                disabled={busy}
-                style={({ pressed }) => [styles.primaryBtn, pressed && styles.primaryBtnPressed, busy && { opacity: 0.6 }]}
-                testID="signup-request-otp-btn"
-              >
-                {busy ? <ActivityIndicator color="#fff" /> : (
-                  <Text style={styles.primaryBtnText}>Send Code</Text>
-                )}
-              </Pressable>
-
-              <Pressable
-                onPress={() => { setStep("provider"); setError(null); }}
-                style={({ pressed }) => [styles.linkBtn, pressed && { opacity: 0.6 }]}
-              >
-                <Text style={styles.linkText}>← Back</Text>
-              </Pressable>
-
-              {error && <Text style={styles.errorText}>{error}</Text>}
-            </View>
-          )}
-
-          {step === "code" && (
-            <View>
-              <Text style={styles.title}>Enter your code</Text>
-              <Text style={styles.subtitle}>
-                We sent a 6-digit code to{" "}
-                <Text style={{ fontWeight: "700", color: TEXT_DARK }}>{email}</Text>
-                . It expires in 10 minutes.
-              </Text>
-
-              <TextInput
-                ref={otpInputRef}
-                value={otp}
-                onChangeText={(t) => {
-                  const digitsOnly = t.replace(/\D/g, "").slice(0, 6);
-                  setOtp(digitsOnly);
-                  if (error) setError(null);
-                }}
-                placeholder="123456"
-                placeholderTextColor={TEXT_LIGHT}
-                keyboardType="number-pad"
-                autoCapitalize="none"
-                autoComplete="one-time-code"
-                textContentType="oneTimeCode"
-                maxLength={6}
-                editable={!busy}
-                style={[styles.input, styles.otpInput]}
-                testID="signup-otp-input"
-                onSubmitEditing={doVerifyOtp}
-                returnKeyType="done"
-              />
-
-              <Pressable
-                onPress={doVerifyOtp}
-                disabled={busy || otp.length !== 6}
-                style={({ pressed }) => [
-                  styles.primaryBtn,
-                  pressed && styles.primaryBtnPressed,
-                  (busy || otp.length !== 6) && { opacity: 0.6 },
-                ]}
-                testID="signup-verify-otp-btn"
-              >
-                {busy ? <ActivityIndicator color="#fff" /> : (
-                  <Text style={styles.primaryBtnText}>Verify & Sign In</Text>
-                )}
-              </Pressable>
-
-              <View style={styles.resendRow}>
-                <Pressable
-                  onPress={doResend}
-                  disabled={cooldown > 0 || busy}
-                  style={({ pressed }) => [
-                    styles.linkBtn,
-                    pressed && cooldown === 0 && { opacity: 0.6 },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.linkText,
-                      (cooldown > 0 || busy) && { color: TEXT_LIGHT },
-                    ]}
-                  >
-                    {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
-                  </Text>
-                </Pressable>
-                <Text style={styles.dot}>·</Text>
-                <Pressable
-                  onPress={changeEmail}
-                  disabled={busy}
-                  style={({ pressed }) => [styles.linkBtn, pressed && { opacity: 0.6 }]}
-                >
-                  <Text style={styles.linkText}>Change email</Text>
-                </Pressable>
-              </View>
-
-              {error && <Text style={styles.errorText}>{error}</Text>}
             </View>
           )}
 

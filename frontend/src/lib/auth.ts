@@ -22,7 +22,7 @@ export interface AuthUser {
   email?: string;
   name?: string;
   picture?: string;
-  auth_provider?: "google" | "email" | "apple";
+  auth_provider?: "google" | "apple";
 }
 
 export interface Session {
@@ -217,61 +217,3 @@ export async function authFetch(path: string, init: RequestInit = {}): Promise<R
 }
 
 export { statusCodes };
-
-// ============================================================================
-// EMAIL OTP SIGN-IN (Emergent Resend)
-// ============================================================================
-// Two-step flow — no password. `requestEmailOtp(email)` sends a 6-digit code
-// to the user's inbox; `verifyEmailOtp(email, otp)` exchanges it for a
-// session and MERGES the anonymous device_id data into the new user.
-
-/** Ask the server to email a 6-digit login code. Returns cooldown info. */
-export async function requestEmailOtp(email: string): Promise<{
-  expires_in: number;
-  cooldown_sec: number;
-}> {
-  const deviceId = await getOrCreateDeviceId();
-  const res = await fetch(`${BACKEND}/api/auth/email/request-otp`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: email.trim().toLowerCase(), device_id: deviceId }),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(json?.detail || `Failed to send code (${res.status})`);
-  }
-  return { expires_in: json.expires_in ?? 600, cooldown_sec: json.cooldown_sec ?? 60 };
-}
-
-/** Verify OTP → get a Session, and cache locally. Anonymous device data
- *  is merged server-side to the new user (idempotent). */
-export async function verifyEmailOtp(email: string, otp: string): Promise<Session> {
-  const deviceId = await getOrCreateDeviceId();
-  const normalized = email.trim().toLowerCase();
-  const res = await fetch(`${BACKEND}/api/auth/email/verify-otp`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: normalized, otp: otp.trim(), device_id: deviceId }),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(json?.detail || `Verification failed (${res.status})`);
-  }
-  const session: Session = {
-    access_token: json.access_token,
-    user: { ...json.user, auth_provider: "email" as const },
-  };
-  await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(session));
-
-  // Analytics — alias to email sub so history carries over.
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { mixpanel } = require("@/src/lib/mixpanel");
-    if (session.user?.google_sub) {
-      await mixpanel.aliasToGoogle(session.user.google_sub);
-      mixpanel.track("auth_email_linked", { has_email: !!session.user.email });
-      mixpanel.peopleSet({ email_linked: true });
-    }
-  } catch { /* noop */ }
-  return session;
-}

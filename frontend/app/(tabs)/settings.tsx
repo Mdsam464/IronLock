@@ -26,7 +26,6 @@ import {
   SlidersHorizontal,
   FileText,
   Trash2,
-  Mail,
   ChevronRight,
   Shield,
   LogOut,
@@ -37,6 +36,7 @@ import { api, clearDeviceToken } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import { storage } from "@/src/utils/storage";
 import { signInWithGoogle, signOut, getSession, type Session } from "@/src/lib/auth";
+import { isIndianRegion } from "@/src/lib/phone-auth";
 import { openSupportEmail, SUPPORT_EMAIL } from "@/src/lib/support";
 import { registerPush, getPermissionState, getDiagnostics, type PermissionState, type PushDiagnostics } from "@/src/lib/push";
 import { rateFromSettings } from "@/src/lib/rating";
@@ -645,10 +645,12 @@ export default function SettingsScreen() {
               <GoogleG size={18} />
               <Text style={styles.googleSignInText}>Continue with Google</Text>
             </Pressable>
-            <Pressable style={styles.emailBtn} onPress={() => router.push("/signup")} testID="email-signin-button">
-              <Mail size={15} color={COLORS.blue} />
-              <Text style={styles.emailBtnText}>OR SIGN IN WITH EMAIL</Text>
-            </Pressable>
+            {isIndianRegion() && (
+              <Pressable style={styles.emailBtn} onPress={() => router.push("/create-account" as any)} testID="phone-signin-button">
+                <Smartphone size={15} color={COLORS.blue} />
+                <Text style={styles.emailBtnText}>OR SIGN IN WITH PHONE (INDIA)</Text>
+              </Pressable>
+            )}
             {Platform.OS === "web" && (
               <Text style={styles.captionMono}>
                 Google Sign-In requires a native Android build. Use the Publish button to test it on your device.

@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+*cloudrun-env*.yaml
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+tests/
+scripts/
+firebase-admin*.json
+*service-account*.json
+*credentials*.json
+gcp-*.json
+g.json

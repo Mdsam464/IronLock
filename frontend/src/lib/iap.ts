@@ -344,11 +344,24 @@ export async function finishPurchase(raw: any, opts?: { productId?: string }): P
       || (Array.isArray(raw?.productIds) ? raw.productIds[0] : undefined);
     const tier = tierFromProductId(productId);
     const consumable = tier ? isConsumable(tier) : false;
-    const fn = (iap as any).finishTransaction || (iap as any).acknowledgePurchaseAndroid;
+    const fn = (iap as any).finishTransaction;
     if (typeof fn === "function") {
-      await fn({ purchase: raw, isConsumable: consumable });
+      const normalizedPurchase = {
+        ...(raw && typeof raw === "object" ? raw : {}),
+        purchaseToken: raw?.purchaseToken || raw?.purchase_token || raw?.transactionReceipt,
+        productId,
+      };
+      await fn({ purchase: normalizedPurchase, isConsumable: consumable });
+      return;
     }
-  } catch {}
+    const ackFn = (iap as any).acknowledgePurchaseAndroid;
+    const token = raw?.purchaseToken || raw?.purchase_token || raw?.transactionReceipt;
+    if (!consumable && typeof ackFn === "function" && token) {
+      await ackFn({ token });
+    }
+  } catch (e) {
+    console.warn("[iap] finishPurchase failed:", e);
+  }
 }
 
 // Query Google Play for all previously-owned purchases on this Google account.

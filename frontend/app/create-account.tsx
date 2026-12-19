@@ -56,16 +56,16 @@ export default function CreateAccount() {
               </LinearGradient>
             </Pressable>
 
-            <View style={styles.orRow}><View style={styles.line} /><Text style={styles.or}>OR</Text><View style={styles.line} /></View>
+            {isIndianRegion() && (
+              <>
+                <View style={styles.orRow}><View style={styles.line} /><Text style={styles.or}>OR</Text><View style={styles.line} /></View>
 
-            <Pressable onPress={() => router.push("/welcome-back" as any)} testID="email-row" style={({ pressed }) => [styles.row, pressed && { opacity: 0.92 }]}>
-              <View style={[styles.rowIcon, { backgroundColor: AUTH.brand }]}><Ionicons name="mail" size={20} color="#FFFFFF" /></View>
-              <Text style={styles.rowText}>Continue with Email</Text>
-            </Pressable>
-            <Pressable onPress={() => setStep("phone")} testID="phone-row" style={({ pressed }) => [styles.row, pressed && { opacity: 0.92 }]}>
-              <View style={[styles.rowIcon, { backgroundColor: AUTH.brand }]}><Ionicons name="phone-portrait" size={20} color="#FFFFFF" /></View>
-              <Text style={styles.rowText}>Continue with Phone {isIndianRegion() ? "(India)" : ""}</Text>
-            </Pressable>
+                <Pressable onPress={() => setStep("phone")} testID="phone-row" style={({ pressed }) => [styles.row, pressed && { opacity: 0.92 }]}>
+                  <View style={[styles.rowIcon, { backgroundColor: AUTH.brand }]}><Ionicons name="phone-portrait" size={20} color="#FFFFFF" /></View>
+                  <Text style={styles.rowText}>Continue with Phone (India)</Text>
+                </Pressable>
+              </>
+            )}
 
             <View style={{ flex: 1 }} />
             <Text style={styles.terms}>By continuing, you agree to our{"\n"}

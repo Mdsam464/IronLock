@@ -19,16 +19,11 @@ from typing import List, Optional, Dict, Any, Set, Literal, Tuple
 from datetime import datetime, timezone, timedelta
 import json as _json_module
 
-from emergentintegrations.llm.chat import LlmChat, UserMessage
-
 # Push notifications (Firebase Cloud Messaging). Uses firebase-admin under
 # the hood — see services/push.py. Import is safe even without credentials;
 # the module sets `is_available()=False` and every send silently no-ops.
 from services import push as push_service
 from services.onboarding_setup import create_setup_router
-
-# Email OTP (Emergent-managed Resend). Only used by /auth/email/*.
-from services.email_otp import send_login_otp as _send_login_otp
 
 # Broker circuit-breaker (Trader Pro Smart Features). Adapters + pure logic.
 from services import circuit as circuit_svc
@@ -41,7 +36,6 @@ mongo_url = os.environ["MONGO_URL"]
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ["DB_NAME"]]
 
-EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY", "")
 GOOGLE_PLAY_PACKAGE_NAME = os.environ.get("GOOGLE_PLAY_PACKAGE_NAME", "com.ironlock.app")
 GOOGLE_PLAY_SERVICE_ACCOUNT_JSON = os.environ.get("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON", "")
 
@@ -542,45 +536,12 @@ FALLBACK_QUOTES = [
 
 async def ensure_quote_pool():
     count = await db.quotes_pool.count_documents({})
-    if count >= QUOTE_POOL_TARGET:
+    if count > 0:
         return
-    needed = QUOTE_POOL_TARGET - count
-    try:
-        chat = LlmChat(
-            api_key=EMERGENT_LLM_KEY,
-            session_id=f"ironlock-quotes-{uuid.uuid4()}",
-            system_message=(
-                "You write short, calming, stoic-style quotes for a digital discipline app called IronLock. "
-                "Tone: reassuring, monk-like, never punishing. Themes: focus, self-mastery, patience, "
-                "delayed gratification, presence. Length: 8-18 words. No hashtags, no quotes marks, no author. "
-                "Each quote on its own line. No numbering."
-            ),
-        ).with_model("anthropic", "claude-haiku-4-5-20251001")
-
-        msg = UserMessage(
-            text=f"Write {needed} unique short quotes. Each on its own line. No bullets, no numbers."
-        )
-        resp_text = ""
-        async for ev in chat.stream_message(msg):
-            from emergentintegrations.llm.chat import TextDelta, StreamDone
-            if isinstance(ev, TextDelta):
-                resp_text += ev.content
-            elif isinstance(ev, StreamDone):
-                break
-
-        lines = [line.strip(" -•\"'") for line in resp_text.split("\n") if line.strip()]
-        lines = [line for line in lines if 3 < len(line) < 200]
-        inserted = 0
-        for q in lines:
-            doc = {"id": str(uuid.uuid4()), "text": q, "created_at": utcnow()}
-            await db.quotes_pool.update_one({"text": q}, {"$setOnInsert": doc}, upsert=True)
-            inserted += 1
-        logger.info(f"Quote pool generated {inserted} new quotes")
-    except Exception as e:
-        logger.warning(f"AI quote generation failed, seeding fallbacks: {e}")
-        for q in FALLBACK_QUOTES:
-            doc = {"id": str(uuid.uuid4()), "text": q, "created_at": utcnow()}
-            await db.quotes_pool.update_one({"text": q}, {"$setOnInsert": doc}, upsert=True)
+    for q in FALLBACK_QUOTES:
+        doc = {"id": str(uuid.uuid4()), "text": q, "created_at": utcnow()}
+        await db.quotes_pool.update_one({"text": q}, {"$setOnInsert": doc}, upsert=True)
+    logger.info(f"Quote pool seeded with {len(FALLBACK_QUOTES)} fallback quotes")
 
 
 # -------- Endpoints --------
@@ -1098,234 +1059,10 @@ async def auth_phone_verify(body: PhoneAuthIn):
     }
 
 
-# =============================================================================
-# EMAIL OTP SIGN-IN (Emergent Resend)
-# =============================================================================
-# Flow:
-#   1. App POSTs {email, device_id?} to /api/auth/email/request-otp
-#   2. We rate-limit (60s cooldown per email, max 5 requests / hour),
-#      generate a fresh 6-digit code, HASH it, store {email, otp_hash,
-#      expires_at, attempts} in `email_otps` (single active doc per email).
-#   3. Email is sent through the Emergent Resend proxy via services/email_otp.py
-#      (all G1-G4 guardrails enforced there).
-#   4. App POSTs {email, otp, device_id?} to /api/auth/email/verify-otp
-#   5. We verify hash + expiry + attempt count, upsert users doc keyed by
-#      `email_sub` = "email:<lowercase_email>", migrate anonymous device
-#      data to that user_sub, issue our HS256 session JWT (30 days).
-#
-# NOTE ON USER_SUB: For email-only users we store `google_sub = "email:<email>"`
-# on the users doc AND on migrated collection docs. This keeps the codebase's
-# existing google_sub-keyed queries (users, premium_users, devices, etc.)
-# working unchanged. Google subs are all-digit strings; the "email:" prefix
-# is a safe namespace collision-free marker.
-# =============================================================================
-import hashlib as _hashlib
 import secrets as _secrets
 import re as _re
 
-# Timing knobs — safe defaults, tunable via env if we hit abuse.
-_OTP_TTL_SECONDS = 10 * 60          # 10 minutes
-_OTP_COOLDOWN_SECONDS = 60           # anti-abuse: wait 60s between requests
-_OTP_MAX_REQUESTS_PER_HOUR = 5       # per email
-_OTP_MAX_ATTEMPTS = 5                # per issued OTP
-
 _EMAIL_RE = _re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-
-
-def _normalize_email(raw: str) -> str:
-    """Lowercase + trim. Downstream email_sub is deterministic so users can
-    sign in from any device with the same email string."""
-    return (raw or "").strip().lower()
-
-
-def _email_sub(email_norm: str) -> str:
-    """Namespaced subject for email-only users. Kept short and stable."""
-    return f"email:{email_norm}"
-
-
-def _hash_otp(otp_code: str, email_norm: str) -> str:
-    """SHA-256(otp | email | server_secret). We never store the raw OTP."""
-    salt = IRONLOCK_JWT_SECRET or "ironlock-otp-salt"
-    return _hashlib.sha256(f"{otp_code}|{email_norm}|{salt}".encode()).hexdigest()
-
-
-class EmailOtpRequestIn(BaseModel):
-    email: str
-    device_id: Optional[str] = None
-
-
-class EmailOtpVerifyIn(BaseModel):
-    email: str
-    otp: str
-    device_id: Optional[str] = None
-
-
-@api_router.post("/auth/email/request-otp")
-async def auth_email_request_otp(body: EmailOtpRequestIn):
-    email = _normalize_email(body.email)
-    if not _EMAIL_RE.match(email) or len(email) > 254:
-        raise HTTPException(400, "Please enter a valid email address")
-    if not IRONLOCK_JWT_SECRET or IRONLOCK_JWT_SECRET.startswith("change-me"):
-        raise HTTPException(500, "IRONLOCK_JWT_SECRET not configured on server")
-
-    now = utcnow()
-    doc = await db.email_otps.find_one({"email": email}, {"_id": 0})
-
-    # 60s cooldown between requests (soft-limit abuse).
-    if doc and doc.get("last_sent_at"):
-        last = doc["last_sent_at"]
-        if isinstance(last, datetime) and last.tzinfo is None:
-            last = last.replace(tzinfo=timezone.utc)
-        cooldown_left = _OTP_COOLDOWN_SECONDS - int((now - last).total_seconds())
-        if cooldown_left > 0:
-            raise HTTPException(429, f"Please wait {cooldown_left}s before requesting a new code")
-
-    # Sliding hourly cap.
-    if doc and (doc.get("hourly_window_started_at") or None):
-        hstart = doc["hourly_window_started_at"]
-        if isinstance(hstart, datetime) and hstart.tzinfo is None:
-            hstart = hstart.replace(tzinfo=timezone.utc)
-        if (now - hstart) < timedelta(hours=1):
-            if int(doc.get("hourly_sent", 0)) >= _OTP_MAX_REQUESTS_PER_HOUR:
-                raise HTTPException(429, "Too many codes sent. Try again in 1 hour.")
-        else:
-            # window has rolled over
-            doc = {**doc, "hourly_window_started_at": now, "hourly_sent": 0}
-
-    # Fresh 6-digit code (secrets.randbelow avoids modulo bias).
-    otp_code = f"{_secrets.randbelow(1_000_000):06d}"
-    otp_hash = _hash_otp(otp_code, email)
-
-    hourly_started = doc.get("hourly_window_started_at") if doc else None
-    if not hourly_started:
-        hourly_started = now
-    hourly_sent = int(doc.get("hourly_sent", 0)) + 1 if doc else 1
-
-    await db.email_otps.update_one(
-        {"email": email},
-        {"$set": {
-            "email": email,
-            "otp_hash": otp_hash,
-            "expires_at": now + timedelta(seconds=_OTP_TTL_SECONDS),
-            "attempts": 0,
-            "last_sent_at": now,
-            "hourly_window_started_at": hourly_started,
-            "hourly_sent": hourly_sent,
-            "device_id_hint": body.device_id,
-            "updated_at": now,
-        }, "$setOnInsert": {"created_at": now}},
-        upsert=True,
-    )
-
-    # Send via Emergent Resend. If EMERGENT_EMAIL_KEY is unset this silently
-    # returns None (dev preview) — the OTP is still valid in Mongo.
-    try:
-        await _send_login_otp(email, otp_code)
-    except HTTPException:
-        # Bubble up transport failures so the client can retry cleanly.
-        raise
-    except Exception as e:
-        logger.error("[otp] send failed: %s", e)
-        raise HTTPException(502, "Failed to send verification code. Please try again.")
-
-    return {
-        "ok": True,
-        "email": email,
-        "expires_in": _OTP_TTL_SECONDS,
-        "cooldown_sec": _OTP_COOLDOWN_SECONDS,
-    }
-
-
-@api_router.post("/auth/email/verify-otp")
-async def auth_email_verify_otp(body: EmailOtpVerifyIn):
-    email = _normalize_email(body.email)
-    if not _EMAIL_RE.match(email):
-        raise HTTPException(400, "Invalid email")
-    otp_code = (body.otp or "").strip()
-    if not otp_code.isdigit() or len(otp_code) != 6:
-        raise HTTPException(400, "Enter the 6-digit code")
-    if not IRONLOCK_JWT_SECRET or IRONLOCK_JWT_SECRET.startswith("change-me"):
-        raise HTTPException(500, "IRONLOCK_JWT_SECRET not configured on server")
-
-    doc = await db.email_otps.find_one({"email": email})
-    if not doc:
-        raise HTTPException(400, "No active code for this email. Request a new one.")
-
-    # Attempts cap (defense against brute-force).
-    attempts = int(doc.get("attempts", 0))
-    if attempts >= _OTP_MAX_ATTEMPTS:
-        await db.email_otps.delete_one({"email": email})
-        raise HTTPException(429, "Too many failed attempts. Request a new code.")
-
-    # Expiry.
-    exp = doc.get("expires_at")
-    if isinstance(exp, datetime) and exp.tzinfo is None:
-        exp = exp.replace(tzinfo=timezone.utc)
-    if not exp or exp < utcnow():
-        await db.email_otps.delete_one({"email": email})
-        raise HTTPException(400, "This code has expired. Request a new one.")
-
-    if _hash_otp(otp_code, email) != doc.get("otp_hash"):
-        await db.email_otps.update_one({"email": email}, {"$inc": {"attempts": 1}})
-        remaining = max(0, _OTP_MAX_ATTEMPTS - (attempts + 1))
-        raise HTTPException(400, f"Incorrect code. {remaining} attempts left.")
-
-    # Success — burn the OTP so it can never be replayed.
-    await db.email_otps.delete_one({"email": email})
-
-    now = utcnow()
-    user_sub = _email_sub(email)
-
-    # Upsert users doc. If the same email had earlier linked via
-    # /account/link → we may already have a users row; we keep its id.
-    existing = await db.users.find_one({"google_sub": user_sub}, {"_id": 0})
-    if existing:
-        await db.users.update_one(
-            {"google_sub": user_sub},
-            {"$set": {
-                "email": email,
-                "last_login_at": now,
-                "updated_at": now,
-                "auth_provider": "email",
-            },
-             "$addToSet": {"device_ids": body.device_id} if body.device_id else {}},
-        )
-        user_id = existing["id"]
-    else:
-        user_id = str(uuid.uuid4())
-        await db.users.insert_one({
-            "id": user_id,
-            "google_sub": user_sub,
-            "auth_provider": "email",
-            "email": email,
-            "name": None,
-            "picture": None,
-            "device_ids": [body.device_id] if body.device_id else [],
-            "created_at": now,
-            "updated_at": now,
-            "last_login_at": now,
-        })
-
-    # Merge anonymous device data (idempotent).
-    migration_summary: Dict[str, int] = {}
-    if body.device_id:
-        migration_summary = await _migrate_device_to_user(body.device_id, user_sub)
-
-    session_token = _issue_session_jwt(user_sub, user_id)
-
-    return {
-        "access_token": session_token,
-        "token_type": "bearer",
-        "user": {
-            "id": user_id,
-            "google_sub": user_sub,
-            "email": email,
-            "name": None,
-            "picture": None,
-            "auth_provider": "email",
-        },
-        "migration": migration_summary,
-    }
 
 
 
@@ -2605,32 +2342,36 @@ async def admin_remove_test_device(
 @api_router.post("/devices/register")
 async def register_device(payload: DeviceRegister):
     device_id = payload.device_id or str(uuid.uuid4())
-    existing = await db.devices.find_one({"device_id": device_id}, {"_id": 0})
-    if existing:
-        await db.devices.update_one(
+    now = utcnow()
+    res = await db.devices.update_one(
+        {"device_id": device_id},
+        {
+            "$set": {"last_seen": now},
+            "$setOnInsert": {
+                "device_id": device_id,
+                "platform": payload.platform or "android",
+                "created_at": now,
+            },
+        },
+        upsert=True,
+    )
+    is_new = res.upserted_id is not None
+    if is_new:
+        await db.focus_stats.update_one(
             {"device_id": device_id},
-            {"$set": {"last_seen": utcnow()}},
+            {
+                "$setOnInsert": {
+                    "device_id": device_id,
+                    "total_focus_seconds": 0,
+                    "sessions_completed": 0,
+                    "longest_session_seconds": 0,
+                    "updated_at": now,
+                }
+            },
+            upsert=True,
         )
-        # Always re-issue token so clients can recover from a lost/expired one.
-        device_token = _issue_device_jwt(device_id)
-        return {"device_id": device_id, "new": False, "device_token": device_token}
-    doc = {
-        "device_id": device_id,
-        "platform": payload.platform or "android",
-        "created_at": utcnow(),
-        "last_seen": utcnow(),
-    }
-    await db.devices.insert_one(doc)
-    # initialize stats
-    await db.focus_stats.insert_one({
-        "device_id": device_id,
-        "total_focus_seconds": 0,
-        "sessions_completed": 0,
-        "longest_session_seconds": 0,
-        "updated_at": utcnow(),
-    })
     device_token = _issue_device_jwt(device_id)
-    return {"device_id": device_id, "new": True, "device_token": device_token}
+    return {"device_id": device_id, "new": is_new, "device_token": device_token}
 
 
 # ============================================================
@@ -3529,10 +3270,25 @@ async def google_play_verify(
     except Exception as _e:
         logger.debug("[mixpanel-server] scheduling failed (non-fatal): %s", _e)
 
+    server_acknowledged: Optional[bool] = None
+    if (
+        GOOGLE_PLAY_SERVICE_ACCOUNT_JSON
+        and verified
+        and tier not in DAY_PASS_TIERS
+        and play_resp.get("acknowledgementState", 0) == 0
+    ):
+        server_acknowledged = await _acknowledge_google_play(
+            product_id=payload.product_id,
+            purchase_token=payload.purchase_token,
+            is_subscription=payload.is_subscription,
+            developer_payload=payload.device_id,
+        )
+
     return {
         "ok": True,
         "verified": verified,
         "signature_verified": local_sig_ok,
+        "acknowledged": True if play_resp.get("acknowledgementState") == 1 else server_acknowledged,
         "tier": tier,
         "current_period_end": iso(current_period_end) if current_period_end else None,
     }
@@ -3707,6 +3463,20 @@ def verify_play_receipt_signature(original_json: str, signature_b64: str) -> boo
         return False
 
 
+def _get_android_publisher_service():
+    """Build an authenticated Google Play Android Publisher v3 client."""
+    import json
+    from google.oauth2 import service_account  # type: ignore
+    from googleapiclient.discovery import build  # type: ignore
+
+    creds_info = json.loads(GOOGLE_PLAY_SERVICE_ACCOUNT_JSON)
+    creds = service_account.Credentials.from_service_account_info(
+        creds_info,
+        scopes=["https://www.googleapis.com/auth/androidpublisher"],
+    )
+    return build("androidpublisher", "v3", credentials=creds, cache_discovery=False)
+
+
 async def _verify_google_play(
     product_id: str,
     purchase_token: str,
@@ -3719,16 +3489,7 @@ async def _verify_google_play(
     "Financial data, orders, and cancellation survey responses" permission on
     the IronLock app in Play Console.
     """
-    import json
-    from google.oauth2 import service_account  # type: ignore
-    from googleapiclient.discovery import build  # type: ignore
-
-    creds_info = json.loads(GOOGLE_PLAY_SERVICE_ACCOUNT_JSON)
-    creds = service_account.Credentials.from_service_account_info(
-        creds_info,
-        scopes=["https://www.googleapis.com/auth/androidpublisher"],
-    )
-    service = build("androidpublisher", "v3", credentials=creds, cache_discovery=False)
+    service = _get_android_publisher_service()
 
     if is_subscription:
         resp = service.purchases().subscriptions().get(
@@ -3736,21 +3497,86 @@ async def _verify_google_play(
             subscriptionId=product_id,
             token=purchase_token,
         ).execute()
-        # paymentState 1 = received, 2 = free trial, 3 = pending deferred upgrade/downgrade
-        paid = int(resp.get("paymentState", 0)) in (1, 2)
-        ack = int(resp.get("acknowledgementState", 0)) == 1
-        expiry = int(resp.get("expiryTimeMillis", "0"))
-        return (paid and ack, expiry, resp)
+        # paymentState: 0=pending, 1=received, 2=free trial, 3=pending deferred upgrade/downgrade.
+        # Do not require acknowledgementState==1 here: the mobile client verifies via this
+        # endpoint BEFORE calling finishPurchase() to acknowledge the transaction.
+        ps = resp.get("paymentState")
+        expiry = int(resp.get("expiryTimeMillis", "0") or 0)
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        paid = (int(ps) in (1, 2)) if ps is not None else (expiry > now_ms)
+        ok = paid and (expiry == 0 or expiry > now_ms)
+        if not ok:
+            logger.warning(
+                "Google Play sub not verified: product=%s paymentState=%s ack=%s expiry=%s now_ms=%s cancelReason=%s",
+                product_id,
+                ps,
+                resp.get("acknowledgementState"),
+                expiry,
+                now_ms,
+                resp.get("cancelReason"),
+            )
+        return (ok, expiry, resp)
     else:
         resp = service.purchases().products().get(
             packageName=GOOGLE_PLAY_PACKAGE_NAME,
             productId=product_id,
             token=purchase_token,
         ).execute()
-        # purchaseState 0 = purchased, 1 = canceled, 2 = pending
-        purchased = int(resp.get("purchaseState", 1)) == 0
-        ack = int(resp.get("acknowledgementState", 0)) == 1
-        return (purchased and ack, None, resp)
+        # purchaseState: 0=purchased, 1=canceled, 2=pending
+        ps = resp.get("purchaseState")
+        purchased = ps is not None and int(ps) == 0
+        if not purchased:
+            logger.warning(
+                "Google Play product not verified: product=%s purchaseState=%s ack=%s consumptionState=%s",
+                product_id,
+                ps,
+                resp.get("acknowledgementState"),
+                resp.get("consumptionState"),
+            )
+        return (purchased, None, resp)
+
+
+async def _acknowledge_google_play(
+    product_id: str,
+    purchase_token: str,
+    is_subscription: bool,
+    developer_payload: str = "",
+) -> bool:
+    """
+    Acknowledge a verified non-consumable/subscription purchase via Google Play
+    Developer API so Google does not auto-cancel/refund it if client finishPurchase
+    is skipped or interrupted. Non-fatal on error so client ack can still succeed.
+    """
+    body = {"developerPayload": (developer_payload or "")[:256]}
+    try:
+        service = _get_android_publisher_service()
+        if is_subscription:
+            service.purchases().subscriptions().acknowledge(
+                packageName=GOOGLE_PLAY_PACKAGE_NAME,
+                subscriptionId=product_id,
+                token=purchase_token,
+                body=body,
+            ).execute()
+        else:
+            service.purchases().products().acknowledge(
+                packageName=GOOGLE_PLAY_PACKAGE_NAME,
+                productId=product_id,
+                token=purchase_token,
+                body=body,
+            ).execute()
+        logger.info(
+            "Google Play purchase acknowledged server-side: product=%s token=...%s",
+            product_id,
+            purchase_token[-8:] if purchase_token else "?",
+        )
+        return True
+    except Exception as e:
+        logger.warning(
+            "Google Play server-side acknowledge failed (product=%s): %s",
+            product_id,
+            e,
+        )
+        return False
 
 
 # ---- Subscription-state derivation & billing metadata extraction -----
@@ -5084,7 +4910,7 @@ async def telemetry_crash(payload: CrashReportIn, request: Request):
 async def icon_gallery():
     """List downloadable icon assets for the in-app + Play Console upload."""
     items = []
-    icon_dir = Path("/app/backend/static/icons")
+    icon_dir = ROOT_DIR / "static" / "icons"
     if icon_dir.exists():
         for f in sorted(icon_dir.iterdir()):
             if f.suffix.lower() == ".png":
@@ -5818,8 +5644,8 @@ async def _start_circuit_loop():
 api_router.include_router(create_setup_router(db, require_device_owner))
 app.include_router(api_router)
 
-# Static icon downloads (serves /api/assets/icons/*.png from /app/backend/static/icons)
-_ICON_DIR = Path("/app/backend/static/icons")
+# Static icon downloads (serves /api/assets/icons/*.png from backend/static/icons)
+_ICON_DIR = ROOT_DIR / "static" / "icons"
 if _ICON_DIR.exists():
     app.mount("/api/assets/icons", StaticFiles(directory=str(_ICON_DIR)), name="icons")
 

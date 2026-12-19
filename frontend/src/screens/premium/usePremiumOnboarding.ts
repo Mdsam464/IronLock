@@ -6,7 +6,7 @@ import { api } from "@/src/lib/api";
 import { getOrCreateDeviceId } from "@/src/lib/device";
 import native, { NATIVE_AVAILABLE } from "@/src/lib/native-bridge";
 import { loadOnboarding, saveOnboarding } from "@/src/lib/onboarding-store";
-import { fetchLivePrices, PRODUCT_IDS, purchaseTier, type LivePrice } from "@/src/lib/iap";
+import { fetchLivePrices, finishPurchase, PRODUCT_IDS, purchaseTier, type LivePrice } from "@/src/lib/iap";
 import { rcEnabled, rcPrices, rcPurchaseTier } from "@/src/lib/revenuecat";
 import { setupIntent, type Setup } from "@/src/lib/setup-model";
 import { ensurePermission } from "@/src/lib/push";
@@ -110,6 +110,12 @@ export function usePremiumOnboarding(setup: Setup, onDone: () => void) {
       is_subscription: !!result.isSubscription, receipt_dump: result.raw,
       original_json: result.originalJson, signature: result.signature,
     });
+    // Acknowledge/consume with Google Play immediately after backend verification
+    // so Play does not auto-cancel the subscription after 3 minutes (test) / 3 days (prod).
+    await finishPurchase(
+      result.raw || { purchaseToken: result.purchaseToken, productId: result.productId },
+      { productId: result.productId },
+    );
     const fresh = await api.premiumStatus(id);
     if (!fresh.active) throw new Error("We couldn't confirm the purchase. If you were charged, use Restore in Settings.");
     setStatus(fresh);

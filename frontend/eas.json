@@ -1,0 +1,41 @@
+{
+  "cli": {
+    "version": ">= 16.0.1",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal"
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_BACKEND_URL": "https://ironlock-api-1007819390325.asia-south1.run.app",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "227562147839-fmlnjb5fl18unole5ao6r23nce9394fh.apps.googleusercontent.com",
+        "EXPO_PUBLIC_MIXPANEL_TOKEN": "1e2e6084918faa15f92503c650365452"
+      }
+    },
+    "production": {
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_BACKEND_URL": "https://ironlock-api-1007819390325.asia-south1.run.app",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "227562147839-fmlnjb5fl18unole5ao6r23nce9394fh.apps.googleusercontent.com",
+        "EXPO_PUBLIC_MIXPANEL_TOKEN": "1e2e6084918faa15f92503c650365452"
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "android": {
+        "serviceAccountKeyPath": "../backend/play-service-account.json",
+        "track": "internal"
+      }
+    }
+  }
+}
